@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { AssetDefinition, ProceduralArchetype, SceneInstance } from '../domain/types';
 import { htmlEquipmentModuleRegistry } from './HtmlEquipmentModuleRegistry';
 import { IsoGUMMetrologyEngine } from '../core-physics/IsoGUMMetrologyEngine';
+// Vòng 18 (4): màu thang chỉ thị pH lấy từ ChemicalSolutionSolver
+// (getUniversalIndicatorHex) — cùng một nguồn sự thật với reconcile ở App.tsx.
+import { ChemicalSolutionSolver } from '../scientific-solvers/ChemicalSolutionSolver';
 // Vòng 5 (B): giá trị mặc định cho tham số g của buildProceduralEquipmentGroup.
 import { STANDARD_GRAVITY_MPS2 } from './LabEnvironmentEngine';
 
@@ -2421,6 +2424,7 @@ function createGlassMaterial(isSoftwareGl: boolean): THREE.MeshPhysicalMaterial 
     clearcoatRoughness: 0.02,
     specularIntensity: 1.0,
     specularColor: 0xffffff,
+    envMapIntensity: 1.15,
     transparent: true,
     opacity: 0.26,
     depthWrite: false,
@@ -3179,6 +3183,63 @@ export function syncHydrostaticLiquidToGravity(
 }
 
 /**
+ * Vòng 18 (3) — Bình tam giác nhỏ gắn sẵn cho cành cây (TWG-0001/0002).
+ * Cành trong danh mục được mô tả là "cắm vào bình tam giác chứa nước" nhưng
+ * builder cũ chỉ có cành cắm thẳng xuống bàn. Bình này là HÌNH HỌC THUẦN TÚY
+ * gắn trong group của chính instance cành (tên 'builtin-flask'), KHÔNG phải
+ * một instance FLK-0001 riêng và KHÔNG ghi attachmentSlot — nên guard WF-14
+ * bước 2 vẫn chỉ pass khi học sinh kéo cành thả vào một bình FLK-0001 thật
+ * (dock mới ghi attachmentSlot='inside-vessel' + attachedToInstanceId).
+ * Khi cành đã dock vào bình thật, applyInstanceStateToObject3D ẩn bình gắn
+ * sẵn này đi (tránh "bình trong bình"). Nước dùng 'clean-water', không phải
+ * dung dịch CuSO4 của bình FLK mẫu.
+ * Kích thước theo bình FLK-0001 (đáy Ø84 mm, cao 0,137 m), gọn hơn nhờ ít
+ * đoạn chia hơn; cành cao 0,15 m nên ngọn + lá vẫn nhô khỏi miệng bình.
+ */
+function buildTwigFlask(isSoftwareGl: boolean): THREE.Group {
+  const flask = new THREE.Group();
+  flask.name = 'builtin-flask';
+
+  const glassMat = createGlassMaterial(isSoftwareGl);
+
+  // Thân hình nón (đáy Ø84 mm → miệng Ø34 mm, cao 0,095 m)
+  const coneMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.017, 0.042, 0.095, 20, 1, true),
+    glassMat,
+  );
+  coneMesh.position.y = 0.048;
+  coneMesh.renderOrder = 4;
+  flask.add(coneMesh);
+
+  // Cổ bình trụ + vành miệng
+  const neckMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.017, 0.017, 0.042, 20, 1, true),
+    glassMat,
+  );
+  neckMesh.position.y = 0.116;
+  neckMesh.renderOrder = 4;
+  flask.add(neckMesh);
+
+  const rimGeo = new THREE.TorusGeometry(0.018, 0.0022, 10, 20);
+  rimGeo.rotateX(Math.PI / 2);
+  const rimMesh = new THREE.Mesh(rimGeo, glassMat);
+  rimMesh.position.y = 0.137;
+  rimMesh.renderOrder = 4;
+  flask.add(rimMesh);
+
+  // Nước sạch trong bình (cao ~0,03 m, mặt nước dưới miệng bình)
+  const waterGeo = new THREE.CylinderGeometry(0.03, 0.038, 0.03, 20);
+  waterGeo.translate(0, 0.015, 0);
+  const waterMesh = new THREE.Mesh(waterGeo, createWaterMaterial('clean-water'));
+  waterMesh.name = 'liquid_body';
+  waterMesh.position.y = 0.003;
+  waterMesh.renderOrder = 3;
+  flask.add(waterMesh);
+
+  return flask;
+}
+
+/**
  * Cành cây dùng cho thí nghiệm quang hợp / thoát hơi nước.
  * Gốc ở đáy-tâm, thân cành mảnh cao ~0,15 m; withLeaves=true thêm 5 lá xanh.
  */
@@ -3237,6 +3298,54 @@ function buildPlantTwig(withLeaves: boolean): THREE.Group {
   }
 
   return twig;
+}
+
+/**
+ * Vòng 13 (2a) — Kiềng ba chân + lưới tản nhiệt (lưới thép phủ sứ, tâm sứ),
+ * tách từ case 'distillation-flask' để dùng chung cho cả kit DST-0001 và
+ * asset riêng GRD-0001 — tránh hai bản geometry lệch nhau sau này.
+ * Số liệu SGK KHTN 9 Hình 1.9/1.10/24.1: vòng kiềng torus r = 0,044 m,
+ * ống 0,0035 m, y = 0,088; 3 chân cao 0,09 m tại bán kính 0,042 m;
+ * lưới hộp 0,096×0,0025×0,096 m ở y = 0,091; tâm sứ r = 0,032 m, y = 0,0915.
+ */
+export function buildTripodWithGauze(bodyGroup: THREE.Group): void {
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: 0x475569,
+    roughness: 0.4,
+    metalness: 0.75,
+  });
+
+  // 1. Tripod Heating Stand + Wire Gauze with Ceramic Center (Hình 1.9, 1.10 & Hình 24.1 SGK KHTN 9)
+  const tripodRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.044, 0.0035, 12, 28).rotateX(Math.PI / 2),
+    steelMat,
+  );
+  tripodRing.position.y = 0.088;
+  bodyGroup.add(tripodRing);
+
+  [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3].forEach((ang) => {
+    const leg = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0035, 0.0035, 0.09, 12),
+      steelMat,
+    );
+    leg.position.set(Math.cos(ang) * 0.042, 0.044, Math.sin(ang) * 0.042);
+    bodyGroup.add(leg);
+  });
+
+  // Lưới tản nhiệt (Hình 1.10 - dùng để phân tán nhiệt khi đốt)
+  const gauzeMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.096, 0.0025, 0.096),
+    new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.6, metalness: 0.5 }),
+  );
+  gauzeMesh.position.y = 0.091;
+  bodyGroup.add(gauzeMesh);
+
+  const ceramicCenter = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.032, 0.032, 0.0032, 24),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85 }),
+  );
+  ceramicCenter.position.y = 0.0915;
+  bodyGroup.add(ceramicCenter);
 }
 
 export function buildProceduralEquipmentGroup(
@@ -5347,15 +5456,45 @@ export function buildProceduralEquipmentGroup(
       dialKnob.rotation.x = -0.22;
       root.add(dialKnob);
 
-      // 4. 3 Probe Banana Jacks (10A, VΩmA, COM)
+      // 4. 3 Probe Banana Jacks (10A, VΩmA, COM) — Vòng 13 (1c): mỗi jack là
+      // một terminal nối dây thật (terminalId + hitbox), khớp bảng
+      // CIRCUIT_TERMINALS_BY_ARCHETYPE trong AssemblySystem.
       const jackGeo = new THREE.CylinderGeometry(0.005, 0.005, 0.008, 16);
       const redJack = new THREE.MeshStandardMaterial({ color: 0xef4444 });
       const blkJack = new THREE.MeshStandardMaterial({ color: 0x0f172a });
-      [-0.024, 0, 0.024].forEach((jx, idx) => {
-        const j = new THREE.Mesh(jackGeo, idx === 2 ? blkJack : redJack);
-        j.position.set(jx, 0.042, 0.052);
+      const jackHitboxGeo = new THREE.SphereGeometry(0.02, 14, 14);
+      const jackHitboxMat = new THREE.MeshBasicMaterial({
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      (
+        [
+          { x: -0.024, id: '10a', pol: 'pos', label: 'Jack 10A' },
+          { x: 0, id: 'v', pol: 'pos', label: 'Jack VΩ' },
+          { x: 0.024, id: 'com', pol: 'neg', label: 'Jack COM' },
+        ] as const
+      ).forEach((spec) => {
+        const j = new THREE.Mesh(
+          jackGeo,
+          spec.id === 'com' ? blkJack : redJack,
+        );
+        j.name = `terminal_${spec.id}`;
+        j.userData.interactiveTerminal = true;
+        j.userData.terminalId = spec.id;
+        j.userData.terminalPolarity = spec.pol;
+        j.userData.terminalLabel = spec.label;
+        j.position.set(spec.x, 0.042, 0.052);
         j.rotation.x = -0.22;
         bodyGroup.add(j);
+        const hb = new THREE.Mesh(jackHitboxGeo, jackHitboxMat);
+        hb.name = `terminal_${spec.id}_hitbox`;
+        hb.userData.interactiveTerminal = true;
+        hb.userData.terminalId = spec.id;
+        hb.userData.terminalPolarity = spec.pol;
+        hb.userData.terminalLabel = spec.label;
+        hb.position.set(spec.x, 0.042, 0.052);
+        bodyGroup.add(hb);
       });
 
       root.add(bodyGroup);
@@ -5441,10 +5580,15 @@ export function buildProceduralEquipmentGroup(
       bodyGroup.name = 'body';
 
       // 1. White glazed porcelain evaporating dish (Hình 1.7 & Bài 26 SGK KHTN 9 - Bát sứ)
-      const porcelainMat = new THREE.MeshStandardMaterial({
+      // Men sứ bóng: MeshPhysicalMaterial clearcoat (khớp hồ sơ khoa học
+      // scientific-profiles.ts:694 — Glazed Porcelain, roughness 0.1).
+      const porcelainMat = new THREE.MeshPhysicalMaterial({
         color: 0xf8fafc,
-        roughness: 0.14,
+        roughness: 0.12,
         metalness: 0.04,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.08,
+        envMapIntensity: 1.1,
         side: THREE.DoubleSide,
       });
       const footRing = new THREE.Mesh(
@@ -5516,6 +5660,13 @@ export function buildProceduralEquipmentGroup(
       );
       innerFlame.position.y = 0.045;
       flameGroup.add(innerFlame);
+
+      // Ánh lửa chiếu cảnh khi đốt cồn trong bát (như đèn cồn) — nằm trong
+      // flame_group ẩn mặc định nên lửa tắt thì đèn không chiếu.
+      const dishFlameLight = new THREE.PointLight(0xfbbf24, 0.85, 0.6);
+      dishFlameLight.name = 'dish_flame_light';
+      dishFlameLight.position.y = 0.06;
+      flameGroup.add(dishFlameLight);
       root.add(flameGroup);
 
       root.add(bodyGroup);
@@ -5664,43 +5815,10 @@ export function buildProceduralEquipmentGroup(
       const bodyGroup = new THREE.Group();
       bodyGroup.name = 'body';
       const glassMat = createGlassMaterial(isSoftwareGl);
-      const steelMat = new THREE.MeshStandardMaterial({
-        color: 0x475569,
-        roughness: 0.4,
-        metalness: 0.75,
-      });
 
       // 1. Tripod Heating Stand + Wire Gauze with Ceramic Center (Hình 1.9, 1.10 & Hình 24.1 SGK KHTN 9)
-      const tripodRing = new THREE.Mesh(
-        new THREE.TorusGeometry(0.044, 0.0035, 12, 28).rotateX(Math.PI / 2),
-        steelMat,
-      );
-      tripodRing.position.y = 0.088;
-      bodyGroup.add(tripodRing);
-
-      [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3].forEach((ang) => {
-        const leg = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.0035, 0.0035, 0.09, 12),
-          steelMat,
-        );
-        leg.position.set(Math.cos(ang) * 0.042, 0.044, Math.sin(ang) * 0.042);
-        bodyGroup.add(leg);
-      });
-
-      // Lưới tản nhiệt (Hình 1.10 - dùng để phân tán nhiệt khi đốt)
-      const gauzeMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.096, 0.0025, 0.096),
-        new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.6, metalness: 0.5 }),
-      );
-      gauzeMesh.position.y = 0.091;
-      bodyGroup.add(gauzeMesh);
-
-      const ceramicCenter = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.032, 0.032, 0.0032, 24),
-        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85 }),
-      );
-      ceramicCenter.position.y = 0.0915;
-      bodyGroup.add(ceramicCenter);
+      // Vòng 13 (2a): dùng chung helper với asset GRD-0001.
+      buildTripodWithGauze(bodyGroup);
 
       // 2. Alcohol Burner Lamp underneath
       const burnerBody = new THREE.Mesh(
@@ -5773,6 +5891,91 @@ export function buildProceduralEquipmentGroup(
       liqGroup.add(liqSphere);
       root.add(liqGroup);
 
+      root.add(bodyGroup);
+      break;
+    }
+
+    case 'switch-spst': {
+      // Vòng 35 (WF-05 bước 1, Đ2) — SWT-0001: công tắc đóng ngắt (khóa K)
+      // rời, model đơn giản: đế bakelit + 2 cực đồng + cần gạt quay quanh
+      // trục ở cực trái. Trạng thái đóng/mở do applyEquipmentState xoay
+      // 'lever-pivot' theo instanceState.isClosed (MỞ: cần nhấc ~34°;
+      // ĐÓNG: cần hạ chạm cực phải). Kích thước danh nghĩa — giả định #32.
+      addContactShadow(root, 0.05, 0.035);
+      const bodyGroup = new THREE.Group();
+      bodyGroup.name = 'body';
+      const bakeliteMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.1 });
+      const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.25, metalness: 0.85 });
+      const steelMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.2, metalness: 0.9 });
+      const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.012, 0.05), bakeliteMat);
+      baseMesh.position.y = 0.006;
+      baseMesh.castShadow = true;
+      baseMesh.receiveShadow = true;
+      bodyGroup.add(baseMesh);
+      for (const x of [-0.025, 0.025]) {
+        // Vòng 42 (WF-05 bước 2): gắn userData.terminalId lên 2 cọc để wire
+        // UI liệt kê được cọc K (collectInstanceTerminals chỉ đọc userData
+        // mesh, không đọc bảng terminal của solver) — theo mẫu điện trở.
+        const terminalId = x < 0 ? 'a' : 'b';
+        const terminalLabel = `Cọc ${terminalId.toUpperCase()} khóa K`;
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.006, 0.012, 16), brassMat);
+        post.name = `terminal_${terminalId}`;
+        post.userData.interactiveTerminal = true;
+        post.userData.terminalId = terminalId;
+        post.userData.terminalPolarity = null;
+        post.userData.terminalLabel = terminalLabel;
+        post.position.set(x, 0.018, 0);
+        post.castShadow = true;
+        bodyGroup.add(post);
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.005, 16, 12), brassMat);
+        cap.name = `terminal_${terminalId}`;
+        cap.userData.interactiveTerminal = true;
+        cap.userData.terminalId = terminalId;
+        cap.userData.terminalPolarity = null;
+        cap.userData.terminalLabel = terminalLabel;
+        cap.position.set(x, 0.024, 0);
+        bodyGroup.add(cap);
+        const hb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.02, 14, 14),
+          new THREE.MeshBasicMaterial({
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+          }),
+        );
+        hb.name = `terminal_${terminalId}_hitbox`;
+        hb.userData.interactiveTerminal = true;
+        hb.userData.terminalId = terminalId;
+        hb.userData.terminalPolarity = null;
+        hb.userData.terminalLabel = terminalLabel;
+        hb.position.set(x, 0.024, 0);
+        bodyGroup.add(hb);
+      }
+      const leverPivot = new THREE.Group();
+      leverPivot.name = 'lever-pivot';
+      leverPivot.position.set(-0.025, 0.024, 0);
+      const lever = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.005, 0.009), steelMat);
+      lever.position.set(0.026, 0, 0);
+      lever.castShadow = true;
+      leverPivot.add(lever);
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.007, 16, 12), bakeliteMat);
+      knob.position.set(0.052, 0, 0);
+      leverPivot.add(knob);
+      // Mặc định vẽ ở trạng thái MỞ (khớp khởi tạo isClosed: false).
+      leverPivot.rotation.z = 0.6;
+      bodyGroup.add(leverPivot);
+      root.add(bodyGroup);
+      break;
+    }
+
+    case 'wire-gauze': {
+      // Vòng 13 (2a) — GRD-0001: kiềng ba chân + lưới tản nhiệt (lưới thép
+      // phủ sứ, tâm sứ) DÙNG RIÊNG, không kèm bình cầu hay đèn cồn như kit
+      // DST-0001. Geometry dùng chung helper buildTripodWithGauze.
+      addContactShadow(root, 0.065, 0.065);
+      const bodyGroup = new THREE.Group();
+      bodyGroup.name = 'body';
+      buildTripodWithGauze(bodyGroup);
       root.add(bodyGroup);
       break;
     }
@@ -6863,6 +7066,7 @@ export function buildProceduralEquipmentGroup(
       lampPosPost.position.set(-0.046, OPTICAL_BENCH_AXIS_Y - 0.008, 0.018);
       lampPosPost.name = 'terminal_pos';
       lampPosPost.userData.interactiveTerminal = true;
+      lampPosPost.userData.terminalId = 'pos';
       lampPosPost.userData.terminalPolarity = 'pos';
       lampPosPost.userData.terminalLabel = 'Chốt Đỏ (+) Đèn Chiếu Sáng';
       bodyGroup.add(lampPosPost);
@@ -6874,6 +7078,7 @@ export function buildProceduralEquipmentGroup(
       lampNegPost.position.set(-0.046, OPTICAL_BENCH_AXIS_Y - 0.008, -0.018);
       lampNegPost.name = 'terminal_neg';
       lampNegPost.userData.interactiveTerminal = true;
+      lampNegPost.userData.terminalId = 'neg';
       lampNegPost.userData.terminalPolarity = 'neg';
       lampNegPost.userData.terminalLabel = 'Chốt Đen (-) Đèn Chiếu Sáng';
       bodyGroup.add(lampNegPost);
@@ -6886,6 +7091,7 @@ export function buildProceduralEquipmentGroup(
       lampPosHitbox.position.set(-0.046, OPTICAL_BENCH_AXIS_Y - 0.008, 0.018);
       lampPosHitbox.name = 'terminal_pos_hitbox';
       lampPosHitbox.userData.interactiveTerminal = true;
+      lampPosHitbox.userData.terminalId = 'pos';
       lampPosHitbox.userData.terminalPolarity = 'pos';
       lampPosHitbox.userData.terminalLabel = 'Chốt Đỏ (+) Đèn Chiếu Sáng';
       bodyGroup.add(lampPosHitbox);
@@ -6897,6 +7103,7 @@ export function buildProceduralEquipmentGroup(
       lampNegHitbox.position.set(-0.046, OPTICAL_BENCH_AXIS_Y - 0.008, -0.018);
       lampNegHitbox.name = 'terminal_neg_hitbox';
       lampNegHitbox.userData.interactiveTerminal = true;
+      lampNegHitbox.userData.terminalId = 'neg';
       lampNegHitbox.userData.terminalPolarity = 'neg';
       lampNegHitbox.userData.terminalLabel = 'Chốt Đen (-) Đèn Chiếu Sáng';
       bodyGroup.add(lampNegHitbox);
@@ -6927,7 +7134,12 @@ export function buildProceduralEquipmentGroup(
 
       const knobPointer = new THREE.Mesh(
         new THREE.BoxGeometry(0.003, 0.003, 0.009),
-        new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
+        new THREE.MeshStandardMaterial({
+          color: 0x0f172a,
+          emissive: 0x38bdf8,
+          emissiveIntensity: 0.9,
+          roughness: 0.4,
+        }),
       );
       knobPointer.position.set(0, 0.006, 0.006);
       knobPointer.userData.opticalInteractiveAction = 'cycle-lamp-beam-mode';
@@ -7307,6 +7519,7 @@ export function buildProceduralEquipmentGroup(
       );
       redPost.name = 'terminal_pos';
       redPost.userData.interactiveTerminal = true;
+      redPost.userData.terminalId = 'pos';
       redPost.userData.terminalPolarity = 'pos';
       redPost.userData.terminalLabel = 'Chốt Đỏ (+) Nguồn Điện 12V';
       redPost.position.set(0.036, 0.020, 0.059);
@@ -7318,6 +7531,7 @@ export function buildProceduralEquipmentGroup(
       );
       bluePost.name = 'terminal_neg';
       bluePost.userData.interactiveTerminal = true;
+      bluePost.userData.terminalId = 'neg';
       bluePost.userData.terminalPolarity = 'neg';
       bluePost.userData.terminalLabel = 'Chốt Đen (-) Nguồn Điện 12V';
       bluePost.position.set(0.053, 0.020, 0.059);
@@ -7331,6 +7545,7 @@ export function buildProceduralEquipmentGroup(
       psuPosHitbox.position.set(0.036, 0.020, 0.059);
       psuPosHitbox.name = 'terminal_pos_hitbox';
       psuPosHitbox.userData.interactiveTerminal = true;
+      psuPosHitbox.userData.terminalId = 'pos';
       psuPosHitbox.userData.terminalPolarity = 'pos';
       psuPosHitbox.userData.terminalLabel = 'Chốt Đỏ (+) Nguồn Điện 12V';
       bodyGroup.add(psuPosHitbox);
@@ -7342,6 +7557,7 @@ export function buildProceduralEquipmentGroup(
       psuNegHitbox.position.set(0.053, 0.020, 0.059);
       psuNegHitbox.name = 'terminal_neg_hitbox';
       psuNegHitbox.userData.interactiveTerminal = true;
+      psuNegHitbox.userData.terminalId = 'neg';
       psuNegHitbox.userData.terminalPolarity = 'neg';
       psuNegHitbox.userData.terminalLabel = 'Chốt Đen (-) Nguồn Điện 12V';
       bodyGroup.add(psuNegHitbox);
@@ -7916,10 +8132,12 @@ export function buildProceduralEquipmentGroup(
       const bodyGroup = new THREE.Group();
       bodyGroup.name = 'body';
 
-      const ceramicMat = new THREE.MeshStandardMaterial({
+      const ceramicMat = new THREE.MeshPhysicalMaterial({
         color: 0xd6a35c,
-        roughness: 0.6,
+        roughness: 0.32,
         metalness: 0,
+        clearcoat: 0.55,
+        clearcoatRoughness: 0.25,
       });
       const leadMat = new THREE.MeshStandardMaterial({
         color: 0xc0c0c0,
@@ -7939,7 +8157,8 @@ export function buildProceduralEquipmentGroup(
       body.receiveShadow = true;
       bodyGroup.add(body);
 
-      // 2 dây dẫn kim loại 2 đầu, mỗi dây dài 0,02 m
+      // 2 dây dẫn kim loại 2 đầu, mỗi dây dài 0,02 m — Vòng 13 (1c): mỗi đầu
+      // dây là một terminal nối dây thật (đối xứng, không phân cực).
       [-1, 1].forEach((side) => {
         const lead = new THREE.Mesh(
           new THREE.CylinderGeometry(0.001, 0.001, 0.02, 12).rotateZ(
@@ -7947,8 +8166,29 @@ export function buildProceduralEquipmentGroup(
           ),
           leadMat,
         );
+        const terminalId = side < 0 ? 'a' : 'b';
+        lead.name = `terminal_${terminalId}`;
+        lead.userData.interactiveTerminal = true;
+        lead.userData.terminalId = terminalId;
+        lead.userData.terminalPolarity = null;
+        lead.userData.terminalLabel = `Đầu ${terminalId.toUpperCase()} điện trở`;
         lead.position.set(side * 0.035, 0.006, 0);
         bodyGroup.add(lead);
+        const hb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.02, 14, 14),
+          new THREE.MeshBasicMaterial({
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+          }),
+        );
+        hb.name = `terminal_${terminalId}_hitbox`;
+        hb.userData.interactiveTerminal = true;
+        hb.userData.terminalId = terminalId;
+        hb.userData.terminalPolarity = null;
+        hb.userData.terminalLabel = `Đầu ${terminalId.toUpperCase()} điện trở`;
+        hb.position.set(side * 0.045, 0.006, 0);
+        bodyGroup.add(hb);
       });
 
       // 4 vạch màu: nâu (1) - đen (0) - đen (×1) - vàng (±5%, tách riêng)
@@ -8031,12 +8271,19 @@ export function buildProceduralEquipmentGroup(
       pointer.position.set(0, 0.063, 0.01);
       bodyGroup.add(pointer);
 
-      // 2 cọc đấu dây ở 2 đầu mặt trên
+      // 2 cọc đấu dây ở 2 đầu mặt trên — Vòng 13 (1c): mỗi cọc là một
+      // terminal nối dây thật (đối xứng, không phân cực).
       [-1, 1].forEach((side) => {
+        const terminalId = side < 0 ? 'a' : 'b';
         const terminal = new THREE.Mesh(
           new THREE.CylinderGeometry(0.004, 0.004, 0.015, 16),
           brassMat,
         );
+        terminal.name = `terminal_${terminalId}`;
+        terminal.userData.interactiveTerminal = true;
+        terminal.userData.terminalId = terminalId;
+        terminal.userData.terminalPolarity = null;
+        terminal.userData.terminalLabel = `Cọc ${terminalId.toUpperCase()} biến trở`;
         terminal.position.set(side * 0.045, 0.0575, 0);
         terminal.castShadow = true;
         bodyGroup.add(terminal);
@@ -8046,6 +8293,21 @@ export function buildProceduralEquipmentGroup(
         );
         nut.position.set(side * 0.045, 0.066, 0);
         bodyGroup.add(nut);
+        const hb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.02, 14, 14),
+          new THREE.MeshBasicMaterial({
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+          }),
+        );
+        hb.name = `terminal_${terminalId}_hitbox`;
+        hb.userData.interactiveTerminal = true;
+        hb.userData.terminalId = terminalId;
+        hb.userData.terminalPolarity = null;
+        hb.userData.terminalLabel = `Cọc ${terminalId.toUpperCase()} biến trở`;
+        hb.position.set(side * 0.045, 0.065, 0);
+        bodyGroup.add(hb);
       });
 
       root.add(bodyGroup);
@@ -8074,7 +8336,9 @@ export function buildProceduralEquipmentGroup(
         roughness: 0.4,
         metalness: 0.6,
         emissive: 0xea580c,
-        emissiveIntensity: 0.6,
+        // Tối khi chưa có điện (P02: đèn CHỈ sáng khi isLampLit) — cường độ
+        // phát sáng do sync applyInstanceStateToObject3D điều khiển.
+        emissiveIntensity: 0.0,
       });
 
       // Đế trụ tròn (đui đèn)
@@ -8109,8 +8373,16 @@ export function buildProceduralEquipmentGroup(
         new THREE.TorusGeometry(0.008, 0.001, 10, 24),
         filamentMat,
       );
+      filament.name = 'filament';
       filament.position.y = 0.057;
       bodyGroup.add(filament);
+
+      // Ánh sáng bóng sợi đốt (ban đầu 0 khi chưa có điện — P02) — cường độ
+      // do sync applyInstanceStateToObject3D điều khiển theo isLampLit.
+      const socketLampLight = new THREE.PointLight(0xffedd5, 0.0, 0.45, 1.8);
+      socketLampLight.name = 'socket_lamp_light';
+      socketLampLight.position.y = 0.057;
+      bodyGroup.add(socketLampLight);
 
       // 2 dây đỡ dây tóc
       [-1, 1].forEach((side) => {
@@ -8122,7 +8394,8 @@ export function buildProceduralEquipmentGroup(
         bodyGroup.add(wire);
       });
 
-      // 2 cọc đấu dây ở 2 bên đế
+      // 2 cọc đấu dây ở 2 bên đế — Vòng 14 (1a): đặt tên terminal để nối
+      // dây mạch (theo mẫu RES/RHE ở Vòng 13); đui đèn không phân cực.
       [-1, 1].forEach((side) => {
         const terminal = new THREE.Mesh(
           new THREE.CylinderGeometry(0.003, 0.003, 0.01, 12).rotateZ(
@@ -8131,7 +8404,25 @@ export function buildProceduralEquipmentGroup(
           brassMat,
         );
         terminal.position.set(side * 0.024, 0.01, 0);
+        terminal.name = side < 0 ? 'terminal_a' : 'terminal_b';
+        terminal.userData.interactiveTerminal = true;
+        terminal.userData.terminalId = side < 0 ? 'a' : 'b';
+        terminal.userData.terminalPolarity = null;
+        terminal.userData.terminalLabel =
+          side < 0 ? 'Cọc A đui đèn' : 'Cọc B đui đèn';
         bodyGroup.add(terminal);
+        const hitbox = new THREE.Mesh(
+          new THREE.SphereGeometry(0.02, 14, 14),
+          new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
+        );
+        hitbox.position.set(side * 0.024, 0.01, 0);
+        hitbox.name = side < 0 ? 'terminal_a_hitbox' : 'terminal_b_hitbox';
+        hitbox.userData.interactiveTerminal = true;
+        hitbox.userData.terminalId = side < 0 ? 'a' : 'b';
+        hitbox.userData.terminalPolarity = null;
+        hitbox.userData.terminalLabel =
+          side < 0 ? 'Cọc A đui đèn' : 'Cọc B đui đèn';
+        bodyGroup.add(hitbox);
       });
 
       root.add(bodyGroup);
@@ -8140,20 +8431,31 @@ export function buildProceduralEquipmentGroup(
 
     case 'plant-twig-leafy': {
       // Cành cây có lá (5 lá xanh) — dùng chung helper với 'plant-twig-bare'.
-      addContactShadow(root, 0.03, 0.03);
+      // Vòng 18 (3): thêm bình tam giác chứa nước gắn sẵn (buildTwigFlask);
+      // bóng tiếp xúc mở rộng theo đáy bình Ø84 mm thay vì thân cành.
+      addContactShadow(root, 0.045, 0.045);
+      root.add(buildTwigFlask(isSoftwareGl));
       root.add(buildPlantTwig(true));
       break;
     }
 
     case 'plant-twig-bare': {
       // Cành cây không lá — dùng chung helper với 'plant-twig-leafy'.
-      addContactShadow(root, 0.03, 0.03);
+      // Vòng 18 (3): thêm bình tam giác chứa nước gắn sẵn (buildTwigFlask).
+      addContactShadow(root, 0.045, 0.045);
+      root.add(buildTwigFlask(isSoftwareGl));
       root.add(buildPlantTwig(false));
       break;
     }
 
     case 'ph-indicator-strip': {
       // Giấy chỉ thị pH chưa đổi màu (vàng nhạt), đặt nằm phẳng trên bàn.
+      // Vòng 18 (4): thêm thang màu chuẩn pH 1–14 bên cạnh dải giấy (11 ô màu
+      // lấy từ ChemicalSolutionSolver.getUniversalIndicatorHex — cùng nguồn
+      // với màu giấy khi nhúng), để trạng thái mặc định (chưa chấm dung dịch)
+      // vẫn thấy được thang màu thay vì giấy trơn. Ô thuốc thử có tên
+      // 'indicator_pad' để applyInstanceStateToObject3D tô màu theo
+      // instanceState.indicatorColorHex khi giấy đã nhúng vào ống mẫu.
       addContactShadow(root, 0.012, 0.045);
       const bodyGroup = new THREE.Group();
       bodyGroup.name = 'body';
@@ -8170,6 +8472,7 @@ export function buildProceduralEquipmentGroup(
         new THREE.BoxGeometry(0.01, 0.001, 0.08),
         paperMat,
       );
+      strip.name = 'indicator_strip';
       strip.position.y = 0.0005;
       strip.castShadow = true;
       strip.receiveShadow = true;
@@ -8180,8 +8483,26 @@ export function buildProceduralEquipmentGroup(
         new THREE.BoxGeometry(0.009, 0.0012, 0.012),
         new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.85 }),
       );
+      pad.name = 'indicator_pad';
       pad.position.set(0, 0.0006, 0.032);
       bodyGroup.add(pad);
+
+      // Thang màu chuẩn pH: 11 ô màu xếp dọc bên phải dải giấy, pH thấp
+      // (đỏ, pH ~1) ở đầu -z tới pH cao (tím sẫm, pH ~14) ở đầu +z.
+      // Mỗi ô ứng với một dải của getUniversalIndicatorHex.
+      const phScaleValues = [0.5, 2, 4, 5, 6, 7, 8, 9, 10.5, 12, 13.5];
+      phScaleValues.forEach((ph, idx) => {
+        const seg = new THREE.Mesh(
+          new THREE.BoxGeometry(0.006, 0.0012, 0.006),
+          new THREE.MeshStandardMaterial({
+            color: new THREE.Color(ChemicalSolutionSolver.getUniversalIndicatorHex(ph)),
+            roughness: 0.85,
+          }),
+        );
+        seg.name = `ph_scale_seg_${String(idx).padStart(2, '0')}`;
+        seg.position.set(0.0115, 0.0006, -0.03 + idx * 0.006);
+        bodyGroup.add(seg);
+      });
 
       root.add(bodyGroup);
       break;
@@ -8383,6 +8704,17 @@ export function applyInstanceStateToObject3D(
     }
   }
 
+  // Vòng 35 (Đ1): cần gạt công tắc theo TRẠNG THÁI KHÓA K
+  // instanceState.isClosed (MỞ: nhấc ~34°; ĐÓNG: hạ chạm cực phải) — không
+  // đọc wiredCircuit.isClosed của PSU. Đặt NGOÀI nhánh bình chứa ở trên
+  // (nhánh đó thu hẹp arch về 8 archetype bình, switch-spst không vào được).
+  if (arch === 'switch-spst') {
+    const leverPivot = instanceRoot.getObjectByName('lever-pivot');
+    if (leverPivot) {
+      leverPivot.rotation.z = instance.instanceState.isClosed === true ? 0.02 : 0.6;
+    }
+  }
+
   // 3. Vernier caliper jaw opening & live carriage display update (strictly 1:1 metric: 1 mm = 0.001 m)
   if (arch === 'vernier-caliper') {
     const openingMm = THREE.MathUtils.clamp(
@@ -8488,38 +8820,41 @@ export function applyInstanceStateToObject3D(
     } else {
       if (incRay) incRay.visible = true;
 
-      // Định luật Snell: n1·sin(i) = n2·sin(r) -> sin(r) = (1.50 / 1.00)·sin(i)
-      const sinR = Math.sin(incRad) * 1.5;
+      // Vòng 16 (c.0): Định luật Snell ĐÚNG CHIỀU cho đường vào không khí
+      // → thủy tinh: n1·sin(i) = n2·sin(r) → sin(r) = (1,00/1,50)·sin(i).
+      // Công thức cũ (* 1,5) bị đảo ngược: ở i = 45° (góc WF-07 yêu cầu)
+      // sin r = 1,06 ≥ 1 rơi vào nhánh TIR sai khiến tia khúc xạ BIẾN MẤT
+      // đúng lúc học sinh làm đúng. Đường vào từ môi trường chiết quang
+      // nhỏ sang lớn KHÔNG có phản xạ toàn phần (sin r ≤ 1/1,5 < 1 với
+      // mọi i) nên nhánh ẩn tia bị xóa hẳn. TIR (Bài 6, i_gh ≈ 41,8°)
+      // thuộc đường RA thủy tinh → không khí, không phải khối này.
+      const sinR = Math.sin(incRad) / 1.5;
 
-      // Tia phản xạ luôn tồn tại theo định luật phản xạ: i' = i
+      // Tia phản xạ luôn tồn tại theo định luật phản xạ: i' = i.
+      // (Độ sáng TIR cũ bỏ: ở đường vào không có TIR nên tia phản xạ
+      // luôn mờ 0,42.)
       if (rflRay) {
         rflRay.visible = true;
         rflRay.rotation.y = -incRad;
-        const isTir = sinR >= 1.0;
-        // Phản xạ toàn phần: 100% cường độ ánh sáng phản xạ, tia phản xạ rực sáng
         rflRay.traverse((child) => {
           if (child instanceof THREE.Mesh && child.material instanceof THREE.Material) {
-            child.material.opacity = isTir ? 0.98 : 0.42;
+            child.material.opacity = 0.42;
           }
         });
       }
 
-      // Tia khúc xạ: biến mất hoàn toàn khi xảy ra Phản xạ toàn phần (i >= i_gh ≈ 41.81°)
+      // Tia khúc xạ: luôn tồn tại ở đường vào (xem chú thích trên).
       if (refRay) {
-        if (sinR >= 1.0) {
-          refRay.visible = false;
-        } else {
-          refRay.visible = true;
-          const rRad = Math.asin(sinR);
-          refRay.rotation.y = rRad;
-          // Độ mờ giảm dần khi tia khúc xạ là là mặt phân cách (r -> 90°)
-          const fadeOpacity = Math.max(0.2, 1.0 - sinR * 0.7);
-          refRay.traverse((child) => {
-            if (child instanceof THREE.Mesh && child.material instanceof THREE.Material) {
-              child.material.opacity = fadeOpacity;
-            }
-          });
-        }
+        refRay.visible = true;
+        const rRad = Math.asin(sinR);
+        refRay.rotation.y = rRad;
+        // Độ mờ giảm dần khi tia khúc xạ là là mặt phân cách (r -> 90°)
+        const fadeOpacity = Math.max(0.2, 1.0 - sinR * 0.7);
+        refRay.traverse((child) => {
+          if (child instanceof THREE.Mesh && child.material instanceof THREE.Material) {
+            child.material.opacity = fadeOpacity;
+          }
+        });
       }
     }
   }
@@ -8635,23 +8970,43 @@ export function applyInstanceStateToObject3D(
     }
   }
 
+  // 10a. Vòng 18 (3): cành cây — ẩn bình tam giác gắn sẵn khi cành đã dock
+  // vào một bình FLK-0001 thật (attachmentSlot='inside-vessel'), tránh
+  // "bình trong bình". Trên bàn (slot 'bench') bình gắn sẵn vẫn hiện để
+  // cành không cắm thẳng xuống bàn. Chỉ đổi visibility, không đổi state.
+  if (arch === 'plant-twig-leafy' || arch === 'plant-twig-bare') {
+    const builtinFlask = instanceRoot.getObjectByName('builtin-flask');
+    if (builtinFlask) {
+      builtinFlask.visible = instance.instanceState.attachmentSlot !== 'inside-vessel';
+    }
+  }
+
+  // 10b. Vòng 18 (4): giấy chỉ thị pH — tô màu ô thuốc thử theo
+  // instanceState.indicatorColorHex (reconcile tính từ
+  // ChemicalSolutionSolver theo pH mẫu trong ống đang nhúng). Chưa nhúng thì
+  // ô giữ màu vàng nhạt mặc định. Màu đã đổi thì giữ nguyên sau khi rút giấy
+  // ra (giấy chỉ thị đã phản ứng thì không trở lại như cũ — đúng hóa học).
+  if (arch === 'ph-indicator-strip') {
+    const pad = instanceRoot.getObjectByName('indicator_pad') as THREE.Mesh | undefined;
+    if (pad) {
+      const hex = instance.instanceState.indicatorColorHex;
+      if (typeof hex === 'string' && /^#[0-9a-fA-F]{6}$/.test(hex)) {
+        const mat = pad.material as THREE.MeshStandardMaterial;
+        if (mat && mat.color && mat.color.getHexString().toLowerCase() !== hex.slice(1).toLowerCase()) {
+          mat.color.set(hex);
+        }
+      }
+    }
+  }
+
   // 11. Optical Bench Components (Lamp, Frosted F Object, Lens, Screen, Power Supply, Lens Box)
   if (arch === 'optical-lamp') {
-    // P02: Đèn CHỈ phát sáng khi isLampLit === true
-    const areWiresClosed = Boolean(
-      (instance.instanceState.isCablesConnected !== false &&
-        instance.instanceState.wirePosConnected !== false &&
-        instance.instanceState.wireNegConnected !== false) ||
-      (instance.instanceState.wirePosConnected === true &&
-        instance.instanceState.wireNegConnected === true)
-    );
-    const isLit = Boolean(
-      instance.instanceState.isLampLit === true ||
-      (instance.instanceState.isLampLit === undefined &&
-        instance.instanceState.isPoweredOn === true &&
-        (instance.instanceState.supplyVoltageV ?? 12.0) >= 2.5 &&
-        areWiresClosed)
-    );
+    // P02: Đèn CHỈ phát sáng khi isLampLit === true.
+    // Vòng 14 (1g) bước 3: App reconcile ghi isLampLit từ lampVoltageV của
+    // solveWiredCircuit — đó là nguồn sự thật duy nhất. Nhánh fallback cũ
+    // đọc boolean wirePosConnected/... đã xoá: boolean không còn thì
+    // `!== false` luôn đúng và đèn sẽ sáng cả khi chưa nối dây.
+    const isLit = instance.instanceState.isLampLit === true;
     const beamMode = instance.instanceState.beamMode ?? 'triple';
     const experimentMode: 'f_object' | 'laser_rays' =
       instance.instanceState.experimentMode ??
@@ -8690,6 +9045,22 @@ export function applyInstanceStateToObject3D(
     if (lampLight) {
       lampLight.intensity = isLit ? 0.35 + (voltageV / 12) * 0.75 : 0;
       lampLight.color.setHex(voltageV < 5.0 ? 0xffb74d : 0xffedd5);
+    }
+  }
+
+  if (arch === 'incandescent-lamp-socket') {
+    // Đui đèn sợi đốt CHỈ sáng khi isLampLit === true (cùng nguồn sự thật
+    // với đèn quang học — App reconcile ghi từ branch.isLit của
+    // solveWiredCircuit). Trước đây dây tóc phát sáng tĩnh 0.6 cả khi
+    // chưa có điện và bóng không chiếu sáng cảnh.
+    const isLit = instance.instanceState.isLampLit === true;
+    const filamentMesh = instanceRoot.getObjectByName('filament') as THREE.Mesh | undefined;
+    if (filamentMesh && filamentMesh.material instanceof THREE.MeshStandardMaterial) {
+      filamentMesh.material.emissiveIntensity = isLit ? 2.4 : 0.0;
+    }
+    const socketLight = instanceRoot.getObjectByName('socket_lamp_light') as THREE.PointLight | undefined;
+    if (socketLight) {
+      socketLight.intensity = isLit ? 0.6 : 0;
     }
   }
 

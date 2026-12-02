@@ -1,13 +1,22 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   AssetDefinition,
+  CircuitTerminalRef,
+  CircuitWire,
   LabEnvironment,
   SceneInstance,
 } from '../domain/types';
+// Vòng 13 (1c): nối dây mạch điện tường minh — màu dây + bảng terminal +
+// độ dài dây tối đa (dùng chung hằng số với solver, không hard-code lại).
+import {
+  getCircuitTerminalSpec,
+  MAX_ELECTRICAL_CABLE_LENGTH_M,
+  wireColorFor,
+} from './AssemblySystem';
 import { openLabAssetLoader, OpenLabAssetLoader } from './AssetLoader';
 import {
   applyInstanceStateToObject3D,
@@ -22,9 +31,56 @@ import {
   OpticalTextbookPreset,
 } from './ProceduralLabModels';
 import { htmlEquipmentModuleRegistry } from './HtmlEquipmentModuleRegistry';
+import { updateHandPerfStats, updatePerfRenderStats } from './perfStats';
+// Vòng 9 (1): clamp bàn theo MÉP bbox — nguồn duy nhất cho giới hạn bàn.
+import { clampToBench } from './benchMath';
+// Vòng 16 §5 (1): nhãn 2 điểm đo theo ngôn ngữ hiện tại (không stale).
+import { getDistancePointLabels } from './distanceLabels';
+import { computeGauzeSnapTarget } from './gauzeSnap';
+// Vòng 11 (a): góc nhìn mặt cong khi xác nhận số đọc ống đong.
+import {
+  computeMeniscusViewAngleDeg,
+  MENISCUS_CYL_INNER_RADIUS_MM,
+  MENISCUS_TRIGGER_ANGLE_DEG,
+} from './meniscusMath';
+// Vòng 6 (B): nối emitter xAPI vào điểm ghi LabEventLog (appendLabEventLog).
+import { enqueueLabEventForXapi } from '../packaging/xapiEmitter';
+import {
+  useLanguage,
+  translate,
+  formatLocalizedNumber,
+  type Lang,
+} from '../i18n/LanguageContext';
+// Vòng 6 (C): SI/GUM — badge "± U95" cho 3 số đo thí điểm (BAL / CYL / DMM).
+import {
+  formatMeasurementWithUncertainty,
+  formatWithUncertainty,
+  pilotUncertainty,
+} from '../core-physics/measurementDisplay';
+// Vòng 7 (B): R = U/I thang A — lan truyền GUM gián tiếp (phần E đã viết helper).
+import { IsoGUMMetrologyEngine } from '../core-physics/IsoGUMMetrologyEngine';
 import { equipmentImagePreviewController } from './EquipmentImagePreviewController';
 import { neuralConnectionEngine } from '../domain/neuralConnectionEngine';
-import { cognitiveNeuralEngine } from '../domain/CognitiveNeuralEngine';
+import {
+  cognitiveNeuralEngine,
+  detectCylinderDropHeavy,
+} from '../domain/CognitiveNeuralEngine';
+// Vòng 54 (UX dây nối): luật tháo dây thuần — nhánh tap dùng chung với harness.
+import {
+  removeWiresAtTerminal,
+  removeLampPolarityWire,
+} from './wireUnplug';
+// Vòng 16 §1 (1a): CYLINDER_DROP_HEAVY qua tay camera — helper thuần tái
+// dùng đúng số dock chuột (XZ < 0.105 m, khẩu độ 32/26 mm, đáy 0.016 m).
+import { decideHandCylinderDrop } from './cylinderDropCheck';
+// Vòng 30a (GĐ5a): verdict gắn lại tay — helper thuần checkHandRedock
+// (tái dùng đúng số dock chuột: bình 0,105 m / đĩa cân 0,165 m / móc
+// lực kế 0,105 m, kẹp khẩu độ ống đong 32/26 mm).
+import { checkHandRedock } from '../hand-tracking/handRedockCheck';
+// GĐ1 (Iron Man): tay ảo 3D dựng từ 21 landmark (khung xương chung với panel 2D).
+import { HAND_AVATAR_SCALE_M, HAND_DROP_GHOST_MS, HAND_JOINT_RADIUS_M, HAND_JOINT_RING_RADIUS_M, HAND_JOINT_RING_TUBE_M, HAND_LANDMARK_CONNECTIONS, handAvatarColorHex, handAvatarSegmentLen, heldVisualTarget } from '../hand-tracking/handMath';
+import type { BenchPoint, Landmark } from '../hand-tracking/handMath';
+import type { HandDropGhost, HandGrabAnchor } from '../hand-tracking/handSession';
 // Vòng 5 (A): mạng chỉ dẫn thí điểm WF-08 — engine bước + card hành động.
 import {
   experimentWorkflowEngine,
@@ -34,11 +90,51 @@ import {
   GuideNextActionCard,
   type GuideNextAction,
 } from '../components/panels/GuideNextActionCard';
+// Vòng 19 (1): nền tảng bố trí lớp phủ — trạng thái người dùng, hàng đợi Z2,
+// cap nhãn, lựa chọn chú thích (localStorage), pill modal thu nhỏ.
+import {
+  deriveOverlayState,
+  sortZ2Queue,
+  rankProjectedLabels,
+  toastTtlMs,
+  MAX_PROJECTED_LABELS,
+  DONE_STEP_VISIBLE_MS,
+  IDLE_NUDGE_MIN_MS,
+  IDLE_NUDGE_MAX_MS,
+  MinimizedModalPill,
+} from '../components/layout/OverlayStack';
+// Vòng 21: prefs chú thích — nguồn sự thật duy nhất (ghi gộp + event đồng bộ).
+import {
+  loadAnnotationPrefs,
+  updateAnnotationPrefs,
+  subscribeAnnotationPrefs,
+} from '../components/layout/annotationPrefs';
+import type { AnnotationPrefs } from '../components/layout/annotationPrefs';
+import type {
+  OverlayState,
+  Z2QueueItem,
+} from '../components/layout/OverlayStack';
+import { RichMathText } from '../components/common/MathFormula';
+// Vòng 7 (B): mô tả cảnh cho trình đọc màn hình (WCAG 1.1.1) + live region.
+import {
+  SceneSummaryList,
+  buildSceneSummaryLines,
+  formatSceneSummaryLine,
+  sceneInstanceDisplayName,
+  SCENE_SUMMARY_ID,
+  SCENE_SUMMARY_LIST_ID,
+  SCENE_LIVE_REGION_ID,
+} from '../components/panels/SceneSummaryList';
 import {
   guideLogKey,
   recordGuideEvaluation,
   shouldShowGuideHint,
 } from '../components/panels/guidePilot';
+// Vòng 15 (B): bảng kích hoạt mạng chỉ dẫn (WF-08 + WF-01 + WF-12).
+import {
+  isPilotWorkflow,
+  pickPilotWorkflow,
+} from '../components/panels/guidePilotConfig';
 import { epistemicHologramRenderer } from './EpistemicHologramRenderer';
 import { inSituMicroscopicLens } from './InSituMicroscopicLens';
 import { chronoCausalSandbox } from '../domain/ChronoCausalSandbox';
@@ -63,9 +159,12 @@ import {
   EnvironmentVariableId,
   LabClockState,
   LabEventLog,
+  LabEventLogSummaryParams,
   LAB_EVENT_GUIDE_HINT_SHOWN,
+  LAB_EVENT_MISCONCEPTION_TRIGGERED,
   LAB_EVENT_WORKFLOW_STEP_FAIL,
   LAB_EVENT_WORKFLOW_STEP_PASS,
+  LAB_EVENT_VOLUME_READING_CONFIRMED,
   LabGraphicsSettings,
   buildStandardLabRoomV2,
   buildWorldCoordinatesAndGridHelper,
@@ -98,6 +197,7 @@ import {
   RotateCcw,
   Camera,
   Layers,
+  List,
   AlertTriangle,
   RefreshCw,
   Maximize2,
@@ -120,12 +220,13 @@ import {
   Info,
   HelpCircle,
   EyeOff,
+  CheckCircle2,
 } from 'lucide-react';
 
-// Bàn thí nghiệm rộng 2.40 m (X ∈ [-1.20, 1.20]) × sâu 0.975 m (Z ∈ [-0.4875, 0.4875] tăng 30%).
-// Cách mép bàn đúng 1 ô lưới (0.05 m = 5 cm) -> Giới hạn di chuyển: X ∈ [-1.15, 1.15], Z ∈ [-0.435, 0.435]
-const BENCH_LIMIT_X = 1.15;
-const BENCH_LIMIT_Z = 0.435;
+// Vòng 9 (1): giới hạn bàn cũ (tâm vật ±1,15/±0,435) đã chuyển sang benchMath.ts
+// (clampToBench — kẹp theo MÉP bbox, không chỉ tâm). Bàn render thật 2,40 ×
+// 0,975 m (DEFAULT_LAB_ROOM_CONFIG.bench); mọi điểm đặt vật mới phải dùng
+// clampToBench/clampDropPoint dưới đây.
 
 export type TransformToolMode = 'select' | 'translate' | 'rotate';
 export type ViewportDisplayMode = 'lab-scene' | 'single-asset';
@@ -139,7 +240,10 @@ export type PhysicalDockTargetSlot =
   | 'dispenser-outlet'
   | 'dynamometer-hook'
   | 'caliper-jaws'
-  | 'optical-bench-rail';
+  | 'optical-bench-rail'
+  // Vòng 14 (2a): bản local này trùng tên với types.ts — thêm 'on-gauze'
+  // ở cả 2 chỗ (types.ts:633 đã có).
+  | 'on-gauze';
 
 export type QuickLabActionType =
   | 'tare-balance'
@@ -166,6 +270,7 @@ export type QuickLabActionType =
   | 'multimeter-mode-a'
   | 'multimeter-mode-ohm'
   | 'toggle-burner-flame'
+  | 'toggle-switch'
   | 'open-microscope-viewport'
   | 'microscope-4x'
   | 'microscope-10x'
@@ -266,6 +371,10 @@ interface ProjectedLabel {
   y: number;
   isSelected: boolean;
   isLocked: boolean;
+  /** Vòng 19 (3): khoảng cách camera → vật (m), dùng xếp hạng cap 6 nhãn. */
+  distanceM: number;
+  /** Vòng 19 (3): vật đang được hover (ưu tiên sau "đang chọn"). */
+  isHovered: boolean;
 }
 
 interface HoveredEquipmentTooltip {
@@ -285,21 +394,204 @@ interface HoveredEquipmentTooltip {
 function formatCompactMeasuredValue(rawBadge?: string): string | null {
   if (!rawBadge) return null;
   const trimmed = rawBadge.trim();
-  if (!trimmed || trimmed === 'KHU TRƯNG BÀY') return null;
+  if (!trimmed || trimmed === 'KHU TRƯNG BÀY' || trimmed === 'ON DISPLAY SHELF') return null;
 
   // Trích xuất gọn chỉ giá trị số và đơn vị đo, loại bỏ các diễn giải dài dòng trong ngoặc
   let clean = trimmed
-    .replace(/\s*\((Thăng bằng|Nghiêng trái|Nghiêng phải|h₁\s*=\s*h₂\s*=\s*h₃)\)/gi, '')
-    .replace(/\s*\(\d+\+[\d\.]+\)/g, '')
+    .replace(/\s*\((Thăng bằng|Balanced|Nghiêng trái|Tilt left|Nghiêng phải|Tilt right|h₁\s*=\s*h₂\s*=\s*h₃)\)/gi, '')
+    .replace(/\s*\(\d+\+[\d.,]+\)/g, '')
     .replace(/\bml\b/g, 'mL')
     .trim();
 
   return clean || null;
 }
 
+// =========================================================================
+// Vòng 7 (B) — Toán camera thuần cho phím xoay/pan/dolly (WCAG 2.1.1).
+// OrbitControls KHÔNG có API xoay công khai nên chỉ chạm camera: giữ target
+// cố định, quay vector (camera.position − target) rồi orbit.update().
+// KHÔNG gọi setScene, KHÔNG gọi reconcile. Hàm thuần — test ở
+// scripts/verify-vong7-scene-tmp.ts.
+// =========================================================================
+export interface CameraOffset {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** Góc cực cho phép của camera (khớp orbit.maxPolarAngle = π/2 − 0,02). */
+export const CAMERA_MIN_POLAR_RAD = 0.05;
+export const CAMERA_MAX_POLAR_RAD = Math.PI / 2 - 0.02;
+
+function clampCameraPolar(offset: CameraOffset): CameraOffset {
+  const len = Math.hypot(offset.x, offset.y, offset.z);
+  if (len < 1e-9) return offset;
+  let polar = Math.acos(Math.max(-1, Math.min(1, offset.y / len)));
+  if (polar < CAMERA_MIN_POLAR_RAD) polar = CAMERA_MIN_POLAR_RAD;
+  else if (polar > CAMERA_MAX_POLAR_RAD) polar = CAMERA_MAX_POLAR_RAD;
+  else return offset;
+  const rH = len * Math.sin(polar);
+  const curRH = Math.hypot(offset.x, offset.z);
+  const s = curRH > 1e-9 ? rH / curRH : 0;
+  return { x: offset.x * s, y: len * Math.cos(polar), z: offset.z * s };
+}
+
+/**
+ * Quay offset camera quanh target.
+ * - yawRad > 0: ngược chiều kim đồng hồ nhìn từ trên xuống (ArrowLeft).
+ * - pitchRad > 0: camera hạ xuống (ArrowDown); < 0: camera nâng lên (ArrowUp).
+ * Bảo toàn độ dài vector; kẹp góc cực để camera không chui xuống dưới bàn.
+ */
+export function rotateCameraOffset(
+  offset: CameraOffset,
+  yawRad: number,
+  pitchRad: number,
+): CameraOffset {
+  const cosY = Math.cos(yawRad);
+  const sinY = Math.sin(yawRad);
+  const x1 = offset.x * cosY + offset.z * sinY;
+  const z1 = -offset.x * sinY + offset.z * cosY;
+  const y1 = offset.y;
+  // Pitch: quay trong mặt phẳng đứng chứa offset.
+  const rH = Math.hypot(x1, z1);
+  if (rH < 1e-9) return clampCameraPolar({ x: x1, y: y1, z: z1 });
+  const cosP = Math.cos(pitchRad);
+  const sinP = Math.sin(pitchRad);
+  const y2 = y1 * cosP - rH * sinP;
+  const rH2 = y1 * sinP + rH * cosP;
+  const s = rH2 / rH;
+  return clampCameraPolar({ x: x1 * s, y: y2, z: z1 * s });
+}
+
+/**
+ * Vòng 51: kẹp delta xoay KHUNG NHÌN theo home của phiên — hàm thuần để
+ * script kiểm chứng độc lập. accumulatedDeg là góc đã tích lũy (độ, cùng
+ * dấu với deltaYawDeg: > 0 = ngược chiều kim đồng hồ nhìn từ trên xuống
+ * = quẹo trái); maxDeg mặc định 120°/phiên. Trả về delta đã kẹp (có thể
+ * = 0 khi đã chạm biên) — tracker panel cũng kẹp tích lũy của nó ở ±120°,
+ * nên 2 lớp kẹp không bao giờ lệch quá cửa sổ bỏ qua sau orbit thủ công
+ * (300 ms × 60°/s = 18°, xem doc V51 §5).
+ */
+export function clampViewportRotateDelta(
+  accumulatedDeg: number,
+  deltaYawDeg: number,
+  maxDeg = 120,
+): number {
+  if (!Number.isFinite(accumulatedDeg) || !Number.isFinite(deltaYawDeg) || deltaYawDeg === 0) {
+    return 0;
+  }
+  if (deltaYawDeg > 0) return Math.min(deltaYawDeg, maxDeg - accumulatedDeg);
+  return Math.max(deltaYawDeg, -maxDeg - accumulatedDeg);
+}
+
+/**
+ * Pan camera theo phím W/A/S/D: dịch CẢ camera.position VÀ target cùng một
+ * vector (giữ nguyên hướng nhìn). W = tiến (về phía target), S = lùi,
+ * A = sang trái, D = sang phải — tính trên mặt phẳng ngang.
+ */
+export function panCamera(
+  camera: CameraOffset,
+  target: CameraOffset,
+  dir: 'w' | 'a' | 's' | 'd',
+  stepM: number,
+): { camera: CameraOffset; target: CameraOffset } {
+  let fx = target.x - camera.x;
+  let fz = target.z - camera.z;
+  const fLen = Math.hypot(fx, fz);
+  if (fLen < 1e-9) {
+    fx = 0;
+    fz = -1;
+  } else {
+    fx /= fLen;
+    fz /= fLen;
+  }
+  // right = forward × up = (−fz, 0, fx).
+  const rx = -fz;
+  const rz = fx;
+  let dx = 0;
+  let dz = 0;
+  if (dir === 'w') {
+    dx = fx * stepM;
+    dz = fz * stepM;
+  } else if (dir === 's') {
+    dx = -fx * stepM;
+    dz = -fz * stepM;
+  } else if (dir === 'd') {
+    dx = rx * stepM;
+    dz = rz * stepM;
+  } else {
+    dx = -rx * stepM;
+    dz = -rz * stepM;
+  }
+  return {
+    camera: { x: camera.x + dx, y: camera.y, z: camera.z + dz },
+    target: { x: target.x + dx, y: target.y, z: target.z + dz },
+  };
+}
+
+/** Dolly ra/vào (PageUp = lại gần, PageDown = ra xa), kẹp theo min/maxDistance. */
+export function dollyCameraOffset(
+  offset: CameraOffset,
+  factor: number,
+  minDistance: number,
+  maxDistance: number,
+): CameraOffset {
+  const len = Math.hypot(offset.x, offset.y, offset.z);
+  if (len < 1e-9) return offset;
+  const next = Math.max(minDistance, Math.min(maxDistance, len * factor));
+  const s = next / len;
+  return { x: offset.x * s, y: offset.y * s, z: offset.z * s };
+}
+
+/**
+ * Vòng 7 (B) — U cho R = U/I ở thang A: điện áp đặt của nguồn
+ * 'optical-power-supply' GẦN NHẤT (voltageSetting ?? supplyVoltageV).
+ * Ghi rõ: đây là điện áp ĐẶT của nguồn, chưa phải số đọc DMM thang V
+ * (cùng nguồn mà phần (E) dùng trong DeviceControlInspector). Trả null khi
+ * không có nguồn nào trên bàn hoặc không đọc được điện áp — khi đó badge
+ * hiển thị "± chưa rõ", không bịa số.
+ */
+function findNearestSourceVoltageV(
+  dmm: SceneInstance,
+  instances: SceneInstance[],
+  assetsMap: Map<string, AssetDefinition>,
+): number | null {
+  let best: number | null = null;
+  let bestD2 = Infinity;
+  const [dx, dy, dz] = dmm.transform.positionM;
+  for (const inst of instances) {
+    if (!inst.visible) continue;
+    if (
+      assetsMap.get(inst.assetId)?.geometry.proceduralArchetype !==
+      'optical-power-supply'
+    ) {
+      continue;
+    }
+    const raw = Number(
+      inst.instanceState.voltageSetting ??
+        inst.instanceState.supplyVoltageV ??
+        NaN,
+    );
+    if (!Number.isFinite(raw)) continue;
+    const [px, py, pz] = inst.transform.positionM;
+    const d2 = (px - dx) * (px - dx) + (py - dy) * (py - dy) + (pz - dz) * (pz - dz);
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      best = raw;
+    }
+  }
+  return best;
+}
+
 function computeLiveEquipmentReadout(
   inst: SceneInstance,
   asset: AssetDefinition,
+  // Vòng 7 (B): điện áp đặt của nguồn gần nhất (xem findNearestSourceVoltageV)
+  // — chỉ dùng cho thang A (R = U/I); các thang khác bỏ qua. Không truyền thì
+  // thang A hiển thị "± chưa rõ", không bịa U.
+  nearestSourceVoltageV?: number | null,
+  // Vòng 8 (B): ngôn ngữ hiển thị cho badge/hint (mặc định 'vi' giữ hành vi cũ).
+  lang: Lang = 'vi',
 ): {
   readoutBadge: string;
   isDigitalScale: boolean;
@@ -313,9 +605,9 @@ function computeLiveEquipmentReadout(
     const vernierMm = Math.max(0, Number((mm - mainMm).toFixed(2)));
     const kTick = Math.round(vernierMm / 0.02);
     return {
-      readoutBadge: `${mm.toFixed(2)} mm (${mainMm}+${vernierMm.toFixed(2)})`,
+      readoutBadge: translate(lang, 'vp.r.caliperBadge', { mm: formatLocalizedNumber(mm, 2, lang), main: String(mainMm), vern: formatLocalizedNumber(vernierMm, 2, lang) }),
       isDigitalScale: true,
-      interactionHint: `d = ${mainMm} + ${kTick}×0.02 = ${mm.toFixed(2)} mm · Kéo vật mẫu vào hàm kẹp hoặc kéo Thước cặp đến vật để đo đường kính ngoài d (ĐCNN 0.02 mm)`,
+      interactionHint: translate(lang, 'vp.r.caliperHint', { main: String(mainMm), k: String(kTick), mm: formatLocalizedNumber(mm, 2, lang) }),
     };
   }
   if (arch === 'electronic-balance') {
@@ -323,22 +615,28 @@ function computeLiveEquipmentReadout(
     const rawMass = inst.instanceState.measuredMassG ?? 0;
     const netMass = rawMass - tare;
     const displayMass = Math.abs(netMass) < 0.005 ? 0 : netMass;
+    // Vòng 6 (C): badge "± U95" — U95 từ TT38 (ĐCNN 0,01 g, sai số 0,02 g).
+    const balUnc = pilotUncertainty(asset.assetId, displayMass);
     return {
-      readoutBadge: `${displayMass.toFixed(2)} g`,
+      readoutBadge: balUnc
+        ? formatMeasurementWithUncertainty(
+            { value: displayMass, unit: 'g', uncertainty: balUnc.rawU95, status: 'verified' },
+            balUnc.leastCount,
+          )
+        : `${formatLocalizedNumber(displayMass, 2, lang)} g`,
       isDigitalScale: true,
       interactionHint:
         tare > 0 && rawMass === 0
-          ? `Đang trừ bì ${tare.toFixed(2)} g (Đĩa cân trống, số chỉ âm ${displayMass.toFixed(2)} g · Bấm nút TARE để về 0.00 g)`
-          : 'Kéo vật mẫu/cốc đặt lên đĩa cân hoặc bấm Nút trừ bì (TARE) trực tiếp trên mặt cân · Hiển thị LCD 360°',
+          ? translate(lang, 'vp.r.balanceTare', { tare: formatLocalizedNumber(tare, 2, lang), mass: formatLocalizedNumber(displayMass, 2, lang) })
+          : translate(lang, 'vp.r.balanceHint'),
     };
   }
   if (arch === 'water-dispenser') {
     const ml = inst.instanceState.liquidLevelMl ?? 850;
     return {
-      readoutBadge: `${ml.toFixed(0)} / 1000 ml`,
+      readoutBadge: `${formatLocalizedNumber(ml, 0, lang)} / 1000 ml`,
       isDigitalScale: true,
-      interactionHint:
-        'Kéo Ống đong / Cốc / Bình tràn đặt vào khay hứng màu xanh dưới vòi để lấy nước tự động, hoặc nhấn để mở bảng chỉnh ml',
+      interactionHint: translate(lang, 'vp.r.dispenserHint'),
     };
   }
   if (
@@ -356,36 +654,47 @@ function computeLiveEquipmentReadout(
       inst.instanceState.liquidLevelMl ??
       (arch === 'overflow-can' ? 210 : cap * 0.5);
     const overflowMl = inst.instanceState.overflowingVolumeMl ?? 0;
+    // Vòng 6 (C): badge "± U95" chỉ cho ống đong 100 ml (TT38: ĐCNN 1 ml,
+    // sai số 0,5 ml) — cốc/bình tràn/bình tam giác/phễu giữ nguyên.
+    const cylUnc =
+      arch === 'graduated-cylinder'
+        ? pilotUncertainty(asset.assetId, ml)
+        : null;
     return {
       readoutBadge:
         arch === 'overflow-can'
           ? overflowMl > 0.05
-            ? `210.0 ml (Tràn +${overflowMl.toFixed(1)} ml)`
-            : `${Math.min(210, ml).toFixed(1)} / 210 ml`
-          : `${ml.toFixed(1)} ml`,
+            ? translate(lang, 'vp.r.overflowBadge', { cap: formatLocalizedNumber(210, 1, lang), v: formatLocalizedNumber(overflowMl, 1, lang) })
+            : `${formatLocalizedNumber(Math.min(210, ml), 1, lang)} / ${formatLocalizedNumber(210, 1, lang)} ml`
+          : cylUnc
+            ? formatMeasurementWithUncertainty(
+                { value: ml, unit: 'ml', uncertainty: cylUnc.rawU95, status: 'verified' },
+                cylUnc.leastCount,
+              )
+            : `${formatLocalizedNumber(ml, 1, lang)} ml`,
       isDigitalScale: arch === 'overflow-can' && overflowMl > 0.05,
       interactionHint:
         arch === 'separatory-funnel'
-          ? 'Mở khóa chiết tách riêng lớp chất lỏng phân cực và không phân cực'
+          ? translate(lang, 'vp.r.funnelHint')
           : arch === 'overflow-can'
-            ? 'Đặt dưới vòi Bình cấp nước để châm đầy 210.0 ml ngang vòi tràn, sau đó thả vật rắn vào đo ΔV tràn sang cốc hứng'
-            : 'Kéo đặt vào khay dưới vòi Bình cấp nước để lấy nước, kéo nghiêng rót sang bình khác, hoặc thả vật rắn đo ΔV',
+            ? translate(lang, 'vp.r.overflowHint', { v: formatLocalizedNumber(210, 1, lang) })
+            : translate(lang, 'vp.r.vesselHint'),
     };
   }
   if (arch === 'spring-dynamometer') {
     const forceN = inst.instanceState.springExtensionN ?? 0;
     return {
-      readoutBadge: `${forceN.toFixed(2)} N`,
+      readoutBadge: `${formatLocalizedNumber(forceN, 2, lang)} N`,
       isDigitalScale: true,
-      interactionHint: 'Kéo vật mẫu móc vào lực kế để đo trọng lượng P = m·g (Thang 360°)',
+      interactionHint: translate(lang, 'vp.r.springHint'),
     };
   }
   if (arch === 'thermometer') {
     const tempC = inst.instanceState.temperatureC ?? 25.0;
     return {
-      readoutBadge: `${tempC.toFixed(1)} °C`,
+      readoutBadge: `${formatLocalizedNumber(tempC, 1, lang)} °C`,
       isDigitalScale: true,
-      interactionHint: 'Đặt gần cốc nước hoặc bình đang đun để đo nhiệt độ thực tế (-10..110 °C)',
+      interactionHint: translate(lang, 'vp.r.thermoHint'),
     };
   }
   if (arch === 'lever-balance-apparatus') {
@@ -393,20 +702,18 @@ function computeLiveEquipmentReadout(
     const isBalanced = Math.abs(deg) < 0.5;
     return {
       readoutBadge: isBalanced
-        ? '0.0° (Thăng bằng)'
-        : `${deg > 0 ? '+' : ''}${deg.toFixed(1)}° (${deg < 0 ? 'Nghiêng trái' : 'Nghiêng phải'})`,
+        ? translate(lang, 'vp.r.leverBalanced')
+        : translate(lang, 'vp.r.leverTilt', { sign: deg > 0 ? '+' : '', deg: formatLocalizedNumber(deg, 1, lang), dir: translate(lang, deg < 0 ? 'vp.r.tiltLeft' : 'vp.r.tiltRight') }),
       isDigitalScale: true,
-      interactionHint:
-        'Thanh đòn bẩy chia vạch đối xứng 18 lỗ (-9..+9). Điều chỉnh ốc đối trọng hoặc treo quả cân để khảo sát quy tắc mômen lực ∑M = 0',
+      interactionHint: translate(lang, 'vp.r.leverHint'),
     };
   }
   if (arch === 'communicating-vessels-3way') {
     const ml = inst.instanceState.liquidLevelMl ?? 75;
     return {
-      readoutBadge: `${ml.toFixed(0)} ml (h₁ = h₂ = h₃)`,
+      readoutBadge: `${formatLocalizedNumber(ml, 0, lang)} ml (h₁ = h₂ = h₃)`,
       isDigitalScale: true,
-      interactionHint:
-        'Bình thông nhau 3 nhánh dị hình: Mặt thoáng chất lỏng đứng yên ở các nhánh luôn ở cùng một độ cao nằm ngang',
+      interactionHint: translate(lang, 'vp.r.vesselsHint'),
     };
   }
 
@@ -418,28 +725,30 @@ function computeLiveEquipmentReadout(
     const decimals = ctrl.step < 0.1 ? 2 : ctrl.step < 1 ? 1 : 0;
     const massVal = asset.scientificProperties.referenceMass?.value ?? 100;
     return {
-      readoutBadge: `${numVal.toFixed(decimals)} ${ctrl.unit}`,
+      readoutBadge: `${formatLocalizedNumber(numVal, decimals, lang)} ${ctrl.unit}`,
       isDigitalScale: true,
-      interactionHint: `${ctrl.label} (${ctrl.min}..${ctrl.max} ${ctrl.unit}) · Kéo đặt lên Cân điện tử (${massVal} g) hoặc phối hợp Cốc dung dịch`,
+      interactionHint: translate(lang, 'vp.r.customHint', { label: String(ctrl.label), min: String(ctrl.min), max: String(ctrl.max), unit: String(ctrl.unit), mass: formatLocalizedNumber(massVal, 0, lang) }),
     };
   }
   if (arch === 'laser-source' || arch === 'optical-prism') {
     const isOn = inst.instanceState.isPoweredOn !== false;
     return {
-      readoutBadge: isOn ? 'CHÙM TIA: BẬT' : 'CHÙM TIA: TẮT',
+      readoutBadge: isOn ? translate(lang, 'vp.r.beamOn') : translate(lang, 'vp.r.beamOff'),
       isDigitalScale: false,
       interactionHint:
         arch === 'optical-prism'
-          ? 'Tán sắc chùm sáng trắng qua lăng kính A = 60° thành dải 7 màu quang phổ'
-          : 'Phát 3 chùm tia laser đỏ (650 nm) khảo sát khúc xạ và thấu kính',
+          ? translate(lang, 'vp.r.prismHint')
+          : translate(lang, 'vp.r.laserHint'),
     };
   }
   if (arch === 'semicircular-slab') {
     const inc = inst.instanceState.incidentAngleDeg ?? 30;
     return {
-      readoutBadge: inc >= 41.8 ? `i = ${inc}° (PXTP!)` : `i = ${inc}° (Khúc xạ)`,
+      readoutBadge: inc >= 41.8
+        ? translate(lang, 'vp.r.slabTir', { v: formatLocalizedNumber(inc, 0, lang) })
+        : translate(lang, 'vp.r.slabRefract', { v: formatLocalizedNumber(inc, 0, lang) }),
       isDigitalScale: true,
-      interactionHint: 'Đổi góc tới i (0° / 20° / 40° / 41.8° / 60°) nghiệm lại định luật khúc xạ & phản xạ toàn phần',
+      interactionHint: translate(lang, 'vp.r.slabHint'),
     };
   }
   if (arch === 'optical-lens') {
@@ -447,43 +756,42 @@ function computeLiveEquipmentReadout(
     const spec = OPTICAL_LENS_SPECS[pid] ?? OPTICAL_LENS_SPECS.conv_10;
     const xCm = inst.instanceState.railCoordCm ?? 0;
     return {
-      readoutBadge: `${spec.codeLabel} · x=${xCm.toFixed(1)} cm`,
+      readoutBadge: `${spec.codeLabel} · x=${formatLocalizedNumber(xCm, 1, lang)} cm`,
       isDigitalScale: true,
-      interactionHint: `${spec.nameVi} · Đặt tại vạch O = 0 cm trên Giá quang học (5), bấm chọn để đổi 6 tiêu cự (+5, +10, +15, -10, -20 cm, ∞)`,
+      interactionHint: translate(lang, 'vp.r.lensHint', { name: spec.nameVi }),
     };
   }
   if (arch === 'optical-bench') {
     return {
       readoutBadge: '-45 .. 0 .. +45 cm',
       isDigitalScale: false,
-      interactionHint:
-        '(5) Giá quang học 90 cm: Kéo (1) Đèn, (2) Vật sáng chữ F, (3) Thấu kính, (4) Màn chắn thả vào sống trượt đồng trục hoặc bấm "⚡ Lắp bộ Thấu kính"',
+      interactionHint: translate(lang, 'vp.r.benchHint'),
     };
   }
   if (arch === 'optical-lamp') {
     const isLit = inst.instanceState.isLampLit === true;
     const isSwitchOn = inst.instanceState.isPoweredOn !== false;
     const mode = inst.instanceState.beamMode ?? 'f_rays';
-    const modeLabel =
-      mode === 'f_rays' ? 'Chùm F' : mode === 'triple' ? '3 Tia' : '1 Tia';
+    const modeLabel = translate(
+      lang,
+      mode === 'f_rays' ? 'vp.u.beamFMode' : mode === 'triple' ? 'vp.u.beam3' : 'vp.u.beam1',
+    );
     return {
       readoutBadge: isLit
-        ? `🔦 ĐÈN SÁNG (${modeLabel})`
+        ? translate(lang, 'vp.r.lampLit', { mode: modeLabel })
         : isSwitchOn
-          ? `🔦 ĐÈN CHỜ (${modeLabel})`
-          : 'ĐÈN TẮT',
+          ? translate(lang, 'vp.r.lampStandby', { mode: modeLabel })
+          : translate(lang, 'vp.r.lampOff'),
       isDigitalScale: isLit,
-      interactionHint:
-        '(1) Đèn chiếu sáng Halogen: Lắp ở đầu trái Giá quang học (x ≈ -32 cm), chọn chế độ Chùm sáng chữ F / Khe 3 tia / Khe 1 tia',
+      interactionHint: translate(lang, 'vp.r.lampHint'),
     };
   }
   if (arch === 'frosted-f-object') {
     const dCm = inst.instanceState.objectDistanceDCm ?? 20;
     return {
-      readoutBadge: `d = ${dCm.toFixed(1)} cm`,
+      readoutBadge: `d = ${formatLocalizedNumber(dCm, 1, lang)} cm`,
       isDigitalScale: true,
-      interactionHint:
-        '(2) Vật sáng kính mờ hình chữ F: Trượt dọc theo Giá quang học (5) để thay đổi khoảng cách vật d từ chữ F đến Thấu kính (3)',
+      interactionHint: translate(lang, 'vp.r.fObjectHint'),
     };
   }
   if (arch === 'optical-screen') {
@@ -495,12 +803,11 @@ function computeLiveEquipmentReadout(
       readoutBadge:
         imgType === 'real'
           ? isSharp
-            ? `L = ${lCm.toFixed(1)} cm (★ NÉT d'=${dpCm.toFixed(1)})`
-            : `L = ${lCm.toFixed(1)} cm (d'=${dpCm.toFixed(1)} cm)`
-          : `L = ${lCm.toFixed(1)} cm (ẢNH ẢO)`,
+            ? translate(lang, 'vp.r.screenSharp', { l: formatLocalizedNumber(lCm, 1, lang), dp: formatLocalizedNumber(dpCm, 1, lang) })
+            : translate(lang, 'vp.r.screenReal', { l: formatLocalizedNumber(lCm, 1, lang), dp: formatLocalizedNumber(dpCm, 1, lang) })
+          : translate(lang, 'vp.r.screenVirtual', { l: formatLocalizedNumber(lCm, 1, lang) }),
       isDigitalScale: true,
-      interactionHint:
-        '(4) Màn chắn hứng ảnh: Trượt dọc theo Giá quang học (5) để hứng ảnh thật chữ F ngược chiều rõ nét nhất (L = d\')',
+      interactionHint: translate(lang, 'vp.r.screenHint'),
     };
   }
   if (arch === 'optical-power-supply') {
@@ -512,95 +819,137 @@ function computeLiveEquipmentReadout(
           ? inst.instanceState.supplyVoltageV
           : 12.0;
     return {
-      readoutBadge: isOn ? `⚡ DC ${v.toFixed(1)} V (ON)` : '⚡ NGUỒN TẮT (OFF)',
+      readoutBadge: isOn ? `⚡ DC ${formatLocalizedNumber(v, 1, lang)} V (ON)` : translate(lang, 'vp.r.psuOff'),
       isDigitalScale: true,
-      interactionHint:
-        '(6) Nguồn điện hạ áp 3V–12V: Bấm công tắc trên nóc để BẬT/TẮT cấp điện cho Đèn chiếu sáng (1)',
+      interactionHint: translate(lang, 'vp.r.psuHint'),
     };
   }
   if (arch === 'optical-lens-box') {
     const pid = inst.instanceState.lensProfileId ?? 'conv_10';
     const spec = OPTICAL_LENS_SPECS[pid] ?? OPTICAL_LENS_SPECS.conv_10;
     return {
-      readoutBadge: `Đang lấy: ${spec.codeLabel}`,
+      readoutBadge: translate(lang, 'vp.r.lensBoxBadge', { code: spec.codeLabel }),
       isDigitalScale: false,
-      interactionHint:
-        'Hộp bộ 6 Thấu kính (+5, +10, +15, -10, -20 cm, ∞): Bấm chọn để lấy và thay thấu kính đang lắp trên Giá quang học',
+      interactionHint: translate(lang, 'vp.r.lensBoxHint'),
     };
   }
   if (arch === 'magnifying-glass') {
     const mag = inst.instanceState.magnification ?? 5;
     return {
-      readoutBadge: `G = ${mag}x (f = 50 mm)`,
+      readoutBadge: `G = ${formatLocalizedNumber(mag, 0, lang)}x (f = 50 mm)`,
       isDigitalScale: false,
-      interactionHint: 'Quan sát ảnh ảo cùng chiều, lớn hơn vật khi đặt vật trong khoảng tiêu cự',
+      interactionHint: translate(lang, 'vp.r.magHint'),
     };
   }
   if (arch === 'galvanometer') {
     const defl = inst.instanceState.galvanometerDeflection ?? 0;
     const badge =
       defl > 0.05
-        ? `+${(defl * 0.8).toFixed(2)} mA (Phải)`
+        ? translate(lang, 'vp.r.galvRight', { v: formatLocalizedNumber(defl * 0.8, 2, lang) })
         : defl < -0.05
-          ? `${(defl * 0.8).toFixed(2)} mA (Trái)`
-          : '0.00 mA';
+          ? translate(lang, 'vp.r.galvLeft', { v: formatLocalizedNumber(defl * 0.8, 2, lang) })
+          : `${formatLocalizedNumber(0, 2, lang)} mA`;
     return {
       readoutBadge: badge,
       isDigitalScale: true,
-      interactionHint: 'Kim điện kế vạch 0 giữa (2 mặt trước/sau) phát hiện dòng điện cảm ứng',
+      interactionHint: translate(lang, 'vp.r.galvHint'),
     };
   }
   if (arch === 'digital-multimeter') {
     const mode = inst.instanceState.multimeterMode ?? 'V';
     const val = inst.instanceState.multimeterValue ?? 12.0;
+    // Vòng 6 (C): badge "± U95" chỉ khi đo điện áp DC (thang V, TT38 DMM);
+    // thang dòng/điện trở để vòng sau.
+    const dmmUnc = mode === 'V' ? pilotUncertainty(asset.assetId, val) : null;
+    if (dmmUnc) {
+      return {
+        readoutBadge: formatMeasurementWithUncertainty(
+          { value: val, unit: 'V', uncertainty: dmmUnc.rawU95, status: 'verified' },
+          dmmUnc.leastCount,
+        ),
+        isDigitalScale: true,
+        interactionHint: translate(lang, 'vp.r.dmmHint'),
+      };
+    }
+    // Vòng 7 (B) — thang A: R = U/I + lan truyền GUM (nối phần E).
+    // U = điện áp đặt của nguồn gần nhất (tham số truyền vào); I = số đọc
+    // thang A (multimeterValue). TRUNG THỰC: trong sim I được tính từ U/R
+    // nên U, I không thực sự độc lập — helper coi là 2 số đọc độc lập, cần
+    // lab xác nhận (xem IsoGUMMetrologyEngine.propagateResistanceUncertainty).
+    // Thiếu U hoặc I = 0 → helper trả null → badge "± chưa rõ", không bịa.
+    if (mode === 'A' || mode === 'DCA') {
+      const gum = IsoGUMMetrologyEngine.propagateResistanceUncertainty(
+        nearestSourceVoltageV ?? null,
+        val,
+      );
+      if (gum) {
+        return {
+          // roundedU95 (làm tròn tới ĐCNN) để khớp hiển thị chuẩn phần (E):
+          // "R = 10,00 ± 0,50 Ω (k = 2)" — format vẫn làm tròn lên tới ĐCNN.
+          readoutBadge: `R = ${formatWithUncertainty(
+            { value: gum.value, unit: 'Ω', uncertainty: gum.roundedU95, status: 'verified' },
+            gum.leastCount,
+          )}`,
+          isDigitalScale: true,
+          interactionHint: translate(lang, 'vp.r.dmmRHint', { u: formatLocalizedNumber(nearestSourceVoltageV ?? 0, 2, lang), i: formatLocalizedNumber(val, 2, lang) }),
+        };
+      }
+      return {
+        readoutBadge: formatMeasurementWithUncertainty(
+          { value: val, unit: 'A', status: 'verified' },
+        ),
+        isDigitalScale: true,
+        interactionHint: translate(lang, 'vp.r.dmmHint'),
+      };
+    }
     return {
-      readoutBadge: `${val.toFixed(2)} ${mode}`,
+      readoutBadge: `${formatLocalizedNumber(val, 2, lang)} ${mode}`,
       isDigitalScale: true,
-      interactionHint: 'Chuyển thang đo U (V), I (A), R (Ω) trên màn hình LCD kép trước/sau',
+      interactionHint: translate(lang, 'vp.r.dmmHint'),
     };
   }
   if (arch === 'induction-coil-led') {
     const defl = inst.instanceState.galvanometerDeflection ?? 0.6;
     const badge =
       defl > 0.05
-        ? 'LED 1 ĐỎ SÁNG'
+        ? translate(lang, 'vp.r.ledRed')
         : defl < -0.05
-          ? 'LED 2 XANH SÁNG'
-          : '2 LED TẮT';
+          ? translate(lang, 'vp.r.ledGreen')
+          : translate(lang, 'vp.r.ledOff');
     return {
       readoutBadge: badge,
       isDigitalScale: false,
-      interactionHint: 'Đưa nam châm lại gần hoặc ra xa cuộn dây để tạo dòng điện cảm ứng xoay chiều',
+      interactionHint: translate(lang, 'vp.r.ledHint'),
     };
   }
   if (arch === 'porcelain-dish' || arch === 'distillation-flask') {
     const heating = inst.instanceState.isHeating !== false;
     return {
-      readoutBadge: heating ? 'ĐANG ĐUN (78.5 °C)' : 'ĐÃ TẮT LỬA (25 °C)',
+      readoutBadge: heating ? translate(lang, 'vp.r.heating') : translate(lang, 'vp.r.heatingOff'),
       isDigitalScale: false,
-      interactionHint: 'Bật/tắt ngọn lửa đèn cồn để đốt cháy ethylic alcohol hoặc chưng cất',
+      interactionHint: translate(lang, 'vp.r.dishHint'),
     };
   }
   if (arch === 'optical-microscope') {
     const mag = inst.instanceState.magnification ?? 40;
     return {
-      readoutBadge: `Vật kính ${mag}x`,
+      readoutBadge: translate(lang, 'vp.r.objective', { mag: formatLocalizedNumber(mag, 0, lang) }),
       isDigitalScale: true,
-      interactionHint: 'Xoay mâm vật kính 10x / 40x / 100x soi tiêu bản nhiễm sắc thể cố định',
+      interactionHint: translate(lang, 'vp.r.microHint'),
     };
   }
   if (arch === 'dna-double-helix') {
     return {
-      readoutBadge: 'Chu kì 34 Å · A-T / G-C',
+      readoutBadge: translate(lang, 'vp.r.dnaBadge'),
       isDigitalScale: false,
-      interactionHint: 'Xoay 360° quan sát chuỗi xoắn kép, nguyên tắc bổ sung A-T (2 LK) và G-C (3 LK)',
+      interactionHint: translate(lang, 'vp.r.dnaHint'),
     };
   }
   if (arch === 'retort-stand') {
     return {
-      readoutBadge: 'Trụ 500 mm · Kẹp đa năng',
+      readoutBadge: translate(lang, 'vp.r.retortBadge'),
       isDigitalScale: false,
-      interactionHint: 'Giá đỡ lực kế lò xo, phễu chiết, bình cầu chưng cất và ống nghiệm',
+      interactionHint: translate(lang, 'vp.r.retortHint'),
     };
   }
 
@@ -608,9 +957,9 @@ function computeLiveEquipmentReadout(
   const massG = asset.scientificProperties.referenceMass?.value ?? 66.25;
   const volCm3 = asset.scientificProperties.referenceVolume?.value ?? 24.5;
   return {
-    readoutBadge: `${massG.toFixed(1)} g · ${volCm3.toFixed(1)} cm³`,
+    readoutBadge: `${formatLocalizedNumber(massG, 1, lang)} g · ${formatLocalizedNumber(volCm3, 1, lang)} cm³`,
     isDigitalScale: false,
-    interactionHint: 'Kéo thả lên đĩa Cân điện tử, nhúng vào Ống đong/Bình tràn, hoặc móc vào Lực kế',
+    interactionHint: translate(lang, 'vp.r.specimenHint'),
   };
 }
 
@@ -624,6 +973,9 @@ interface LabViewport3DProps {
   isStudentMode?: boolean;
   studentCurrentHint?: string;
   relevantAssetIds?: Set<string>;
+  /** Vòng 15 (C): công tắc giáo viên tắt camera (từ App) → modal môi trường. */
+  isTeacherCameraDisabled?: boolean;
+  onTeacherCameraDisabledChange?: (disabled: boolean) => void;
   toolMode: TransformToolMode;
   viewMode: ViewportDisplayMode;
   showGrid: boolean;
@@ -646,6 +998,10 @@ interface LabViewport3DProps {
     targetInstanceId: string | null,
     slot: PhysicalDockTargetSlot,
     finalPositionM: [number, number, number],
+    // Vòng 11 (b.3): chiều cao kéo vật lúc thả chuột (tọa độ positionM, m;
+    // 0,21 m khi lơ lửng trên miệng bình). App dùng để tính quãng rơi khi
+    // thả vật vào ống đong. Các điểm gọi khác không truyền → undefined.
+    releaseHeightM?: number,
   ) => void;
   onQuickLabAction?: (action: QuickLabActionType, instanceId: string) => void;
   onDeleteInstance?: (instanceId: string) => void;
@@ -654,6 +1010,9 @@ interface LabViewport3DProps {
     statePatch: Partial<SceneInstance['instanceState']>,
     notificationMsg?: string,
   ) => void;
+  /** Vòng 13 (1c): danh sách dây nối mạch điện toàn cục (từ App) + callback cập nhật. */
+  circuitWires?: CircuitWire[];
+  onUpdateCircuitWires?: (wires: CircuitWire[]) => void;
   onDispenseWaterVolume?: (
     targetInstanceId: string,
     volumeMl: number,
@@ -677,14 +1036,163 @@ interface LabViewport3DProps {
   onResetScene: () => void;
   onSelectEnvironment?: (envId: string) => void;
   onNotify: (message: string, tone?: 'info' | 'success' | 'warning' | 'error') => void;
+  /**
+   * Vòng 19 (2): toast từ App đưa vào hàng đợi Z2 của viewport (tối đa 2,
+   * tự tắt 4 s/8 s theo mức độ) thay vì góc dưới-phải đè panel camera.
+   */
+  toasts?: Array<{
+    id: string;
+    message: string;
+    tone: 'info' | 'success' | 'warning' | 'error';
+  }>;
+  onDismissToast?: (id: string) => void;
   showDetailedGuides?: boolean;
   onToggleDetailedGuides?: () => void;
   studentGuidedStep?: number;
   onChangeGuidedStep?: (step: any) => void;
 }
 
+// GĐ1 (Iron Man): tay ảo 3D — temp dùng chung cho khối per-frame (không alloc mỗi khung).
+const _handSegDir = new THREE.Vector3();
+const _handUp = new THREE.Vector3(0, 1, 0);
+
+/**
+ * Đặt một đoạn cylinder (trục Y, dài 1 đơn vị) nối hai đầu mút trong không
+ * gian bàn. Dùng chung cho tay ảo (21 đoạn nối 21 landmark).
+ * Vòng 55 (tay robot): độ dài thanh = handAvatarSegmentLen — rút ngắn
+ * 2×(bán kính khớp + khe hở) để khe hở nhìn thấy được ở cả 2 đầu, giữ tâm.
+ */
+function poseHandAvatarSegment(
+  seg: THREE.Mesh,
+  a: THREE.Vector3,
+  b: THREE.Vector3,
+): void {
+  _handSegDir.subVectors(b, a);
+  const len = Math.max(0.001, _handSegDir.length());
+  seg.position.copy(a).addScaledVector(_handSegDir, 0.5);
+  seg.scale.set(1, handAvatarSegmentLen(len), 1);
+  seg.quaternion.setFromUnitVectors(_handUp, _handSegDir.normalize());
+}
+
 // Pre-allocated math helpers at module scope to prevent GC in render loop
 const _projVec = new THREE.Vector3();
+
+/** Một tay ảo: nhóm + 21 khớp + 21 đoạn cylinder + 21 vòng phát sáng ở khớp + vị trí đích + material riêng.
+ * Vòng 55 (tay robot): vòng là con của khớp (theo khớp tự động, mặt phẳng
+ * XY — nhìn thẳng từ góc mặc định), dùng chung material của tay nên đổi màu
+ * đồng bộ theo trạng thái; không phải vòng con trỏ 3D mà Q4/§6.10 cấm. */
+export interface HandAvatarParts {
+  group: THREE.Group;
+  joints: THREE.Mesh[];
+  segments: THREE.Mesh[];
+  rings: THREE.Mesh[];
+  jointWorld: THREE.Vector3[];
+  material: THREE.MeshBasicMaterial;
+}
+
+/**
+ * GĐ3 (Iron Man): tạo một tay ảo (21 khớp + 21 capsule) từ material + hình
+ * học dùng chung. Tay chính và tay thứ hai dùng chung helper này — bóng đáp
+ * (đĩa + kẻ dọc) chỉ có ở tay chính, không tạo ở đây.
+ * Vòng 55 (tay robot khớp rõ): 21 khớp = cầu to (bán kính hiệu dụng
+ * HAND_JOINT_RADIUS_M — geometry chia cho HAND_AVATAR_SCALE_M, mesh scale
+ * theo hệ số này để cỡ khớp tỉ lệ với cỡ tay) + 21 đoạn = cylinder đầu
+ * phẳng (thanh cứng riêng) + 21 vòng phát sáng (torus, con của khớp, chung
+ * material nên cùng màu trạng thái). Hình học dùng chung cho cả 2 tay:
+ * sphere + cylinder + torus (3 geometry, không tạo riêng từng khớp).
+ */
+function createHandAvatarParts(
+  material: THREE.MeshBasicMaterial,
+  jointGeo: THREE.SphereGeometry,
+  segGeo: THREE.CylinderGeometry,
+  ringGeo: THREE.TorusGeometry,
+): HandAvatarParts {
+  const group = new THREE.Group();
+  group.visible = false;
+  const joints: THREE.Mesh[] = [];
+  const segments: THREE.Mesh[] = [];
+  const rings: THREE.Mesh[] = [];
+  const jointWorld: THREE.Vector3[] = [];
+  for (let i = 0; i < 21; i++) {
+    const joint = new THREE.Mesh(jointGeo, material);
+    joint.scale.setScalar(HAND_AVATAR_SCALE_M);
+    joint.position.set(0, BENCH_SURFACE_Y + 0.1, 0);
+    const ring = new THREE.Mesh(ringGeo, material);
+    joint.add(ring);
+    rings.push(ring);
+    group.add(joint);
+    joints.push(joint);
+    jointWorld.push(new THREE.Vector3(0, BENCH_SURFACE_Y + 0.1, 0));
+  }
+  for (let i = 0; i < HAND_LANDMARK_CONNECTIONS.length; i++) {
+    const seg = new THREE.Mesh(segGeo, material);
+    group.add(seg);
+    segments.push(seg);
+  }
+  return { group, joints, segments, rings, jointWorld, material };
+}
+
+/**
+ * GĐ3: đặt tư thế một tay ảo theo landmark + điểm tay đã lọc (damp λ=20).
+ * Trả về false khi thiếu landmark 9 (không đặt được). Toán gương giữ nguyên
+ * GĐ1: x ảnh → −x bàn; y ảnh (xuống) → +y thế giới (lên); z landmark
+ * (xa camera = +) → −z bàn (xa người xem = −). Dấu Z là ước lượng tốt nhất
+ * — cần kiểm bằng tay thật sau merge.
+ */
+function poseHandAvatar(
+  parts: HandAvatarParts,
+  landmarks: Landmark[],
+  point: BenchPoint,
+  dt: number,
+): boolean {
+  const lm9 = landmarks[9];
+  if (!lm9) return false;
+  const baseY = BENCH_SURFACE_Y + point.heightM;
+  for (let i = 0; i < 21; i++) {
+    const lm = landmarks[i];
+    if (!lm) continue;
+    parts.jointWorld[i].set(
+      point.x - (lm.x - lm9.x) * HAND_AVATAR_SCALE_M,
+      baseY + (lm9.y - lm.y) * HAND_AVATAR_SCALE_M,
+      point.z - (lm.z - lm9.z) * HAND_AVATAR_SCALE_M,
+    );
+  }
+  for (let i = 0; i < 21; i++) {
+    const j = parts.joints[i];
+    const t = parts.jointWorld[i];
+    j.position.x = THREE.MathUtils.damp(j.position.x, t.x, 20, dt);
+    j.position.y = THREE.MathUtils.damp(j.position.y, t.y, 20, dt);
+    j.position.z = THREE.MathUtils.damp(j.position.z, t.z, 20, dt);
+  }
+  for (let i = 0; i < HAND_LANDMARK_CONNECTIONS.length; i++) {
+    const [a, b] = HAND_LANDMARK_CONNECTIONS[i];
+    poseHandAvatarSegment(parts.segments[i], parts.joints[a].position, parts.joints[b].position);
+  }
+  return true;
+}
+
+/**
+ * Vòng 19 (§6.9): mờ/sáng tia neural — hàm module-level để handler kéo
+ * (nằm trong effect lớn) gọi trực tiếp mà không vướng deps. Chỉ chạm
+ * material trong suốt (ống + lõi + halo); hạt photon không trong suốt nên
+ * giữ nguyên. Gốc opacity lưu trong userData để khôi phục chính xác.
+ */
+function setBeamGroupDimmed(group: THREE.Group | null, dim: boolean): void {
+  if (!group) return;
+  group.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    const mat = mesh.material as THREE.MeshBasicMaterial | undefined;
+    if (!mat || !mat.transparent || typeof mat.opacity !== 'number') return;
+    if (mat.userData.baseOpacity === undefined) {
+      mat.userData.baseOpacity = mat.opacity;
+    }
+    const base = mat.userData.baseOpacity as number;
+    const nextOpacity = dim ? base * 0.5 : base;
+    if (Math.abs(mat.opacity - nextOpacity) > 0.001) {
+      mat.opacity = nextOpacity;
+    }
+  });
+}
 // Mặt phẳng raycast trên mặt bàn thực hành ở đúng y = BENCH_SURFACE_Y = 0.82 m (Mục 3.2 & 5)
 const _rayPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -BENCH_SURFACE_Y);
 const _activeDragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -BENCH_SURFACE_Y);
@@ -744,11 +1252,21 @@ function computeExactPourPosition(
   const desiredLipWorldX = targetX - 0.006;
   const desiredLipLocalYAboveBench = dstHeight + 0.034;
 
-  const pourX = THREE.MathUtils.clamp(
-    desiredLipWorldX - dxLip,
-    -BENCH_LIMIT_X,
-    BENCH_LIMIT_X,
-  );
+  // Vòng 9 (1): vị trí vòi rót — kẹp theo bình NGUỒN (bình di chuyển), không
+  // phải bình đích. Bình nghiêng quanh trục Z (theta = -0,95) nên nửa bề rộng
+  // theo X = (w·|cos θ| + h·|sin θ|)/2; Z không đổi. Không asset → kẹp điểm.
+  const [pourX] = clampToBench({
+    positionM: [desiredLipWorldX - dxLip, 0, targetZ],
+    halfExtentM: srcAsset
+      ? {
+          halfX:
+            (srcAsset.geometry.boundingBoxM.width * Math.abs(cosT) +
+              srcAsset.geometry.boundingBoxM.height * Math.abs(sinT)) /
+            2,
+          halfZ: srcAsset.geometry.boundingBoxM.depth / 2,
+        }
+      : undefined,
+  });
   const pourY = Math.max(0.055, desiredLipLocalYAboveBench - dyLip);
 
   return {
@@ -1806,6 +2324,61 @@ function buildDaylightScienceClassroom(
   return roomGroup;
 }
 
+export interface ViewportTerminal {
+  terminalId: string;
+  polarity: 'pos' | 'neg' | null;
+  label: string;
+  worldPos: THREE.Vector3;
+}
+
+/**
+ * Vòng 13 (1c) — Liệt kê mọi terminal nối dây của một thiết bị (dedupe theo
+ * terminalId: mesh post và hitbox vô hình cùng chỉ một chốt).
+ */
+export function collectInstanceTerminals(group: THREE.Group): ViewportTerminal[] {
+  const byId = new Map<string, ViewportTerminal>();
+  group.traverse((obj) => {
+    const tid = obj.userData?.terminalId as string | undefined;
+    if (!obj.userData?.interactiveTerminal || !tid) return;
+    if (byId.has(tid)) return;
+    const worldPos = new THREE.Vector3();
+    obj.getWorldPosition(worldPos);
+    byId.set(tid, {
+      terminalId: tid,
+      polarity: (obj.userData.terminalPolarity as 'pos' | 'neg' | null) ?? null,
+      label: (obj.userData.terminalLabel as string) || tid,
+      worldPos,
+    });
+  });
+  return Array.from(byId.values());
+}
+
+/**
+ * Vòng 13 (1c) — Nhãn hiển thị của một terminal: ưu tiên bảng terminal của
+ * solver (RES/RHE/DMM/PSU), rồi userData.terminalLabel của mesh (OLP),
+ * cuối cùng là terminalId.
+ */
+export function getTerminalLabelFromGroup(
+  group: THREE.Group | undefined,
+  arch: string,
+  terminalId: string,
+): string {
+  const spec = getCircuitTerminalSpec(arch, terminalId);
+  if (spec) return spec.labelVi;
+  const mesh = group?.getObjectByName(`terminal_${terminalId}`);
+  const label = mesh?.userData?.terminalLabel as string | undefined;
+  return label ?? terminalId;
+}
+
+// Vòng 16 §3 (C-20): modal báo cáo điểm — lazy để không vào chunk chính
+// (LabViewport3D đã nằm trong chunk lazy; modal + autoGrader + preset
+// Socrates đi cùng chunk đó khi mở). Mẫu PrivacyPolicyModal (Vòng 15).
+const GradeReportModal = React.lazy(() =>
+  import('../components/modals/GradeReportModal').then((m) => ({
+    default: m.GradeReportModal,
+  })),
+);
+
 export const LabViewport3D: React.FC<LabViewport3DProps> = ({
   instances,
   assetsMap,
@@ -1815,6 +2388,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
   isStudentMode = false,
   studentCurrentHint,
   relevantAssetIds,
+  isTeacherCameraDisabled = false,
+  onTeacherCameraDisabledChange,
   toolMode,
   viewMode,
   showGrid,
@@ -1832,6 +2407,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
   onQuickLabAction,
   onDeleteInstance,
   onUpdateInstanceState,
+  circuitWires = [],
+  onUpdateCircuitWires,
   onDispenseWaterVolume,
   onContinuousPourTransfer,
   onDropAssetIntoScene,
@@ -1844,11 +2421,18 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
   onToggleFullscreen,
   onResetScene,
   onNotify,
+  toasts = [],
+  onDismissToast,
   showDetailedGuides,
   onToggleDetailedGuides,
   studentGuidedStep,
   onChangeGuidedStep,
 }) => {
+  const { lang, t } = useLanguage();
+  // B3: ngon ngu hien tai cho cac callback dang ky 1 lan (drag/pointer,
+  // collectLiveMeasurementChips) — t() se ket lang cu neu capture o [] deps.
+  const langRef = useRef(lang);
+  langRef.current = lang;
   const mountRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -1862,6 +2446,93 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
   const axesHelperRef = useRef<THREE.AxesHelper | null>(null);
   const selectionBoxHelperRef = useRef<THREE.BoxHelper | null>(null);
   const selectionRingRef = useRef<THREE.Mesh | null>(null);
+  // GĐ1 (Iron Man §2.9): tầng trực quan tay — ref chỉ đọc/ghi ngoài React.
+  // handCursorRef: vị trí tay đã lọc mới nhất từ panel (mỗi khung hình);
+  // handHeldRef: instanceId vật đang cầm bằng tay (App báo qua event).
+  // GĐ3: point2/landmarks2 = tay thứ hai; heldPoint = điểm tay DẪN
+  // (tay đang cầm vật — có thể là tay 2 khi thứ tự cầm đảo nhau).
+  const handCursorRef = useRef<{
+    point: BenchPoint | null;
+    grabbing: boolean;
+    /** Vòng 46: tay đang chụm (kể cả chụm trượt) — tô cam nhạt, khác cam đặc khi cầm được. */
+    pinching: boolean;
+    landmarks: Landmark[] | null;
+    lastSeenMs: number;
+    point2: BenchPoint | null;
+    grabbing2: boolean;
+    /** Vòng 46: tay 2 đang chụm (như pinching của tay 1). */
+    pinching2: boolean;
+    landmarks2: Landmark[] | null;
+    lastSeen2Ms: number;
+    heldPoint: BenchPoint | null;
+    // GĐ4: đo độ trễ tay→vật đầu-cuối — cursorSeq tăng mỗi sự kiện cursor;
+    // cursorReceivedAtMs = frameAtMs panel dispatch (performance.now);
+    // latencySeqApplied = seq đã đo độ trễ ở lần render trước.
+    cursorSeq: number;
+    cursorReceivedAtMs: number;
+    latencySeqApplied: number;
+  }>({
+    point: null,
+    grabbing: false,
+    pinching: false,
+    landmarks: null,
+    lastSeenMs: 0,
+    point2: null,
+    grabbing2: false,
+    pinching2: false,
+    landmarks2: null,
+    lastSeen2Ms: 0,
+    heldPoint: null,
+    cursorSeq: 0,
+    cursorReceivedAtMs: 0,
+    latencySeqApplied: 0,
+  });
+  // GĐ4 (thắng 7): tia neural đang mờ vì tay cầm vật hay không (edge-triggered
+  // để không chạm material mỗi khung — xem handleHandCursor).
+  const handBeamDimRef = useRef(false);
+  // GĐ4 (thắng 7): camera tay đang bật hay không — bật thì thẻ hướng dẫn tự
+  // thu thành pill (tiền lệ Vòng 19: một cột chỉ một panel mở rộng).
+  const [handCameraOn, setHandCameraOn] = useState(false);
+  const handHeldRef = useRef<string | null>(null);
+  // Vòng 52: neo cầm lúc chụm (App chuyển tiếp qua 'openlab:hand-grab-state')
+  // — vật damp về applyGrabDelta(anchor), không nhảy tâm về heldPoint thô.
+  // handDropGhostRef: điểm đáp dự đoán của vật vừa buông — hiện đĩa ma ở
+  // đó trong lúc rơi (HAND_DROP_GHOST_MS) để học sinh thấy vật sẽ rơi xuống đâu.
+  const handGrabAnchorRef = useRef<HandGrabAnchor | null>(null);
+  const handDropGhostRef = useRef<(HandDropGhost & { atMs: number }) | null>(null);
+  // Vòng 30b (GĐ5b, G8): xoay 2 tay — App quyết đích xoay (dispatch
+  // 'openlab:hand-rotate-target'); viewport chỉ damp yaw của đích đó về
+  // targetYawRad (λ=36 như tay xoay 'rotate-y' của chuột), không tự quyết
+  // đích. targetYawRad neo từ rotation.y hiện tại của Object3D lúc nhận
+  // đích (như startYawRad của tcDrag) để tiếp nối mượt.
+  const handRotateTargetRef = useRef<{ instanceId: string; targetYawRad: number } | null>(null);
+  // Vòng 51: xoay KHUNG NHÌN 2 tay — home của phiên xoay (yaw góc goal
+  // offset lúc bắt đầu + góc đã tích lũy, độ). null = chưa có phiên đang
+  // xoay (panel đã kết thúc phiên hoặc chuột vừa orbit). Chip hướng + góc
+  // tích lũy hiện khi đang xoay; ẩn ~1 s sau khi kết thúc (timeout riêng).
+  const viewportRotateHomeRef = useRef<{ homeYawRad: number; accumulatedDeg: number } | null>(null);
+  const [viewportRotateChip, setViewportRotateChip] = useState<{
+    dir: 'left' | 'right';
+    deg: number;
+    atEdge: boolean;
+  } | null>(null);
+  const viewportRotateChipTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handAvatarRef = useRef<{
+    group: THREE.Group;
+    joints: THREE.Mesh[];
+    segments: THREE.Mesh[];
+    rings: THREE.Mesh[];
+    jointWorld: THREE.Vector3[];
+    material: THREE.MeshBasicMaterial;
+    ghostDisc: THREE.Mesh;
+    ghostLine: THREE.Mesh;
+  } | null>(null);
+  // GĐ3: tay ảo thứ hai (không có bóng đáp riêng — bóng đáp chỉ theo vật
+  // đang cầm, gắn ở tay chính).
+  const handAvatar2Ref = useRef<HandAvatarParts | null>(null);
+  // GĐ3: mốc thao tác camera thủ công gần nhất (xoay/chuột) — zoom tay bỏ
+  // qua sự kiện trong 300 ms sau đó để không giật lại camera người dùng.
+  const lastManualOrbitMsRef = useRef(0);
   const snapTargetRingRef = useRef<THREE.Mesh | null>(null);
   const pouringStreamRef = useRef<THREE.Group | null>(null);
   const tinkercadGizmoRef = useRef<THREE.Group | null>(null);
@@ -1877,33 +2548,45 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     pointerId: number | null;
     sourceInstanceId: string | null;
     sourceArchetype: string | null;
+    /** Vòng 13 (1c): terminal nguồn của dây đang kéo (vd 'com', 'a', 'pos'). */
+    sourceTerminalId: string | null;
     sourcePolarity: 'pos' | 'neg' | null;
     startWorldPos: THREE.Vector3;
     currentWorldPos: THREE.Vector3;
     snappedTargetPos: THREE.Vector3 | null;
     snappedTargetInstanceId: string | null;
+    /** Vòng 13 (1c): terminal đích đã snap (vd 'v', 'b', 'neg'). */
+    snappedTargetTerminalId: string | null;
     snappedTargetPolarity: 'pos' | 'neg' | null;
   }>({
     isDragging: false,
     pointerId: null,
     sourceInstanceId: null,
     sourceArchetype: null,
+    sourceTerminalId: null,
     sourcePolarity: null,
     startWorldPos: new THREE.Vector3(),
     currentWorldPos: new THREE.Vector3(),
     snappedTargetPos: null,
     snappedTargetInstanceId: null,
+    snappedTargetTerminalId: null,
     snappedTargetPolarity: null,
   });
   const [pendingWireConnection, setPendingWireConnection] = useState<{
     sourceInstId: string;
     sourceArch: string;
-    polarity: 'pos' | 'neg';
+    /** Vòng 13 (1c): terminal nguồn của dây chờ nối. */
+    sourceTerminalId: string;
+    /** Vòng 13 (1c): nhãn terminal nguồn (hiện trong banner chờ nối). */
+    sourceLabel: string;
+    polarity: 'pos' | 'neg' | null;
   } | null>(null);
   const pendingWireConnectionRef = useRef<{
     sourceInstId: string;
     sourceArch: string;
-    polarity: 'pos' | 'neg';
+    sourceTerminalId: string;
+    sourceLabel: string;
+    polarity: 'pos' | 'neg' | null;
   } | null>(null);
   pendingWireConnectionRef.current = pendingWireConnection;
   const tinkercadDragRef = useRef<{
@@ -2017,6 +2700,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
   instancesRef.current = instances;
   const assetsMapRef = useRef(assetsMap);
   assetsMapRef.current = assetsMap;
+  // Vòng 9 (1): kẹp điểm thả vật vào bàn theo MÉP bbox (không chỉ tâm).
+  // Vật điểm (không tìm thấy asset) giữ đúng giới hạn cũ ±1,15/±0,435.
+  // Vật mới thả chưa xoay nên rotationRadY mặc định 0.
+  const clampDropPoint = (x: number, z: number, assetId?: string): [number, number] => {
+    const asset = assetId ? assetsMapRef.current.get(assetId) : undefined;
+    return clampToBench({ positionM: [x, 0, z], bboxM: asset?.geometry.boundingBoxM });
+  };
   const selectedInstanceIdRef = useRef(selectedInstanceId);
   selectedInstanceIdRef.current = selectedInstanceId;
   const viewModeRef = useRef(viewMode);
@@ -2037,6 +2727,92 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
   onDeleteInstanceRef.current = onDeleteInstance;
   const onUpdateInstanceStateRef = useRef(onUpdateInstanceState);
   onUpdateInstanceStateRef.current = onUpdateInstanceState;
+  // Vòng 13 (1c): danh sách dây + callback nối dây (mẫu onUpdateInstanceStateRef).
+  const circuitWiresRef = useRef(circuitWires);
+  circuitWiresRef.current = circuitWires;
+  const onUpdateCircuitWiresRef = useRef(onUpdateCircuitWires);
+  onUpdateCircuitWiresRef.current = onUpdateCircuitWires;
+
+  // Vòng 14 (1g) — dual-write OLP → bước 3: dây đèn↔nguồn trong
+  // scene.circuitWires là nguồn sự thật duy nhất (boolean cũ đã xoá).
+  // Đặt ở component-body để cả pointer handlers (useEffect) lẫn panel
+  // quang học (render) đều dùng được.
+  const findLampAndPsu = () => {
+    const lampInst = instancesRef.current.find(
+      (i) =>
+        i.visible &&
+        assetsMapRef.current.get(i.assetId)?.geometry.proceduralArchetype ===
+          'optical-lamp',
+    );
+    const psuInst = instancesRef.current.find(
+      (i) =>
+        i.visible &&
+        assetsMapRef.current.get(i.assetId)?.geometry.proceduralArchetype ===
+          'optical-power-supply',
+    );
+    return { lampInst, psuInst };
+  };
+  /** Dây đèn↔nguồn cùng cực đã có trong circuitWires chưa? */
+  const lampWireConnected = (polarity: 'pos' | 'neg') => {
+    const { lampInst, psuInst } = findLampAndPsu();
+    if (!lampInst || !psuInst) return false;
+    return circuitWiresRef.current.some(
+      (w) =>
+        (w.from.instanceId === psuInst.instanceId &&
+          w.from.terminalId === polarity &&
+          w.to.instanceId === lampInst.instanceId &&
+          w.to.terminalId === polarity) ||
+        (w.to.instanceId === psuInst.instanceId &&
+          w.to.terminalId === polarity &&
+          w.from.instanceId === lampInst.instanceId &&
+          w.from.terminalId === polarity),
+    );
+  };
+  const plugLampWire = (polarity: 'pos' | 'neg') => {
+    const { lampInst, psuInst } = findLampAndPsu();
+    if (!lampInst || !psuInst || !onUpdateCircuitWiresRef.current) return;
+    if (lampWireConnected(polarity)) return;
+    const wire: CircuitWire = {
+      id: crypto.randomUUID(),
+      from: { instanceId: psuInst.instanceId, terminalId: polarity },
+      to: { instanceId: lampInst.instanceId, terminalId: polarity },
+      color: wireColorFor(polarity, polarity),
+    };
+    onUpdateCircuitWiresRef.current([...circuitWiresRef.current, wire]);
+  };
+  const unplugLampWire = (polarity: 'pos' | 'neg') => {
+    const { lampInst, psuInst } = findLampAndPsu();
+    if (!lampInst || !psuInst || !onUpdateCircuitWiresRef.current) return;
+    // Vòng 54: vị ngữ tháo dây dùng chung với harness (wireUnplug.ts).
+    onUpdateCircuitWiresRef.current(
+      removeLampPolarityWire(
+        circuitWiresRef.current,
+        polarity,
+        lampInst.instanceId,
+        psuInst.instanceId,
+      ),
+    );
+  };
+  /** Vòng 14 (3b): toast ngay khi tạo dây sai jack — KHÔNG import solver
+   * vào viewport (bài học Vòng 12); chỉ kiểm tra thang đo hiện tại của
+   * đồng hồ: thang A/DCA dùng com+10a, thang V/DCV/Ω dùng com+v (cùng
+   * luật inactiveTerminalsOf của solveWiredCircuit). */
+  const warnWrongJackIfAny = (from: CircuitTerminalRef, to: CircuitTerminalRef) => {
+    for (const ref of [from, to]) {
+      const meterInst = instancesRef.current.find((i) => i.instanceId === ref.instanceId);
+      if (!meterInst) continue;
+      const arch = assetsMapRef.current.get(meterInst.assetId)?.geometry.proceduralArchetype;
+      if (arch !== 'digital-multimeter') continue;
+      const mode = meterInst.instanceState.multimeterMode;
+      const isCurrentRange = mode === 'A' || mode === 'DCA';
+      const wrong =
+        (isCurrentRange && ref.terminalId === 'v') ||
+        (!isCurrentRange && ref.terminalId === '10a');
+      if (wrong) {
+        onNotifyRef.current?.(translate(langRef.current, 'vp.w.wrongJackHint'), 'warning');
+      }
+    }
+  };
   const onNotifyRef = useRef(onNotify);
   onNotifyRef.current = onNotify;
   const onContinuousPourRef = useRef(onContinuousPourTransfer);
@@ -2130,6 +2906,12 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       const ox = dstInst.transform.positionM[0];
       const oz = dstInst.transform.positionM[2];
       const kin = computeExactPourPosition(srcAsset, dstAsset, ox, oz);
+      // Vòng 9 (1): vị trí bình nguồn sau khi rót — kẹp theo bbox bình nguồn.
+      const [settleAnimX, settleAnimZ] = clampToBench({
+        positionM: [ox - 0.105, 0, oz + 0.022],
+        bboxM: srcAsset?.geometry.boundingBoxM,
+        rotationRadY: srcInst.transform.rotationRad[1] ?? 0,
+      });
       activePourAnimRef.current = {
         sourceId,
         targetId: dstInst.instanceId,
@@ -2141,8 +2923,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         targetX: ox,
         targetRimY: kin.targetRimY,
         targetZ: oz,
-        settleX: THREE.MathUtils.clamp(ox - 0.105, -BENCH_LIMIT_X, BENCH_LIMIT_X),
-        settleZ: THREE.MathUtils.clamp(oz + 0.022, -BENCH_LIMIT_Z, BENCH_LIMIT_Z),
+        settleX: settleAnimX,
+        settleZ: settleAnimZ,
         srcStartScaleY: THREE.MathUtils.clamp((srcCurMl / srcCap) / 0.5, 0.08, 2.0),
         srcEndScaleY: THREE.MathUtils.clamp(((srcCurMl - pourAmt) / srcCap) / 0.5, 0.0, 2.0),
         dstStartScaleY: THREE.MathUtils.clamp((dstCurMl / dstCap) / 0.5, 0.08, 2.0),
@@ -2211,6 +2993,182 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     };
   }, []);
 
+  // Vòng 7 (B) — WCAG 2.1.1: phím xoay/pan camera khi focus trong viewport.
+  // Mũi tên đã dùng để di chuyển vật đang chọn (Vòng 6, App.tsx) nên KHÔNG
+  // tái dùng: chỉ khi KHÔNG có vật nào được chọn thì mũi tên mới xoay camera
+  // (ngang/dọc ±5°/lần, Shift ±15°), PageUp/PageDown dolly ra/vào.
+  // W/A/S/D pan camera MỌI LÚC (đã grep: chưa handler nào dùng các phím này).
+  // Chỉ chạm camera + orbit.target, rồi orbit.update(); KHÔNG gọi setScene,
+  // KHÔNG gọi reconcile.
+  useEffect(() => {
+    const handleCameraKeys = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      if (
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        (e.target as HTMLElement | null)?.isContentEditable
+      ) {
+        return;
+      }
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      const mount = mountRef.current;
+      if (!mount || !mount.contains(document.activeElement)) return;
+      const orbit = orbitRef.current;
+      const camera = cameraRef.current;
+      if (!orbit || !camera) return;
+      const isWASD =
+        e.code === 'KeyW' ||
+        e.code === 'KeyA' ||
+        e.code === 'KeyS' ||
+        e.code === 'KeyD';
+      const isArrow =
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowRight' ||
+        e.key === 'ArrowUp' ||
+        e.key === 'ArrowDown';
+      const isDolly = e.key === 'PageUp' || e.key === 'PageDown';
+      if (!isWASD && !isArrow && !isDolly) return;
+      // Mũi tên/PageUp/PageDown: có vật được chọn → để App.tsx (Vòng 6)
+      // di chuyển vật, không xoay camera.
+      if ((isArrow || isDolly) && selectedInstanceIdRef.current) return;
+      e.preventDefault();
+      const target = orbit.target;
+      if (isWASD) {
+        const step = e.shiftKey ? 0.15 : 0.05;
+        const dir =
+          e.code === 'KeyW'
+            ? 'w'
+            : e.code === 'KeyA'
+              ? 'a'
+              : e.code === 'KeyS'
+                ? 's'
+                : 'd';
+        const next = panCamera(
+          { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+          { x: target.x, y: target.y, z: target.z },
+          dir,
+          step,
+        );
+        camera.position.set(next.camera.x, next.camera.y, next.camera.z);
+        target.set(next.target.x, next.target.y, next.target.z);
+      } else if (isArrow) {
+        const step = THREE.MathUtils.degToRad(e.shiftKey ? 15 : 5);
+        const yaw = e.key === 'ArrowLeft' ? step : e.key === 'ArrowRight' ? -step : 0;
+        const pitch = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        const off = rotateCameraOffset(
+          {
+            x: camera.position.x - target.x,
+            y: camera.position.y - target.y,
+            z: camera.position.z - target.z,
+          },
+          yaw,
+          pitch,
+        );
+        camera.position.set(target.x + off.x, target.y + off.y, target.z + off.z);
+      } else {
+        const off = dollyCameraOffset(
+          {
+            x: camera.position.x - target.x,
+            y: camera.position.y - target.y,
+            z: camera.position.z - target.z,
+          },
+          e.key === 'PageUp' ? 0.9 : 1 / 0.9,
+          orbit.minDistance,
+          orbit.maxDistance,
+        );
+        camera.position.set(target.x + off.x, target.y + off.y, target.z + off.z);
+      }
+      orbit.update();
+      requestRenderRef.current();
+    };
+    window.addEventListener('keydown', handleCameraKeys);
+    return () => window.removeEventListener('keydown', handleCameraKeys);
+  }, []);
+
+  // Vòng 7 (B) — WCAG 1.1.1: mô tả cảnh cho trình đọc màn hình.
+  // - Danh sách nhìn thấy được (toggle ở toolbar) dùng instances trực tiếp.
+  // - Text sr-only (aria-describedby của mount div) dùng bản debounce 500 ms
+  //   để kéo vật không spam cập nhật text; tính bằng useMemo.
+  // - Live region riêng (aria-live="polite") chỉ báo sự kiện rời rạc
+  //   (chọn / thêm / xóa / đặt vật xuống), tối đa 1 thông báo/500 ms.
+  const [isSceneSummaryVisible, setIsSceneSummaryVisible] = useState(false);
+  const [debouncedInstances, setDebouncedInstances] = useState<SceneInstance[]>(instances);
+  const [sceneLiveMessage, setSceneLiveMessage] = useState('');
+  const lastSceneAnnounceAtRef = useRef(0);
+  const pendingSceneAnnounceRef = useRef<{
+    msg: string;
+    timer: ReturnType<typeof setTimeout> | null;
+  }>({ msg: '', timer: null });
+  const announceSceneEvent = useCallback((msg: string) => {
+    const now = Date.now();
+    const elapsed = now - lastSceneAnnounceAtRef.current;
+    if (elapsed >= 500) {
+      lastSceneAnnounceAtRef.current = now;
+      setSceneLiveMessage(msg);
+      return;
+    }
+    pendingSceneAnnounceRef.current.msg = msg;
+    if (pendingSceneAnnounceRef.current.timer === null) {
+      pendingSceneAnnounceRef.current.timer = setTimeout(() => {
+        pendingSceneAnnounceRef.current.timer = null;
+        lastSceneAnnounceAtRef.current = Date.now();
+        setSceneLiveMessage(pendingSceneAnnounceRef.current.msg);
+      }, 500 - elapsed);
+    }
+  }, []);
+  // Ref để handler kéo-thả (đăng ký 1 lần lúc mount) gọi được announcer mới nhất.
+  const announceSceneEventRef = useRef(announceSceneEvent);
+  announceSceneEventRef.current = announceSceneEvent;
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedInstances(instances), 500);
+    return () => window.clearTimeout(t);
+  }, [instances]);
+
+  const sceneSummaryLines = useMemo(
+    () => buildSceneSummaryLines(debouncedInstances, assetsMap, lang),
+    [debouncedInstances, assetsMap, lang],
+  );
+
+  // Số vật cho tiêu đề panel nhìn thấy được — tính từ instances trực tiếp
+  // (không debounce) để khớp với danh sách đang hiển thị.
+  const sceneSummaryLiveCount = useMemo(
+    () => buildSceneSummaryLines(instances, assetsMap, lang).length,
+    [instances, assetsMap, lang],
+  );
+
+  // Thông báo rời rạc: chọn vật.
+  const prevSelectedIdRef = useRef<string | null>(selectedInstanceId);
+  useEffect(() => {
+    const prev = prevSelectedIdRef.current;
+    prevSelectedIdRef.current = selectedInstanceId;
+    if (selectedInstanceId && selectedInstanceId !== prev) {
+      const inst = instances.find((i) => i.instanceId === selectedInstanceId);
+      if (inst) {
+        announceSceneEvent(t('vp.l.selected', { name: sceneInstanceDisplayName(inst, assetsMap) }));
+      }
+    }
+  }, [selectedInstanceId, instances, assetsMap, announceSceneEvent]);
+
+  // Thông báo rời rạc: thêm / xóa vật (so tên theo instanceId, bỏ lần đầu).
+  const prevSceneNamesRef = useRef<Map<string, string> | null>(null);
+  useEffect(() => {
+    const next = new Map<string, string>();
+    for (const inst of instances) {
+      if (inst.visible) next.set(inst.instanceId, sceneInstanceDisplayName(inst, assetsMap));
+    }
+    const prev = prevSceneNamesRef.current;
+    prevSceneNamesRef.current = next;
+    if (!prev) return;
+    for (const [id, name] of next) {
+      if (!prev.has(id)) announceSceneEvent(t('vp.l.added', { name }));
+    }
+    for (const [id, name] of prev) {
+      if (!next.has(id)) announceSceneEvent(t('vp.l.removed', { name }));
+    }
+  }, [instances, assetsMap, announceSceneEvent]);
+
   const [projectedLabels, setProjectedLabels] = useState<ProjectedLabel[]>([]);
   const [hoveredEquipment, setHoveredEquipment] =
     useState<HoveredEquipmentTooltip | null>(null);
@@ -2233,11 +3191,17 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
   );
   const [hoveredTerminal, setHoveredTerminal] = useState<{
     instanceId: string;
-    polarity: 'pos' | 'neg';
+    polarity: 'pos' | 'neg' | null;
     label: string;
     screenX: number;
     screenY: number;
     isConnected: boolean;
+    /** Vòng 13 (1c): đầu dây bên kia (vd 'Bộ nguồn (−)') — hiện trong chip hover. */
+    connectedTo?: string;
+    /** Vòng 14 (3a): dây trên chốt này dài quá 0,70 m (solver coi là chưa cắm). */
+    isTooLong?: boolean;
+    /** Vòng 14 (3b): đồng hồ đang ở thang đo không dùng jack này. */
+    isWrongJack?: boolean;
   } | null>(null);
   const [viewportContextMenu, setViewportContextMenu] = useState<{
     instanceId: string;
@@ -2366,6 +3330,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       },
     ];
   });
+  // Vòng 6 (B): ảnh mirror của eventLogs để tính điểm xAPI (bước đã pass /
+  // tổng bước) mà không cần đưa eventLogs vào deps của appendLabEventLog.
+  const eventLogsRef = useRef<LabEventLog[]>(eventLogs);
+  eventLogsRef.current = eventLogs;
   const [customCalibrationPoint, setCustomCalibrationPoint] = useState<{
     label: string;
     worldM: [number, number, number];
@@ -2374,16 +3342,23 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     label: string;
     worldM: [number, number, number];
   }>({
-    label: 'Gốc O (0, 0, 0)',
+    label: getDistancePointLabels(lang, BENCH_SURFACE_Y).pointA,
     worldM: [0, 0, 0],
   });
   const [distancePointB, setDistancePointB] = useState<{
     label: string;
     worldM: [number, number, number];
   }>({
-    label: `Tâm mặt bàn (0, ${BENCH_SURFACE_Y}, 0)`,
+    label: getDistancePointLabels(lang, BENCH_SURFACE_Y).pointB,
     worldM: [0, BENCH_SURFACE_Y, 0],
   });
+  // Vòng 16 §5 (1): nhãn 2 điểm đo bị cũ khi đổi ngôn ngữ (useState chỉ
+  // lấy t() lúc khởi tạo) — tính lại nhãn khi lang đổi, giữ nguyên worldM.
+  useEffect(() => {
+    const labels = getDistancePointLabels(lang, BENCH_SURFACE_Y);
+    setDistancePointA((prev) => ({ ...prev, label: labels.pointA }));
+    setDistancePointB((prev) => ({ ...prev, label: labels.pointB }));
+  }, [lang]);
 
   const worldCoordHelperRef = useRef<THREE.Group | null>(null);
 
@@ -2450,10 +3425,15 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       const { readoutBadge, isDigitalScale } = computeLiveEquipmentReadout(
         inst,
         asset,
+        // Vòng 7 (B): U cho thang A (R = U/I) — điện áp đặt nguồn gần nhất.
+        arch === 'digital-multimeter'
+          ? findNearestSourceVoltageV(inst, instancesRef.current, assetsMapRef.current)
+          : null,
+        langRef.current,
       );
       if (readoutBadge) {
         chips.push({
-          label: inst.customLabel || asset.name.vi,
+          label: inst.customLabel || asset.name[langRef.current],
           valueText: readoutBadge,
           isHighlight:
             isDigitalScale || inst.instanceId === selectedInstanceIdRef.current,
@@ -2463,7 +3443,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     const summaryText =
       chips.length > 0
         ? chips.map((c) => `${c.label}: ${c.valueText}`).join(' · ')
-        : 'Đang quan sát bố cục bàn thí nghiệm';
+        : translate(langRef.current, 'vp.n.observing');
     return { chips, summaryText };
   }, []);
 
@@ -2512,7 +3492,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       if (!silent) {
         labSoundEngine.play('camera-shutter', 0.85);
         onNotify(
-          `Đã lưu Bước ${nextStepNum} (${formatRecTime(elapsed)}): ${stepTitle}`,
+          translate(langRef.current, 'vp.n.savedStep', { n: formatLocalizedNumber(nextStepNum, 0, langRef.current), time: formatRecTime(elapsed), title: stepTitle }),
           'info',
         );
       }
@@ -2525,7 +3505,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     const scene = sceneRef.current;
     const camera = cameraRef.current;
     if (!renderer || !scene || !camera) {
-      onNotify('Khung nhìn 3D chưa sẵn sàng để ghi hình.', 'warning');
+      onNotify(translate(langRef.current, 'vp.n.recNotReady'), 'warning');
       return;
     }
 
@@ -2677,12 +3657,12 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       }, 33);
 
       onNotify(
-        'Đang ghi hình thực hành 3D! Các bước thao tác dụng cụ sẽ được tự động đánh dấu để xuất Video Tóm Tắt.',
+        translate(langRef.current, 'vp.n.recording'),
         'success',
       );
     } catch (err) {
       onNotify(
-        `Không thể khởi động trình ghi hình: ${err instanceof Error ? err.message : 'Trình duyệt không hỗ trợ'}`,
+        translate(langRef.current, 'vp.n.recFail', { err: err instanceof Error ? err.message : translate(langRef.current, 'vp.n.browserNoSupport') }),
         'error',
       );
     }
@@ -2694,11 +3674,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     if (rec.state === 'recording') {
       rec.pause();
       setIsRecordingPaused(true);
-      onNotify('Đã tạm dừng ghi hình thực hành.', 'info');
+      onNotify(translate(langRef.current, 'vp.n.pausedRec'), 'info');
     } else if (rec.state === 'paused') {
       rec.resume();
       setIsRecordingPaused(false);
-      onNotify('Tiếp tục ghi hình thực hành.', 'info');
+      onNotify(translate(langRef.current, 'vp.n.resumedRec'), 'info');
     }
   }, [onNotify]);
 
@@ -2711,7 +3691,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     // Chụp bước tổng kết cuối cùng trước khi dừng nếu thời lượng > 2 giây
     if (recordingElapsedRef.current > 2.0) {
       recordStepMilestoneInternal(
-        'Hoàn tất thao tác — Ghi nhận trạng thái & số liệu cuối cùng trên bàn',
+        translate(langRef.current, 'vp.n.finishStep'),
         true,
       );
     }
@@ -2729,7 +3709,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     setIsRecordingPaused(false);
     labSoundEngine.play('record-stop', 0.9);
     onNotify(
-      'Đã dừng ghi hình! Mở Studio Xem Lại & Xuất Video Tóm Tắt Quá Trình.',
+      translate(langRef.current, 'vp.n.stoppedRec'),
       'success',
     );
   }, [onNotify, recordStepMilestoneInternal]);
@@ -2757,10 +3737,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
       const autoTitle =
         hintChanged && studentCurrentHint
-          ? `Bước hướng dẫn: ${studentCurrentHint}`
+          ? translate(langRef.current, 'vp.n.guideStep', { hint: studentCurrentHint })
           : activeAsset
-            ? `Thao tác với ${activeInst?.customLabel || activeAsset.name.vi}`
-            : 'Cập nhật phép đo trên bàn thí nghiệm';
+            ? translate(langRef.current, 'vp.n.actWith', { name: activeInst?.customLabel || activeAsset.name[langRef.current] })
+            : translate(langRef.current, 'vp.n.updateMeasure');
 
       recordStepMilestoneInternal(autoTitle, false);
     }, 380);
@@ -2792,20 +3772,28 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       eventType: string,
       summaryVi: string,
       payload?: Record<string, unknown>,
+      // Vòng 9 (2g): khóa + tham số dịch tóm tắt (tùy chọn; summaryVi vẫn là
+      // audit trail gốc). UI dịch lúc hiển thị, log cũ không key → "(vi)".
+      summaryKey?: string,
+      summaryParams?: LabEventLogSummaryParams,
     ) => {
       const nowInfo = formatVietnamDateTime(new Date());
-      setEventLogs((prev) => [
-        {
-          eventId: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          eventType,
-          realTimestampUtc: nowInfo.isoUtc,
-          localTimestamp: nowInfo.localDateTime,
-          simulationElapsedSeconds: clockState.simulationClock.elapsedSeconds,
-          summaryVi,
-          payload,
-        },
-        ...prev.slice(0, 49),
-      ]);
+      // Vòng 6 (B): dựng log 1 lần rồi vừa ghi state vừa chạy qua emitter
+      // xAPI (thiếu actor → chỉ xếp hàng chờ; SIM_CLOCK_*/COORD_INSPECT →
+      // không phát). Lịch sử truyền vào gồm cả log hiện tại để tính điểm.
+      const log: LabEventLog = {
+        eventId: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        eventType,
+        realTimestampUtc: nowInfo.isoUtc,
+        localTimestamp: nowInfo.localDateTime,
+        simulationElapsedSeconds: clockState.simulationClock.elapsedSeconds,
+        summaryVi,
+        summaryKey,
+        summaryParams,
+        payload,
+      };
+      setEventLogs((prev) => [log, ...prev.slice(0, 49)]);
+      enqueueLabEventForXapi(log, [...(eventLogsRef.current ?? []), log]);
     },
     [clockState.simulationClock.elapsedSeconds],
   );
@@ -3028,7 +4016,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             onUpdateInstanceState(
               dynInst.instanceId,
               { springExtensionN: nextForceN },
-              `Biến môi trường gravityMps2 = ${clampedVal} m/s² → Trọng lượng trên Lực kế P = m·g = ${nextForceN} N`,
+              translate(langRef.current, 'vp.n.gravity', { v: formatLocalizedNumber(clampedVal, 2, langRef.current), f: formatLocalizedNumber(nextForceN, 2, langRef.current) }),
             );
           }
         }
@@ -3042,7 +4030,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           onUpdateInstanceState(
             thermInst.instanceId,
             { temperatureC: clampedVal },
-            `Biến môi trường airTemperatureC = ${clampedVal} °C → Nhiệt kế ngoài không khí cập nhật ${clampedVal.toFixed(1)} °C`,
+            translate(langRef.current, 'vp.n.airTemp', { v: formatLocalizedNumber(clampedVal, 1, langRef.current), t: formatLocalizedNumber(clampedVal, 1, langRef.current) }),
           );
         }
       } else if (id === 'oxygenPct' && onUpdateInstanceState) {
@@ -3055,7 +4043,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           onUpdateInstanceState(
             burnerInst.instanceId,
             { isHeating: false },
-            `Nồng độ O₂ giảm xuống ${clampedVal}% (< 14%) → Ngọn lửa đèn cồn tự động tắt!`,
+            translate(langRef.current, 'vp.n.o2', { v: formatLocalizedNumber(clampedVal, 1, langRef.current) }),
           );
         }
       }
@@ -3077,7 +4065,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       'ENV_VAR_RESET',
       'Khôi phục toàn bộ 13 biến môi trường vật lý về giá trị cấu hình mặc định.',
     );
-    onNotify('Đã khôi phục 13 biến môi trường vật lý về mặc định.', 'info');
+    onNotify(translate(langRef.current, 'vp.n.resetEnvDone'), 'info');
   }, [appendLabEventLog, onNotify]);
 
   const [isTopViewActive, setIsTopViewActive] = useState<boolean>(false);
@@ -3176,6 +4164,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       if (!obj || !asset) continue;
 
       const isSelected = inst.instanceId === selectedInstanceIdRef.current;
+      // Vòng 19 (3): khi kính lúp mở (đang đo), chỉ giữ nhãn của vật đang đo
+      // (vật đang chọn); mọi nhãn khác ẩn để không rối mắt khi đọc vạch.
+      if (magnifierOpenRef.current && inst.instanceId !== selectedInstanceIdRef.current) {
+        continue;
+      }
       // Nếu vật mẫu đang nằm trên đĩa cân, thả chìm trong ống đong/bình tràn, hoặc đã cất lên Khu trưng bày ('shelf')
       // và không được chọn trực tiếp, ẩn nhãn tĩnh trên bàn để không rối mắt (rê chuột vẫn hiện đầy đủ Tooltip!).
       if (inst.instanceState.attachmentSlot === 'shelf' && !isSelected) {
@@ -3189,7 +4182,15 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       if (isAttachedChild && !isSelected) continue;
 
       const { readoutBadge, isDigitalScale, interactionHint } =
-        computeLiveEquipmentReadout(inst, asset);
+        computeLiveEquipmentReadout(
+          inst,
+          asset,
+          // Vòng 7 (B): U cho thang A (R = U/I) — điện áp đặt nguồn gần nhất.
+          asset.geometry.proceduralArchetype === 'digital-multimeter'
+            ? findNearestSourceVoltageV(inst, instancesRef.current, assetsMapRef.current)
+            : null,
+          langRef.current,
+        );
 
       // Trên màn hình điện thoại (< 768px), chỉ hiển thị nhãn của thiết bị đang chọn và dụng cụ đo có số liệu trực tiếp để tránh rối mắt
       if (isMobileViewport && !isSelected && !isDigitalScale) {
@@ -3235,8 +4236,17 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         y: Math.round(sy),
         isSelected,
         isLocked: inst.locked,
+        // Vòng 19 (3): dữ liệu xếp hạng cap 6 nhãn (chọn > hover > đồng hồ số > gần camera).
+        distanceM: camera.position.distanceTo(obj.position),
+        isHovered: hoveredEquipmentRef.current?.instanceId === inst.instanceId,
       });
     }
+
+    // Vòng 19 (3): tối đa 6 nhãn số đọc (§6.5) — các nhãn còn lại không hiện
+    // cho tới khi hover/chọn (tooltip Z4 vẫn đầy đủ khi hover).
+    const rankedLabels = rankProjectedLabels(nextLabels, MAX_PROJECTED_LABELS);
+    nextLabels.length = 0;
+    nextLabels.push(...rankedLabels);
 
     // Chống đè nhãn 2D: ưu tiên dụng cụ đang chọn và dụng cụ có màn hình số giữ nguyên toạ độ, đẩy nhẹ nhãn bị trùng
     for (let i = 0; i < nextLabels.length; i++) {
@@ -3273,6 +4283,22 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       return prev;
     });
   }, []);
+
+  // Vòng 19 (§6.9): tia neural mờ 50% khi đang kéo/nối dây, sáng lại khi
+  // thả/bí. Mờ qua opacity của material trong suốt (giữ gốc trong userData
+  // để khôi phục đúng mức ban đầu của từng tia). Hạt photon không trong suốt
+  // nên không chạm tới. Hàm module-level để handler kéo (trong effect lớn)
+  // gọi trực tiếp mà không vướng deps.
+  const syncBeamDimming = useCallback((dim: boolean) => {
+    setBeamGroupDimmed(neuralSynapseBeamGroupRef.current, dim);
+  }, []);
+
+  // Vòng 19 (§6.9): nối dây cũng là "đang thao tác" — tia mờ theo.
+  useEffect(() => {
+    syncBeamDimming(
+      dragStateRef.current.isDragging || pendingWireConnection !== null,
+    );
+  }, [pendingWireConnection, syncBeamDimming]);
 
   // 1. Initialize Three.js WebGLRenderer, Daylight Lab Scene, OrbitControls & Direct Physical Manipulation
   useEffect(() => {
@@ -3420,6 +4446,86 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     selectionRing.visible = false;
     scene.add(selectionRing);
     selectionRingRef.current = selectionRing;
+
+    // GĐ1 (Iron Man §5): tay ảo 3D — gọn, đủ đốt ngón, dựng từ 21 landmark
+    // (lòng bàn tay + các đoạn ngón dạng capsule, không chi tiết từng khớp
+    // nhỏ). Một material chung: xanh dương lúc chưa cầm, cam lúc đang cầm
+    // (đổi màu trong requestRender); mờ dần khi mất tay. Gộp luôn vai trò
+    // "vòng phát sáng" của Vòng 26 §2.8 — không làm vòng riêng.
+    // Vòng 55 (tay robot khớp rõ): cầu khớp to (9 mm) + vòng phát sáng quanh
+    // khớp (torus, chung material nên cùng màu trạng thái) + đoạn ngón thành
+    // cylinder đầu phẳng (thanh cứng riêng, có khe hở ở khớp — xem
+    // handAvatarSegmentLen). Hình học dùng chung cho cả 2 tay.
+    // GĐ3: tạo qua createHandAvatarParts (dùng chung cho tay thứ hai).
+    const handAvatarMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const handJointGeo = new THREE.SphereGeometry(
+      HAND_JOINT_RADIUS_M / HAND_AVATAR_SCALE_M,
+      16,
+      12,
+    );
+    const handSegGeo = new THREE.CylinderGeometry(0.006, 0.006, 1, 12);
+    const handRingGeo = new THREE.TorusGeometry(
+      HAND_JOINT_RING_RADIUS_M / HAND_AVATAR_SCALE_M,
+      HAND_JOINT_RING_TUBE_M / HAND_AVATAR_SCALE_M,
+      8,
+      24,
+    );
+    const handParts = createHandAvatarParts(handAvatarMat, handJointGeo, handSegGeo, handRingGeo);
+    const handAvatarGroup = handParts.group;
+    // Bóng đáp (Vòng 26 §2.8): đĩa mờ + kẻ dọc từ vật đang cầm xuống bàn,
+    // chỉ hiện khi đang cầm và cao > 5 cm.
+    const handGhostDiscMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.25,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const handGhostDiscGeo = new THREE.CircleGeometry(0.05, 24);
+    handGhostDiscGeo.rotateX(-Math.PI / 2);
+    const handGhostDisc = new THREE.Mesh(handGhostDiscGeo, handGhostDiscMat);
+    handGhostDisc.position.y = BENCH_SURFACE_Y + 0.003;
+    handGhostDisc.visible = false;
+    handAvatarGroup.add(handGhostDisc);
+    const handGhostLineMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.35,
+      depthWrite: false,
+    });
+    const handGhostLine = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.002, 0.002, 1, 8),
+      handGhostLineMat,
+    );
+    handGhostLine.visible = false;
+    handAvatarGroup.add(handGhostLine);
+    scene.add(handAvatarGroup);
+    handAvatarRef.current = {
+      group: handAvatarGroup,
+      joints: handParts.joints,
+      segments: handParts.segments,
+      rings: handParts.rings,
+      jointWorld: handParts.jointWorld,
+      material: handAvatarMat,
+      ghostDisc: handGhostDisc,
+      ghostLine: handGhostLine,
+    };
+    // GĐ3: tay ảo thứ hai — material riêng (mờ/màu độc lập với tay chính),
+    // không có bóng đáp riêng (bóng đáp chỉ theo vật đang cầm, ở tay chính).
+    const handAvatar2Mat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const handParts2 = createHandAvatarParts(handAvatar2Mat, handJointGeo, handSegGeo, handRingGeo);
+    scene.add(handParts2.group);
+    handAvatar2Ref.current = handParts2;
 
     // Magnetic Snap Target Ring (Thin Dashed Translucent Neon Green #22C55E when hovering a valid lab station)
     const snapRingGeo = new THREE.PlaneGeometry(0.16, 0.16);
@@ -3807,6 +4913,12 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
     // Cancel scripted camera preset transition if user manually orbits or scrolls mouse wheel
     orbit.addEventListener('start', () => {
+      // GĐ3: ghi mốc thao tác thủ công — zoom tay bỏ qua 300 ms sau đó.
+      lastManualOrbitMsRef.current = performance.now();
+      // Vòng 51 (G8): chuột bắt đầu orbit → xóa home xoay khung nhìn
+      // (phiên xoay tay cũ kết thúc; bắt đầu xoay lại thì lấy home mới).
+      // Đặt TRƯỚC guard 450 ms để home luôn bị xóa dù goal chưa reset.
+      viewportRotateHomeRef.current = null;
       if (performance.now() - lastResetTime < 450) return;
       cameraGoalPosRef.current = null;
       cameraGoalTargetRef.current = null;
@@ -3814,6 +4926,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     renderer.domElement.addEventListener(
       'wheel',
       () => {
+        // GĐ3: ghi mốc thao tác thủ công — zoom tay bỏ qua 300 ms sau đó.
+        lastManualOrbitMsRef.current = performance.now();
+        // Vòng 51 (G8): như orbit 'start' — lăn chuột cũng xóa home xoay
+        // khung nhìn trước guard 450 ms.
+        viewportRotateHomeRef.current = null;
         if (performance.now() - lastResetTime < 450) return;
         cameraGoalPosRef.current = null;
         cameraGoalTargetRef.current = null;
@@ -4662,14 +5779,14 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         }
 
                         setActiveDockHint(
-                          `🌊 Đang rót sang ${bestReceiver.asset.name.vi}: +${tcDrag.pouredTotalMl.toFixed(1)} ml (Còn ${tcDrag.liveSourceMl.toFixed(0)} ml → Nhận: ${tcDrag.liveTargetMl.toFixed(0)} / ${dstCap} ml) [Bảo toàn thể tích: 100%]`,
+                          translate(langRef.current, 'vp.d.pouring', { name: bestReceiver.asset.name[langRef.current], poured: formatLocalizedNumber(tcDrag.pouredTotalMl, 1, langRef.current), src: formatLocalizedNumber(tcDrag.liveSourceMl, 0, langRef.current), dst: formatLocalizedNumber(tcDrag.liveTargetMl, 0, langRef.current), cap: formatLocalizedNumber(dstCap, 0, langRef.current) }),
                         );
                       } else {
                         if (pouringStreamRef.current) {
                           pouringStreamRef.current.visible = false;
                         }
                         setActiveDockHint(
-                          `${bestReceiver.asset.name.vi} đã đầy (${dstCap} ml)!`,
+                          translate(langRef.current, 'vp.d.receiverFull', { name: bestReceiver.asset.name[langRef.current], cap: formatLocalizedNumber(dstCap, 0, langRef.current) }),
                         );
                       }
                     } else {
@@ -4681,7 +5798,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         (bestReceiver.rimWorldY - srcEffectiveSpoutWorldY) * 100,
                       );
                       setActiveDockHint(
-                        `⚠️ Bình rót đang thấp hơn miệng ${bestReceiver.asset.name.vi} (~${Math.max(1, needLiftCm)} cm) — Hãy thả ra và kéo mũi tên hướng lên (▲) để nâng cao trước khi rót!`,
+                        translate(langRef.current, 'vp.d.pourTooLow', { name: bestReceiver.asset.name[langRef.current], cm: formatLocalizedNumber(Math.max(1, needLiftCm), 0, langRef.current) }),
                       );
                     }
                   } else {
@@ -4754,7 +5871,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       }
                     }
                     setActiveDockHint(
-                      `💧 Đang nghiêng đổ nước ra ngoài bàn (${Math.round((absTilt * 180) / Math.PI)}°) — Đã tràn: ${tcDrag.spilledTotalMl.toFixed(1)} ml | Còn lại: ${tcDrag.liveSourceMl.toFixed(0)} ml [Bảo toàn thể tích: 100%]`,
+                      translate(langRef.current, 'vp.d.spilling', { deg: formatLocalizedNumber(Math.round((absTilt * 180) / Math.PI), 0, langRef.current), spilled: formatLocalizedNumber(tcDrag.spilledTotalMl, 1, langRef.current), left: formatLocalizedNumber(tcDrag.liveSourceMl, 0, langRef.current) }),
                     );
                   }
                 } else {
@@ -4765,11 +5882,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   const pourDeg = Math.round((pourThresholdRad * 180) / Math.PI);
                   if (tcDrag.liveSourceMl <= 0.1) {
                     setActiveDockHint(
-                      `Bình đã hết nước (0 ml) — Thả chuột để bình tự động trở về thẳng đứng`,
+                      translate(langRef.current, 'vp.d.vesselEmpty'),
                     );
                   } else {
                     setActiveDockHint(
-                      `↻ Góc nghiêng: ${deg > 0 ? `+${deg}` : deg}° (Nước dâng sát miệng ở ~${pourDeg}°) — Nghiêng thêm để nước chảy ra`,
+                      translate(langRef.current, 'vp.d.tiltAngle', { deg: (deg > 0 ? '+' : '') + formatLocalizedNumber(deg, 0, langRef.current), pour: formatLocalizedNumber(pourDeg, 0, langRef.current) }),
                     );
                   }
                 }
@@ -4798,6 +5915,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               tinkercadDragRef.current.mode &&
               tinkercadDragRef.current.instanceId === inst.instanceId
             ) {
+              continue;
+            }
+            // GĐ1 (§2.9): vật đang cầm bằng tay camera — tầng trực quan dẫn
+            // theo khung hình; settle loop không kéo ngược về vị trí logic.
+            if (handHeldRef.current && handHeldRef.current === inst.instanceId) {
               continue;
             }
             const obj = instanceObjectsRef.current.get(inst.instanceId);
@@ -5299,11 +6421,168 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           needsMoreFrames = true;
         }
 
+        // GĐ1 (Iron Man §2.9): tầng trực quan tay — tay ảo 3D + bóng đáp +
+        // dẫn vật đang cầm theo khung hình (Object3D trực tiếp, không qua
+        // React state, không chờ commit logic 100 ms). Tầng logic (App)
+        // vẫn là nguồn thật cho guard/reconcile/log.
+        // GĐ3: tư thế tay qua poseHandAvatar (dùng chung tay 1 + tay 2);
+        // vật đang cầm theo heldPoint = điểm tay DẪN (có thể là tay 2).
+        const handAvatar = handAvatarRef.current;
+        if (handAvatar) {
+          const hc = handCursorRef.current;
+          // GĐ4: độ trễ tay→vật đầu-cuối — từ lúc panel dispatch cursor
+          // (frameAtMs) tới lúc Object3D (tay ảo/vật cầm) ghi xong trong
+          // khung render này. Chỉ đo khi có sự kiện cursor mới kể từ lần
+          // render trước; HUD dev (?perf=1) đọc số này từ handPerfStats.
+          if (hc.cursorSeq !== hc.latencySeqApplied) {
+            hc.latencySeqApplied = hc.cursorSeq;
+            const latMs = performance.now() - hc.cursorReceivedAtMs;
+            if (Number.isFinite(latMs) && latMs >= 0) {
+              updateHandPerfStats({ latencyMs: Math.round(latMs) });
+            }
+          }
+          const seenRecently = hc.point !== null && performance.now() - hc.lastSeenMs < 500;
+          const targetOpacity = seenRecently ? 0.95 : 0;
+          handAvatar.material.opacity = THREE.MathUtils.damp(
+            handAvatar.material.opacity,
+            targetOpacity,
+            8,
+            dt,
+          );
+          handAvatar.group.visible = handAvatar.material.opacity > 0.01;
+          if (handAvatar.group.visible) {
+            // Vòng 46: cam khi chụm HOẶC cầm — chụm-trượt = cam nhạt, cầm được = cam đặc.
+            handAvatar.material.color.setHex(handAvatarColorHex(hc.grabbing, hc.pinching));
+            if (hc.point && hc.landmarks) {
+              if (poseHandAvatar(handAvatar, hc.landmarks, hc.point, dt)) needsMoreFrames = true;
+            }
+          }
+          // Dẫn vật đang cầm theo tay (Vòng 48: damp λ = 20 — bằng tay ảo,
+          // để vật tới điểm dừng gần như cùng lúc với tay ảo; kéo chuột
+          // giữ λ = 14 riêng; đóng băng khi mất tay — tầng logic sẽ buông
+          // nhẹ sau grace).
+          const heldId = handHeldRef.current;
+          const heldObj = heldId ? instanceObjectsRef.current.get(heldId) : undefined;
+          const hp = hc.heldPoint;
+          const showGhost =
+            !!heldId && !!heldObj && !!hp && hp.heightM > 0.05;
+          handAvatar.ghostDisc.visible = showGhost;
+          handAvatar.ghostLine.visible = showGhost;
+          if (heldObj && hp) {
+            // Vòng 52: damp vật về applyGrabDelta(grabAnchor) — vật giữ
+            // nguyên độ lệch khỏi tay lúc cầm (không nhảy tâm ≤ 20 cm về
+            // heldPoint thô như trước); không có neo thì fallback heldPoint.
+            const anchor = handGrabAnchorRef.current;
+            const target: [number, number, number] = anchor
+              ? heldVisualTarget(anchor, hp)
+              : [hp.x, hp.heightM, hp.z];
+            const tx = target[0];
+            const ty = BENCH_SURFACE_Y + target[1];
+            const tz = target[2];
+            heldObj.position.x = THREE.MathUtils.damp(heldObj.position.x, tx, 20, dt);
+            heldObj.position.y = THREE.MathUtils.damp(heldObj.position.y, ty, 20, dt);
+            heldObj.position.z = THREE.MathUtils.damp(heldObj.position.z, tz, 20, dt);
+            needsMoreFrames = true;
+            if (heldId === selectedInstanceIdRef.current && selectionRingRef.current) {
+              selectionRingRef.current.position.set(
+                heldObj.position.x,
+                BENCH_SURFACE_Y + 0.002,
+                heldObj.position.z,
+              );
+            }
+            if (showGhost) {
+              // Vòng 52: đĩa/vạch ma theo ĐÍCH VẬT (không theo tay) — học
+              // sinh thấy vật sẽ đáp xuống đâu, không phải tay đang ở đâu.
+              handAvatar.ghostDisc.position.set(tx, BENCH_SURFACE_Y + 0.003, tz);
+              const lineH = Math.max(0.01, heldObj.position.y - BENCH_SURFACE_Y);
+              handAvatar.ghostLine.position.set(tx, BENCH_SURFACE_Y + lineH / 2, tz);
+              handAvatar.ghostLine.scale.set(1, lineH, 1);
+            }
+          }
+          // Vòng 52: đĩa ma ở điểm đáp dự đoán trong lúc rơi — chỉ khi
+          // không đang cầm vật nào (cầm lại thì nhánh trên đã chiếm đĩa
+          // ma); tự hết hạn sau HAND_DROP_GHOST_MS. Không hiện vạch nối
+          // (vật đã rời tay). Đĩa ma là con của handAvatarGroup nên mờ
+          // theo tay ảo khi tay rời khung (giới hạn đã biết — xem doc §5).
+          const dropGhost = handDropGhostRef.current;
+          if (!heldObj && dropGhost) {
+            if (performance.now() - dropGhost.atMs < HAND_DROP_GHOST_MS) {
+              handAvatar.ghostDisc.visible = true;
+              handAvatar.ghostLine.visible = false;
+              handAvatar.ghostDisc.position.set(dropGhost.landing[0], BENCH_SURFACE_Y + 0.003, dropGhost.landing[2]);
+              needsMoreFrames = true;
+            } else {
+              handDropGhostRef.current = null;
+            }
+          }
+          if (handAvatar.material.opacity > 0.01 && handAvatar.material.opacity < 0.94) {
+            needsMoreFrames = true;
+          }
+        }
+        // GĐ3: tay ảo thứ hai — vẽ khi thấy tay 2 gần đây; cam khi tay 2
+        // đang cầm (là tay dẫn), xanh khi tay 2 chỉ là tay neo/xòe.
+        const handAvatar2 = handAvatar2Ref.current;
+        if (handAvatar2) {
+          const hc = handCursorRef.current;
+          const seen2Recently = hc.point2 !== null && performance.now() - hc.lastSeen2Ms < 500;
+          const targetOpacity2 = seen2Recently ? 0.95 : 0;
+          handAvatar2.material.opacity = THREE.MathUtils.damp(
+            handAvatar2.material.opacity,
+            targetOpacity2,
+            8,
+            dt,
+          );
+          handAvatar2.group.visible = handAvatar2.material.opacity > 0.01;
+          if (handAvatar2.group.visible) {
+            // Vòng 46: như tay 1 — cam nhạt khi tay 2 chụm-trượt, cam đặc khi tay 2 cầm.
+            handAvatar2.material.color.setHex(handAvatarColorHex(hc.grabbing2, hc.pinching2));
+            if (hc.point2 && hc.landmarks2) {
+              if (poseHandAvatar(handAvatar2, hc.landmarks2, hc.point2, dt)) needsMoreFrames = true;
+            }
+          }
+          if (handAvatar2.material.opacity > 0.01 && handAvatar2.material.opacity < 0.94) {
+            needsMoreFrames = true;
+          }
+        }
+        // Vòng 30b (GĐ5b, G8): tầng trực quan xoay 2 tay — damp yaw của đích
+        // xoay về targetYawRad (λ=36 như tay xoay 'rotate-y' của chuột, mục
+        // D ở trên) để tay và chuột cho cùng một cảm giác xoay. Bỏ qua khi
+        // chuột đang kéo tay xoay cùng vật (tcDrag 'rotate-y') để hai tầng
+        // không tranh nhau (cùng mẫu settle loop bỏ qua vật tcDrag đang kéo).
+        // Settle loop ở dưới không chạm rotation.y nên không giật lại.
+        const handRot = handRotateTargetRef.current;
+        if (handRot) {
+          const rotObj = instanceObjectsRef.current.get(handRot.instanceId);
+          const tcRotatingSame =
+            tinkercadDragRef.current.mode === 'rotate-y' &&
+            tinkercadDragRef.current.instanceId === handRot.instanceId;
+          if (rotObj && !tcRotatingSame) {
+            rotObj.rotation.y = THREE.MathUtils.damp(
+              rotObj.rotation.y,
+              handRot.targetYawRad,
+              36,
+              dt,
+            );
+            if (Math.abs(rotObj.rotation.y - handRot.targetYawRad) > 0.0005) {
+              needsMoreFrames = true;
+            }
+            if (handRot.instanceId === selectedInstanceIdRef.current && selectionRingRef.current) {
+              selectionRingRef.current.position.set(
+                rotObj.position.x,
+                BENCH_SURFACE_Y + 0.002,
+                rotObj.position.z,
+              );
+            }
+          }
+        }
+
         orbit.update();
         if (selectionBoxHelperRef.current && selectionBoxHelperRef.current.visible) {
           selectionBoxHelperRef.current.update();
         }
         renderer.render(scene, camera);
+        // Vòng 6 (D): ghi số liệu render cho HUD FPS (?perf=1).
+        updatePerfRenderStats(renderer.info.render.calls, renderer.info.render.triangles);
         if (!ds.isDragging) {
           updateProjectedOverlays();
         }
@@ -5356,6 +6635,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               Number(obj.rotation.z.toFixed(3)),
             ],
           );
+          // Vòng 7 (B): thông báo rời rạc "đặt vật xuống" qua live region.
+          const placed = instancesRef.current.find((i) => i.instanceId === instId);
+          if (placed) {
+            announceSceneEventRef.current(
+              translate(langRef.current, 'vp.l.placed', { name: sceneInstanceDisplayName(placed, assetsMapRef.current) }),
+            );
+          }
           requestRender();
         }
       }
@@ -5478,8 +6764,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               slot: 'dispenser-outlet',
               hint:
                 addPreviewMl > 0.1
-                  ? `Đặt vào khay hứng vòi Bình cấp nước (Mở van lấy +${addPreviewMl.toFixed(0)} ml → ${(curMl + addPreviewMl).toFixed(0)} / ${vesselCap} ml)`
-                  : `Đặt dưới vòi Bình cấp nước (${draggedAsset.name.vi} đã đầy ${vesselCap} ml)`,
+                  ? translate(langRef.current, 'vp.d.tapFill', { add: formatLocalizedNumber(addPreviewMl, 0, langRef.current), total: formatLocalizedNumber(curMl + addPreviewMl, 0, langRef.current), cap: formatLocalizedNumber(vesselCap, 0, langRef.current) })
+                  : translate(langRef.current, 'vp.d.tapFull', { name: draggedAsset.name[langRef.current], cap: formatLocalizedNumber(vesselCap, 0, langRef.current) }),
               snapRingPos: [spoutX, 0.004, spoutZ],
             };
           }
@@ -5504,7 +6790,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               pos: [desiredDispX, 0.004, desiredDispZ],
               targetInstanceId: other.instanceId,
               slot: 'dispenser-outlet',
-              hint: `Đặt vòi Bình cấp nước ngay trên ${otherAsset.name.vi} để xả nước`,
+              hint: translate(langRef.current, 'vp.d.tapAbove', { name: otherAsset.name[langRef.current] }),
               snapRingPos: [ox, 0.004, oz],
             };
           }
@@ -5566,8 +6852,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               slot: 'balance-pan',
               hint:
                 existingOnPan.length > 0
-                  ? `Cộng thêm vào Cân điện tử (+${itemMass.toFixed(2)} g → Tổng ${existingOnPan.length + 1} vật: ${cumulativeMassG.toFixed(2)} g)`
-                  : `Đặt lên đĩa Cân điện tử (m = ${itemMass.toFixed(2)} g)`,
+                  ? translate(langRef.current, 'vp.d.scaleAdd', { m: formatLocalizedNumber(itemMass, 2, langRef.current), n: String(existingOnPan.length + 1), total: formatLocalizedNumber(cumulativeMassG, 2, langRef.current) })
+                  : translate(langRef.current, 'vp.d.scalePlace', { m: formatLocalizedNumber(itemMass, 2, langRef.current) }),
               snapRingPos: [panX, 0.069, panZ],
             };
           }
@@ -5592,13 +6878,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             const dstRimLocalY = otherLocalY + dstH * 0.92;
             vesselZoneSnapRing = [ox, 0.004, oz];
             if (srcSpoutLocalY >= dstRimLocalY - 0.015) {
-              vesselZoneHint = `✅ Đang trong vùng rót của ${otherAsset.name.vi} (Độ cao hợp lệ) — Thả ra rồi kéo vòng tròn xoay (↻) để nghiêng đổ nước!`;
+              vesselZoneHint = translate(langRef.current, 'vp.d.pourZoneOk', { name: otherAsset.name[langRef.current] });
             } else {
               const needCm = Math.max(
                 1,
                 Math.ceil((dstRimLocalY - srcSpoutLocalY) * 100),
               );
-              vesselZoneHint = `⚠️ Đang trong vùng quanh ${otherAsset.name.vi} nhưng thấp hơn miệng bình ~${needCm} cm — Hãy thả ra rồi kéo mũi tên hướng lên (▲) để nâng cao trước khi rót!`;
+              vesselZoneHint = translate(langRef.current, 'vp.d.pourZoneLow', { name: otherAsset.name[langRef.current], cm: formatLocalizedNumber(needCm, 0, langRef.current) });
             }
           }
         }
@@ -5627,7 +6913,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   pos: [ox, 0.22, oz],
                   targetInstanceId: null,
                   slot: 'bench',
-                  hint: `⚠️ Không thể thả vào Ống đong! Mẫu vật "${draggedAsset.name.vi}" (${maxDimMm.toFixed(0)} mm) lớn hơn miệng ống đong (Ø 28 mm). Hãy dùng Bình tràn Eureka!`,
+                  hint: translate(langRef.current, 'vp.d.cylTooBig', { name: draggedAsset.name[langRef.current], mm: formatLocalizedNumber(maxDimMm, 0, langRef.current) }),
                   snapRingPos: null,
                 };
               }
@@ -5642,7 +6928,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 pos: [ox, 0.042, oz],
                 targetInstanceId: other.instanceId,
                 slot: 'inside-vessel',
-                hint: `Nhúng Nhiệt kế đo nhiệt độ ${otherAsset.name.vi} (T = ${targetTemp.toFixed(1)} °C)`,
+                hint: translate(langRef.current, 'vp.d.thermoDip', { name: otherAsset.name[langRef.current], t: formatLocalizedNumber(targetTemp, 1, langRef.current) }),
                 snapRingPos: [ox, 0.004, oz],
               };
             }
@@ -5670,8 +6956,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               slot: 'inside-vessel',
               hint:
                 existingInVessel.length > 0
-                  ? `Thả thêm vào ${otherAsset.name.vi} (+${volVal.toFixed(1)} cm³ → Tổng ΔV = +${totalDeltaV.toFixed(1)} cm³)`
-                  : `Thả chìm vào ${otherAsset.name.vi} (ΔV = +${volVal.toFixed(1)} cm³)`,
+                  ? translate(langRef.current, 'vp.d.submergeAdd', { name: otherAsset.name[langRef.current], v: formatLocalizedNumber(volVal, 1, langRef.current), total: formatLocalizedNumber(totalDeltaV, 1, langRef.current) })
+                  : translate(langRef.current, 'vp.d.submerge', { name: otherAsset.name[langRef.current], v: formatLocalizedNumber(volVal, 1, langRef.current) }),
               snapRingPos: [ox, 0.004, oz],
             };
           }
@@ -5696,15 +6982,15 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               existingMass +=
                 hAsset?.scientificProperties.referenceMass?.value ?? 66.25;
             }
-            const totalForceN = ((existingMass + massG) * 0.00981).toFixed(2);
+            const totalForceN = Number(((existingMass + massG) * 0.00981).toFixed(2));
             return {
               pos: [ox, 0.025, oz + 0.018],
               targetInstanceId: other.instanceId,
               slot: 'dynamometer-hook',
               hint:
                 existingOnHook.length > 0
-                  ? `Móc thêm vào Lực kế lò xo (Tổng trọng lượng P = ${totalForceN} N)`
-                  : `Móc vào Lực kế lò xo (Trọng lượng P = ${totalForceN} N)`,
+                  ? translate(langRef.current, 'vp.d.hookAdd', { p: formatLocalizedNumber(totalForceN, 2, langRef.current) })
+                  : translate(langRef.current, 'vp.d.hook', { p: formatLocalizedNumber(totalForceN, 2, langRef.current) }),
               snapRingPos: [ox, 0.004, oz],
             };
           }
@@ -5715,7 +7001,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               pos: [worldX, 0, worldZ],
               targetInstanceId: null,
               slot: 'bench',
-              hint: `⚠️ Không thể móc "${draggedInst.customLabel || draggedAsset.name.vi}" vào Lực kế! Chỉ chấp nhận Quả cân chuẩn hoặc Mẫu vật có quai móc.`,
+              hint: translate(langRef.current, 'vp.d.hookReject', { name: draggedInst.customLabel || draggedAsset.name[langRef.current] }),
               snapRingPos: null,
             };
           }
@@ -5760,7 +7046,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               pos: [jawWorldX, 0.002, jawWorldZ],
               targetInstanceId: other.instanceId,
               slot: 'caliper-jaws',
-              hint: `📏 Kẹp đo bằng Thước cặp du xích: d = ${widthMm.toFixed(2)} mm (Chính ${mainMm} mm + Du xích ${vernierMm.toFixed(2)} mm)`,
+              hint: translate(langRef.current, 'vp.d.caliperMeasure', { d: formatLocalizedNumber(widthMm, 2, langRef.current), main: String(mainMm), vern: formatLocalizedNumber(vernierMm, 2, langRef.current) }),
               snapRingPos: [jawWorldX, 0.004, jawWorldZ],
             };
           }
@@ -5815,7 +7101,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               pos: [desiredCalX, 0, desiredCalZ],
               targetInstanceId: other.instanceId,
               slot: 'caliper-jaws',
-              hint: `📏 Đưa Thước cặp vào kẹp đo "${other.customLabel || otherAsset.name.vi}": d = ${widthMm.toFixed(2)} mm (Chính ${mainMm} + Du xích ${vernierMm.toFixed(2)} mm)`,
+              hint: translate(langRef.current, 'vp.d.caliperReverse', { name: other.customLabel || otherAsset.name[langRef.current], d: formatLocalizedNumber(widthMm, 2, langRef.current), main: String(mainMm), vern: formatLocalizedNumber(vernierMm, 2, langRef.current) }),
               snapRingPos: [ox, 0.004, oz],
             };
           }
@@ -5836,7 +7122,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               pos: [worldX, 0, worldZ],
               targetInstanceId: null,
               slot: 'bench',
-              hint: `⚠️ Không thể kẹp "${draggedInst.customLabel || draggedAsset.name.vi}" bằng Thước cặp! Kích thước vượt quá giới hạn đo 150 mm của mỏ kẹp.`,
+              hint: translate(langRef.current, 'vp.d.caliperReject', { name: draggedInst.customLabel || draggedAsset.name[langRef.current] }),
               snapRingPos: null,
             };
           }
@@ -5891,12 +7177,12 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             const railCm = Number((clampedRailOffsetM * 100).toFixed(1));
             const roleHint =
               draggedArch === 'optical-lens'
-                ? `🔬 Lắp (3) Thấu kính trên Giá quang học tại vạch x = ${railCm.toFixed(1)} cm`
+                ? translate(langRef.current, 'vp.d.railLens', { x: formatLocalizedNumber(railCm, 1, langRef.current) })
                 : draggedArch === 'frosted-f-object'
-                  ? `🔤 Trượt (2) Vật sáng chữ F trên Giá quang học: x = ${railCm.toFixed(1)} cm (d = ${Math.abs(railCm).toFixed(1)} cm)`
+                  ? translate(langRef.current, 'vp.d.railF', { x: formatLocalizedNumber(railCm, 1, langRef.current), d: formatLocalizedNumber(Math.abs(railCm), 1, langRef.current) })
                   : draggedArch === 'optical-screen'
-                    ? `🖥️ Trượt (4) Màn chắn hứng ảnh trên Giá quang học: L = ${Math.abs(railCm).toFixed(1)} cm`
-                    : `💡 Lắp (1) Đèn chiếu sáng trên Giá quang học tại vạch x = ${railCm.toFixed(1)} cm`;
+                    ? translate(langRef.current, 'vp.d.railScreen', { l: formatLocalizedNumber(Math.abs(railCm), 1, langRef.current) })
+                    : translate(langRef.current, 'vp.d.railLamp', { x: formatLocalizedNumber(railCm, 1, langRef.current) });
 
             return {
               pos: [dockX, 0, oz],
@@ -5917,7 +7203,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               pos: [worldX, 0, worldZ],
               targetInstanceId: null,
               slot: 'bench',
-              hint: `⚠️ Không thể gắn "${draggedInst.customLabel || draggedAsset.name.vi}" lên Giá quang học! Chỉ chấp nhận Đèn, Vật sáng F, Thấu kính và Màn chắn có con trượt 1D.`,
+              hint: translate(langRef.current, 'vp.d.railReject', { name: draggedInst.customLabel || draggedAsset.name[langRef.current] }),
               snapRingPos: null,
             };
           }
@@ -5971,15 +7257,58 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           pos: [Number(shelfX.toFixed(3)), targetTierY, -0.45],
           targetInstanceId: null,
           slot: 'shelf',
-          hint: `✨ Thả vào Khu trưng bày (Cất "${draggedInst.customLabel || draggedAsset.name.vi}" lên kệ gọn)`,
+          hint: translate(langRef.current, 'vp.d.toShelf', { name: draggedInst.customLabel || draggedAsset.name[langRef.current] }),
           snapRingPos: [Number(shelfX.toFixed(3)), targetTierY + 0.002, -0.45],
         };
       }
 
+      // Vòng 14 (2a) + Vòng 23 (Q5B): Snap "đặt lên lưới tản nhiệt" — sau kệ
+      // trưng bày, trước bench fallback (mục 6). BKR/FLK (Vòng 14) +
+      // đĩa sứ/ống đong (Vòng 23) lên lưới GRD (predicate pure
+      // computeGauzeSnapTarget, xem gauzeSnap.ts); kit DST KHÔNG snap (đã
+      // có lưới tích hợp trong builder); không xung đột với kệ vì kệ nhắm
+      // worldZ ≤ −0.36 còn lưới ở trên bàn.
+      {
+        const gauzeInst = instancesRef.current.find(
+          (i) =>
+            i.visible &&
+            i.instanceState.attachmentSlot !== 'shelf' &&
+            assetsMapRef.current.get(i.assetId)?.geometry.proceduralArchetype ===
+              'wire-gauze',
+        );
+        if (gauzeInst) {
+          const snap = computeGauzeSnapTarget({
+            draggedArchetype: draggedArch,
+            draggedPosM: [worldX, 0, worldZ],
+            gauzeArchetype: 'wire-gauze',
+            gauzePosM: gauzeInst.transform.positionM,
+            gauzeVisible: gauzeInst.visible,
+            gauzeAttachmentSlot: gauzeInst.instanceState.attachmentSlot,
+          });
+          if (snap) {
+            return {
+              pos: snap.pos,
+              targetInstanceId: gauzeInst.instanceId,
+              slot: 'on-gauze',
+              hint: translate(langRef.current, 'vp.d.onGauze', {
+                name: draggedInst.customLabel || draggedAsset.name[langRef.current],
+              }),
+              snapRingPos: snap.snapRingPos,
+            };
+          }
+        }
+      }
+
       // 6. Height-Aware Physical Bench Collision Resolution
       // Nếu vật thể đã được nâng cao bằng mũi tên ▲ vượt qua chiều cao vật khác thì cho phép di chuyển tự do phía trên miệng bình!
-      let resolvedX = THREE.MathUtils.clamp(worldX, -BENCH_LIMIT_X, BENCH_LIMIT_X);
-      let resolvedZ = THREE.MathUtils.clamp(worldZ, -BENCH_LIMIT_Z, BENCH_LIMIT_Z);
+      // Vòng 9 (1): kẹp theo MÉP bbox vật đang kéo (đã xoay), không chỉ tâm.
+      const [resolvedX0, resolvedZ0] = clampToBench({
+        positionM: [worldX, 0, worldZ],
+        bboxM: draggedAsset.geometry.boundingBoxM,
+        rotationRadY: draggedInst.transform.rotationRad[1] ?? 0,
+      });
+      let resolvedX = resolvedX0;
+      let resolvedZ = resolvedZ0;
       const draggedRadius =
         Math.max(
           draggedAsset.geometry.boundingBoxM.width,
@@ -6022,8 +7351,12 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             const nz = dist > 0.0001 ? dz / dist : 0;
             resolvedX = other.transform.positionM[0] + nx * minSep;
             resolvedZ = other.transform.positionM[2] + nz * minSep;
-            resolvedX = THREE.MathUtils.clamp(resolvedX, -BENCH_LIMIT_X, BENCH_LIMIT_X);
-            resolvedZ = THREE.MathUtils.clamp(resolvedZ, -BENCH_LIMIT_Z, BENCH_LIMIT_Z);
+            // Vòng 9 (1): đẩy tách va chạm xong vẫn phải kẹp lại theo MÉP bbox.
+            [resolvedX, resolvedZ] = clampToBench({
+              positionM: [resolvedX, 0, resolvedZ],
+              bboxM: draggedAsset.geometry.boundingBoxM,
+              rotationRadY: draggedInst.transform.rotationRad[1] ?? 0,
+            });
           }
         }
       }
@@ -6035,7 +7368,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         hint:
           vesselZoneHint ??
           (draggedInst.instanceState.attachmentSlot === 'shelf'
-            ? `Đưa "${draggedInst.customLabel || draggedAsset.name.vi}" từ Khu trưng bày xuống bàn thực hành`
+            ? translate(langRef.current, 'vp.d.fromShelf', { name: draggedInst.customLabel || draggedAsset.name[langRef.current] })
             : null),
         snapRingPos: vesselZoneSnapRing,
       };
@@ -6077,6 +7410,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       if (ds.isDragging) {
         ds.isDragging = false;
         ds.instanceId = null;
+        setBeamGroupDimmed(neuralSynapseBeamGroupRef.current, false);
         orbit.enabled = true;
         renderer.domElement.style.cursor = 'default';
         setActiveDockHint(null);
@@ -6153,7 +7487,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       cancelActiveOrPendingDrag();
 
       onNotifyRef.current(
-        'Đã đưa màn hình mô phỏng về Mặc định (Toàn bàn).',
+        translate(langRef.current, 'vp.n.resetViewDone'),
         'info',
       );
       requestRender();
@@ -6282,7 +7616,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 ],
               );
               orbit.enabled = true;
-              setActiveDockHint('⚡ Đã hạ nhanh thiết bị nằm sát mặt bàn (h = 0.0 cm)');
+              setActiveDockHint(translate(langRef.current, 'vp.n.dockDropFlat'));
               window.setTimeout(() => setActiveDockHint(null), 1300);
               requestRender();
               return;
@@ -6327,10 +7661,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               handleType === 'elevate-y' ? 'ns-resize' : 'grabbing';
             setActiveDockHint(
               handleType === 'elevate-y'
-                ? `▲ Kéo lên/xuống để thay đổi độ cao: ${(curLocalY * 100).toFixed(1)} cm (Nhấp đúp chuột trái để hạ nhanh sát mặt bàn)`
+                ? translate(langRef.current, 'vp.d.elevate', { h: formatLocalizedNumber(curLocalY * 100, 1, langRef.current) })
                 : handleType === 'rotate-y'
-                  ? `↻ Kéo mũi tên vòng ngang để xoay thiết bị 360° theo mặt bàn`
-                  : `↻ Kéo mũi tên vòng đứng để xoay nghiêng bình đổ nước (Thả chuột để bình tự động trở về thẳng đứng)`,
+                  ? translate(langRef.current, 'vp.d.rotateFlat')
+                  : translate(langRef.current, 'vp.d.rotateTilt'),
             );
             requestRender();
             return;
@@ -6457,7 +7791,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               ],
             );
             orbit.enabled = true;
-            setActiveDockHint('⚡ Đã hạ nhanh thiết bị nằm xuống sát mặt bàn (h = 0.0 cm)');
+            setActiveDockHint(translate(langRef.current, 'vp.n.dockDropDown'));
             window.setTimeout(() => setActiveDockHint(null), 1400);
             updateProjectedOverlays();
             requestRender();
@@ -6476,7 +7810,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           let clickedLensSlotId: OpticalLensSpec['id'] | undefined;
           let clickedOpticalAction: string | undefined;
           let clickedTerminal: {
-            polarity: 'pos' | 'neg';
+            terminalId: string;
+            polarity: 'pos' | 'neg' | null;
             mesh: THREE.Mesh;
             label: string;
             ownerInstanceId: string;
@@ -6487,7 +7822,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             let checkNode: THREE.Object3D | null = hitItem.object;
             let termNode: THREE.Object3D | null = null;
             while (checkNode) {
-              if (!clickedTerminal && checkNode.userData?.interactiveTerminal && checkNode.userData?.terminalPolarity) {
+              // Vòng 13 (1c): terminal nhận diện bằng terminalId (không chỉ
+              // polarity) để chốt không phân cực (RES/RHE: polarity null)
+              // cũng click/kéo được.
+              if (!clickedTerminal && checkNode.userData?.interactiveTerminal && (checkNode.userData?.terminalId || checkNode.userData?.terminalPolarity)) {
                 termNode = checkNode;
               }
               if (termNode && checkNode.userData?.instanceId) {
@@ -6497,9 +7835,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   ? assetsMapRef.current.get(termInst.assetId)?.geometry.proceduralArchetype ?? ''
                   : '';
                 clickedTerminal = {
-                  polarity: termNode.userData.terminalPolarity as 'pos' | 'neg',
+                  terminalId: (termNode.userData.terminalId as string) || (termNode.userData.terminalPolarity === 'pos' ? 'pos' : 'neg'),
+                  polarity: (termNode.userData.terminalPolarity as 'pos' | 'neg' | null) ?? null,
                   mesh: termNode as THREE.Mesh,
-                  label: (termNode.userData.terminalLabel as string) || 'Chốt cắm điện',
+                  label: (termNode.userData.terminalLabel as string) || translate(langRef.current, 'vp.w.terminalDefault'),
                   ownerInstanceId: termInstId,
                   ownerArchetype: termArch,
                 };
@@ -6559,9 +7898,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       ((isPos ? posTerm : negTerm) as THREE.Mesh) ||
                       (hits[0].object as THREE.Mesh);
                     clickedTerminal = {
+                      terminalId: isPos ? 'pos' : 'neg',
                       polarity: isPos ? 'pos' : 'neg',
                       mesh: termMesh,
-                      label: isPos ? 'Chốt Đỏ (+)' : 'Chốt Đen (-)',
+                      label: translate(langRef.current, isPos ? 'vp.w.terminalPos' : 'vp.w.terminalNeg'),
                       ownerInstanceId: hitInst.instanceId,
                       ownerArchetype: hitArch,
                     };
@@ -6571,18 +7911,42 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             }
           }
 
-          // Xử lý Click-to-Connect: Khi đang chờ cắm dây mà người dùng nhấp vào thiết bị đối diện hoặc chốt
+          // Xử lý Click-to-Connect: Khi đang chờ cắm dây mà người dùng nhấp vào chốt đích.
+          // Vòng 13 (1c): pending nay THỰC SỰ được set (tap vào chốt mạch chưa
+          // nối dây ở pointerup). Cặp đèn↔nguồn giữ hệ boolean cũ; mọi cặp
+          // terminal khác tạo dây trong scene.circuitWires.
           if (pendingWireConnectionRef.current) {
             const pw = pendingWireConnectionRef.current;
-            const clickedArch = clickedTerminal?.ownerArchetype || (hitInst?.assetId
-              ? assetsMapRef.current.get(hitInst.assetId)?.geometry.proceduralArchetype
-              : null);
-            const isTargetEquip =
-              (pw.sourceArch === 'optical-lamp' && clickedArch === 'optical-power-supply') ||
-              (pw.sourceArch === 'optical-power-supply' && clickedArch === 'optical-lamp') ||
-              (clickedTerminal && clickedTerminal.ownerArchetype !== pw.sourceArch);
+            // Chạm lại chính chốt nguồn → huỷ chế độ chờ nối.
+            if (
+              clickedTerminal &&
+              clickedTerminal.ownerInstanceId === pw.sourceInstId &&
+              clickedTerminal.terminalId === pw.sourceTerminalId
+            ) {
+              setPendingWireConnection(null);
+              pendingWireConnectionRef.current = null;
+              requestRender();
+              return;
+            }
+            // Cấm nối vào chính thiết bị đó.
+            if (clickedTerminal && clickedTerminal.ownerInstanceId === pw.sourceInstId) {
+              onNotifyRef.current?.(
+                translate(langRef.current, 'vp.w.selfWire'),
+                'warning',
+              );
+              setPendingWireConnection(null);
+              pendingWireConnectionRef.current = null;
+              requestRender();
+              return;
+            }
+            const isLegacyPair =
+              (pw.sourceArch === 'optical-lamp' && clickedTerminal?.ownerArchetype === 'optical-power-supply') ||
+              (pw.sourceArch === 'optical-power-supply' && clickedTerminal?.ownerArchetype === 'optical-lamp');
+            const isGenericTarget =
+              Boolean(clickedTerminal) &&
+              clickedTerminal!.ownerInstanceId !== pw.sourceInstId;
 
-            if (isTargetEquip) {
+            if (isLegacyPair) {
               const lampInst = instancesRef.current.find(
                 (i) =>
                   i.visible &&
@@ -6598,12 +7962,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               if (lampInst && onUpdateInstanceStateRef.current) {
                 const isPos = pw.polarity === 'pos';
                 labSoundEngine.play('dock-hover-snap', 1.0);
-                const curPosConnected =
-                  lampInst.instanceState.wirePosConnected ??
-                  (lampInst.instanceState.isCablesConnected !== false);
-                const curNegConnected =
-                  lampInst.instanceState.wireNegConnected ??
-                  (lampInst.instanceState.isCablesConnected !== false);
+                // Vòng 14 (1g) bước 3: trạng thái nối đọc từ circuitWires,
+                // boolean cũ đã xoá.
+                const curPosConnected = lampWireConnected('pos');
+                const curNegConnected = lampWireConnected('neg');
 
                 const nextPosConnected = isPos ? true : curPosConnected;
                 const nextNegConnected = !isPos ? true : curNegConnected;
@@ -6616,21 +7978,67 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 onUpdateInstanceStateRef.current(
                   lampInst.instanceId,
                   {
-                    wirePosConnected: nextPosConnected,
-                    wireNegConnected: nextNegConnected,
-                    isCablesConnected: bothConnected,
                     isPoweredOn: true,
                     isLampLit: willLight,
                   },
-                  `🔌 Đã cắm chốt ${isPos ? 'ĐỎ (+)' : 'ĐEN (-)'}! ${
-                    bothConnected
-                      ? '⚡ Mạch kín: Cả 2 dây nguồn đã kết nối hoàn tất!' + (isPsuOn ? ' Đèn phát sáng ngay!' : '')
-                      : '👉 Còn thiếu chốt ' + (isPos ? 'ĐEN (-)' : 'ĐỎ (+)') + ', nhấp tiếp để cắm nốt.'
-                  }`,
+                  translate(langRef.current, 'vp.w.plugDone', {
+                    pol: translate(langRef.current, isPos ? 'vp.w.polPos' : 'vp.w.polNeg'),
+                    rest: bothConnected
+                      ? translate(langRef.current, isPsuOn ? 'vp.w.closedDoneLit' : 'vp.w.closedDone')
+                      : translate(langRef.current, 'vp.w.missingTap', { pol: translate(langRef.current, isPos ? 'vp.w.polNeg' : 'vp.w.polPos') }),
+                  }),
                 );
+                // Vòng 14 (1g) bước 3: dây là nguồn sự thật duy nhất.
+                plugLampWire(isPos ? 'pos' : 'neg');
                 onNotifyRef.current?.(
-                  `⚡ Đã kết nối dây ${isPos ? 'ĐỎ (+)' : 'ĐEN (-)'} thành công!`,
+                  translate(langRef.current, 'vp.w.wireConnected', { pol: translate(langRef.current, isPos ? 'vp.w.polPos' : 'vp.w.polNeg') }),
                   'info',
+                );
+              }
+              setPendingWireConnection(null);
+              pendingWireConnectionRef.current = null;
+              requestRender();
+              return;
+            }
+
+            if (isGenericTarget && clickedTerminal && onUpdateCircuitWiresRef.current) {
+              const target = clickedTerminal;
+              const alreadyWired = circuitWiresRef.current.some(
+                (w) =>
+                  (w.from.instanceId === pw.sourceInstId &&
+                    w.from.terminalId === pw.sourceTerminalId &&
+                    w.to.instanceId === target.ownerInstanceId &&
+                    w.to.terminalId === target.terminalId) ||
+                  (w.to.instanceId === pw.sourceInstId &&
+                    w.to.terminalId === pw.sourceTerminalId &&
+                    w.from.instanceId === target.ownerInstanceId &&
+                    w.from.terminalId === target.terminalId),
+              );
+              if (alreadyWired) {
+                onNotifyRef.current?.(
+                  translate(langRef.current, 'vp.w.wireExists'),
+                  'info',
+                );
+              } else {
+                const wire: CircuitWire = {
+                  id: crypto.randomUUID(),
+                  from: { instanceId: pw.sourceInstId, terminalId: pw.sourceTerminalId },
+                  to: { instanceId: target.ownerInstanceId, terminalId: target.terminalId },
+                  color: wireColorFor(pw.polarity, target.polarity),
+                };
+                labSoundEngine.play('dock-hover-snap', 1.0);
+                onUpdateCircuitWiresRef.current([
+                  ...circuitWiresRef.current,
+                  wire,
+                ]);
+                // Vòng 14 (3b): toast ngay nếu dây vừa tạo cắm sai jack.
+                warnWrongJackIfAny(wire.from, wire.to);
+                onNotifyRef.current?.(
+                  translate(langRef.current, 'vp.w.wireCreated', {
+                    from: pw.sourceLabel,
+                    to: target.label,
+                  }),
+                  'success',
                 );
               }
               setPendingWireConnection(null);
@@ -6655,11 +8063,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               sourceArchetype: clickedTerminal.ownerArchetype || (hitInst?.assetId
                 ? assetsMapRef.current.get(hitInst.assetId)?.geometry.proceduralArchetype ?? null
                 : null),
+              sourceTerminalId: clickedTerminal.terminalId,
               sourcePolarity: clickedTerminal.polarity,
               startWorldPos: termWorldPos.clone(),
               currentWorldPos: termWorldPos.clone(),
               snappedTargetPos: null,
               snappedTargetInstanceId: null,
+              snappedTargetTerminalId: null,
               snappedTargetPolarity: null,
             };
 
@@ -6668,10 +8078,26 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             } catch {}
 
             labSoundEngine.play('grab-pickup', 0.85);
+            // Vòng 13 (1c): gợi ý kéo dây — cặp đèn↔nguồn giữ text cũ, chốt
+            // mạch dùng text chung (cực null thì hiện tên chốt thay cho Đỏ/Đen).
+            const isLegacyDragSource =
+              clickedTerminal.ownerArchetype === 'optical-lamp' ||
+              clickedTerminal.ownerArchetype === 'optical-power-supply';
+            const dragPol =
+              clickedTerminal.polarity === 'pos'
+                ? translate(langRef.current, 'vp.w.polPos')
+                : clickedTerminal.polarity === 'neg'
+                  ? translate(langRef.current, 'vp.w.polNeg')
+                  : clickedTerminal.label;
             setActiveDockHint(
-              `🔌 Đang kéo dây ${clickedTerminal.polarity === 'pos' ? 'ĐỎ (+)' : 'ĐEN (-)'}... Kéo sang ${
-                clickedTerminal.ownerArchetype === 'optical-lamp' ? 'Bộ Nguồn 12V' : 'Đèn Chiếu Sáng'
-              }`,
+              isLegacyDragSource
+                ? translate(langRef.current, 'vp.w.draggingWire', {
+                    pol: dragPol,
+                    target: translate(langRef.current, clickedTerminal.ownerArchetype === 'optical-lamp' ? 'vp.w.psu12' : 'vp.w.lampDev'),
+                  })
+                : translate(langRef.current, 'vp.w.draggingWireGeneric', {
+                    pol: dragPol,
+                  }),
             );
             requestRender();
             return;
@@ -6866,66 +8292,45 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         const hitPlane = raycaster.ray.intersectPlane(_activeDragPlane, _dragIntersect);
         const currPos = hitPlane ? _dragIntersect.clone() : wireDragRef.current.currentWorldPos;
 
-        const srcArch = wireDragRef.current.sourceArchetype;
-        const targetArch =
-          srcArch === 'optical-lamp' ? 'optical-power-supply' : 'optical-lamp';
-        const targetInst =
-          instancesRef.current.find(
-            (i) =>
-              i.visible &&
-              i.instanceState.attachmentSlot !== 'shelf' &&
-              assetsMapRef.current.get(i.assetId)?.geometry.proceduralArchetype ===
-                targetArch,
-          ) ||
-          instancesRef.current.find(
-            (i) =>
-              i.visible &&
-              assetsMapRef.current.get(i.assetId)?.geometry.proceduralArchetype ===
-                targetArch,
-          );
-
+        // Vòng 13 (1c): snap tới terminal gần nhất trong các terminal của MỌI
+        // thiết bị khác (không chỉ cặp đèn↔nguồn). Giữ nguyên bán kính snap
+        // đã kiểm chứng của OLP: cọc cùng cực < 0,22 m (hoặc hover + tâm
+        // < 0,35 m), cọc khác cực < 0,16 m, phải kéo ≥ 0,07 m mới snap.
         let snappedPos: THREE.Vector3 | null = null;
         let snappedPolarity: 'pos' | 'neg' | null = null;
         let snappedTargetInstId: string | null = null;
+        let snappedTargetTerminalId: string | null = null;
 
-        if (targetInst) {
-          const targetObj = instanceObjectsRef.current.get(targetInst.instanceId);
-          if (targetObj) {
-            const targetPosTerminal = targetObj.getObjectByName('terminal_pos');
-            const targetNegTerminal = targetObj.getObjectByName('terminal_neg');
-
-            const pPos = targetPosTerminal
-              ? targetPosTerminal.getWorldPosition(new THREE.Vector3())
-              : null;
-            const pNeg = targetNegTerminal
-              ? targetNegTerminal.getWorldPosition(new THREE.Vector3())
-              : null;
-
-            const prefTargetPos =
-              wireDragRef.current.sourcePolarity === 'pos' ? pPos : pNeg;
-            const otherTargetPos =
-              wireDragRef.current.sourcePolarity === 'pos' ? pNeg : pPos;
-
-            const rayHitsTarget = raycaster.intersectObject(targetObj, true);
+        const srcPolarity = wireDragRef.current.sourcePolarity;
+        const distFromStart = currPos.distanceTo(wireDragRef.current.startWorldPos);
+        if (distFromStart >= 0.07) {
+          let bestScore = Infinity;
+          for (const cand of instancesRef.current) {
+            if (cand.instanceId === wireDragRef.current.sourceInstanceId) continue;
+            if (!cand.visible || cand.instanceState.attachmentSlot === 'shelf') continue;
+            const candObj = instanceObjectsRef.current.get(cand.instanceId);
+            if (!candObj) continue;
+            const rayHitsTarget = raycaster.intersectObject(candObj, true);
             const isHoveringTarget = rayHitsTarget.length > 0;
-            const distPref = prefTargetPos ? currPos.distanceTo(prefTargetPos) : Infinity;
-            const distOther = otherTargetPos ? currPos.distanceTo(otherTargetPos) : Infinity;
-            const distCenter = currPos.distanceTo(targetObj.position);
-
-            const distFromStart = currPos.distanceTo(wireDragRef.current.startWorldPos);
-
-            // Chỉ kích hoạt bắt dính (snap) khi đã kéo phích cắm ra khỏi cọc xuất phát ít nhất 7 cm
-            if (distFromStart >= 0.07) {
-              if (prefTargetPos && (distPref < 0.22 || (isHoveringTarget && distCenter < 0.35))) {
-                snappedPos = prefTargetPos.clone();
-                snappedPolarity = wireDragRef.current.sourcePolarity;
-                snappedTargetInstId = targetInst.instanceId;
-              } else if (otherTargetPos && distOther < 0.16) {
-                snappedPos = otherTargetPos.clone();
-                snappedPolarity =
-                  wireDragRef.current.sourcePolarity === 'pos' ? 'neg' : 'pos';
-                snappedTargetInstId = targetInst.instanceId;
-              }
+            const distCenter = currPos.distanceTo(candObj.position);
+            for (const term of collectInstanceTerminals(candObj)) {
+              const dist = currPos.distanceTo(term.worldPos);
+              const samePol =
+                srcPolarity === null ||
+                term.polarity === null ||
+                term.polarity === srcPolarity;
+              const inRange = samePol
+                ? dist < 0.22 || (isHoveringTarget && distCenter < 0.35)
+                : dist < 0.16;
+              if (!inRange) continue;
+              // Ưu tiên terminal gần nhất; cùng cực được ưu tiên hơn khác cực.
+              const score = dist + (samePol ? 0 : 0.05);
+              if (score >= bestScore) continue;
+              bestScore = score;
+              snappedPos = term.worldPos.clone();
+              snappedPolarity = term.polarity;
+              snappedTargetInstId = cand.instanceId;
+              snappedTargetTerminalId = term.terminalId;
             }
           }
         }
@@ -6934,20 +8339,17 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         wireDragRef.current.snappedTargetPos = snappedPos;
         wireDragRef.current.snappedTargetPolarity = snappedPolarity;
         wireDragRef.current.snappedTargetInstanceId = snappedTargetInstId;
+        wireDragRef.current.snappedTargetTerminalId = snappedTargetTerminalId;
 
         updateDynamicDraggingWireMesh();
 
         if (snappedPos) {
           setActiveDockHint(
-            `⚡ CẮM DÂY: Nhả chuột để cắm vào chốt ${
-              snappedPolarity === 'pos' ? 'ĐỎ (+)' : 'ĐEN (-)'
-            }`,
+            translate(langRef.current, 'vp.w.snapWire', { pol: translate(langRef.current, snappedPolarity === 'pos' ? 'vp.w.polPos' : 'vp.w.polNeg') }),
           );
         } else {
           setActiveDockHint(
-            `🔌 Đang kéo dây ${
-              wireDragRef.current.sourcePolarity === 'pos' ? 'ĐỎ (+)' : 'ĐEN (-)'
-            } sang thiết bị đối diện...`,
+            translate(langRef.current, 'vp.w.draggingWireTo', { pol: translate(langRef.current, wireDragRef.current.sourcePolarity === 'pos' ? 'vp.w.polPos' : 'vp.w.polNeg') }),
           );
         }
         requestRender();
@@ -6971,7 +8373,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             tcObj.position.y = BENCH_SURFACE_Y + nextLocalY;
           }
           setActiveDockHint(
-            `▲ Độ cao so với mặt bàn: ${(nextLocalY * 100).toFixed(1)} cm (Giới hạn: 0.0 cm → 38.0 cm · Nhấp đúp chuột trái để hạ nhanh sát bàn)`,
+            translate(langRef.current, 'vp.d.heightAbove', { h: formatLocalizedNumber(nextLocalY * 100, 1, langRef.current) }),
           );
           requestRender();
           return;
@@ -6984,7 +8386,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             tcObj.rotation.y = nextYaw;
           }
           const degYaw = Math.round((((nextYaw * 180) / Math.PI) % 360 + 360) % 360);
-          setActiveDockHint(`↻ Đang xoay trên mặt bàn: ${degYaw}° (Vòng 360° mặt bàn)`);
+          setActiveDockHint(translate(langRef.current, 'vp.d.yawRotate', { deg: formatLocalizedNumber(degYaw, 0, langRef.current) }));
           requestRender();
           return;
         } else if (tcDrag.mode === 'tilt-pour') {
@@ -7023,6 +8425,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           if (obj) {
             ds.isDragging = true;
             ds.instanceId = pendingGrab.instanceId;
+            setBeamGroupDimmed(neuralSynapseBeamGroupRef.current, true);
             ds.grabOffsetX = pendingGrab.grabOffsetX;
             ds.grabOffsetZ = pendingGrab.grabOffsetZ;
             ds.targetPos.set(
@@ -7076,7 +8479,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               }
               ds.hoverSlot = 'bench';
               ds.hoverTargetInstanceId = null;
-              const hint = '🌀 Thả vào Kho chứa để cất tạm thời (Nhấp vào ô "Kho chứa" để xem danh sách)';
+              const hint = translate(langRef.current, 'vp.d.toWarehouseHover');
               if (ds.hoverHint !== hint) {
                 ds.hoverHint = hint;
                 setActiveDockHint(hint);
@@ -7320,12 +8723,20 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
         if (hitInst && hitAsset) {
           const { readoutBadge, isDigitalScale, interactionHint } =
-            computeLiveEquipmentReadout(hitInst, hitAsset);
+            computeLiveEquipmentReadout(
+              hitInst,
+              hitAsset,
+              // Vòng 7 (B): U cho thang A (R = U/I) — điện áp đặt nguồn gần nhất.
+              hitAsset?.geometry.proceduralArchetype === 'digital-multimeter'
+                ? findNearestSourceVoltageV(hitInst, instancesRef.current, assetsMapRef.current)
+                : null,
+              langRef.current,
+            );
           const isOnShelf = hitInst.instanceState.attachmentSlot === 'shelf';
           const effectiveHint = isHoveringTareBtn
-            ? '🔘 Nhấp chuột để bấm nút Trừ bì (TARE) về 0.00 g'
+            ? translate(langRef.current, 'vp.d.tareBtn')
             : isOnShelf
-              ? '↘ Đang trên Khu trưng bày: Kéo ra mặt bàn hoặc Nhấp chuột để lấy ra thực hành'
+              ? translate(langRef.current, 'vp.d.onShelfHint')
               : interactionHint;
           const localX = Math.round(e.clientX - rect.left);
           const localY = Math.round(e.clientY - rect.top);
@@ -7349,7 +8760,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               assetId: hitAsset.assetId,
               title: hitInst.customLabel || hitAsset.name.vi,
               englishName: hitAsset.name.en,
-              readoutBadge: isOnShelf ? 'KHU TRƯNG BÀY' : readoutBadge,
+              readoutBadge: isOnShelf ? translate(langRef.current, 'vp.r.onShelf') : readoutBadge,
               isDigitalScale,
               sgkFigure: hitAsset.textbookRef?.figureLabel,
               interactionHint: effectiveHint,
@@ -7359,7 +8770,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             };
           });
 
-          // Check if hovering directly on an interactive banana terminal (Chỉ khi cả Nguồn và Đèn đều trên bàn)
+          // Check if hovering directly on an interactive terminal.
+          // Vòng 13 (1c): quét userData chạy với MỌI terminal (không còn
+          // cổng "cả PSU và đèn đều trên bàn"); chỉ fallback theo khoảng
+          // cách tia vẫn giới hạn cho cặp đèn↔nguồn.
           const psuActiveForHover = instancesRef.current.find(
             (i) =>
               i.visible &&
@@ -7377,60 +8791,85 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           const hasBothPsuAndLampHover = Boolean(psuActiveForHover && lampActiveForHover);
 
           let hoveredTerm:
-            | { polarity: 'pos' | 'neg'; mesh: THREE.Mesh; label: string; ownerInstId: string }
+            | {
+                terminalId: string;
+                polarity: 'pos' | 'neg' | null;
+                mesh: THREE.Mesh;
+                label: string;
+                ownerInstId: string;
+                ownerArch: string;
+              }
             | undefined;
 
-          if (hasBothPsuAndLampHover) {
-            for (const vHit of hits) {
-              let nodeScan: THREE.Object3D | null = vHit.object;
-              let termNode: THREE.Object3D | null = null;
-              while (nodeScan) {
-                if (
-                  nodeScan.userData?.interactiveTerminal &&
-                  nodeScan.userData?.terminalPolarity
-                ) {
-                  termNode = nodeScan;
-                }
-                if (termNode && nodeScan.userData?.instanceId) {
-                  hoveredTerm = {
-                    polarity: termNode.userData.terminalPolarity as 'pos' | 'neg',
-                    mesh: termNode as THREE.Mesh,
-                    label:
-                      (termNode.userData.terminalLabel as string) ||
-                      (termNode.userData.terminalPolarity === 'pos'
-                        ? 'Chốt Đỏ (+)'
-                        : 'Chốt Đen (-)'),
-                    ownerInstId: nodeScan.userData.instanceId as string,
-                  };
-                  break;
-                }
-                nodeScan = nodeScan.parent;
+          for (const vHit of hits) {
+            let nodeScan: THREE.Object3D | null = vHit.object;
+            let termNode: THREE.Object3D | null = null;
+            while (nodeScan) {
+              // Vòng 13 (1c): nhận diện bằng terminalId để chốt không phân
+              // cực (RES/RHE: polarity null) cũng hiện chip hover.
+              if (
+                nodeScan.userData?.interactiveTerminal &&
+                (nodeScan.userData?.terminalId || nodeScan.userData?.terminalPolarity)
+              ) {
+                termNode = nodeScan;
               }
-              if (hoveredTerm) break;
+              if (termNode && nodeScan.userData?.instanceId) {
+                const termInstId = nodeScan.userData.instanceId as string;
+                const termInst = instancesRef.current.find(
+                  (i) => i.instanceId === termInstId,
+                );
+                const termArch = termInst?.assetId
+                  ? assetsMapRef.current.get(termInst.assetId)?.geometry
+                      .proceduralArchetype ?? ''
+                  : '';
+                const termTid =
+                  (termNode.userData.terminalId as string) ||
+                  (termNode.userData.terminalPolarity === 'pos' ? 'pos' : 'neg');
+                hoveredTerm = {
+                  terminalId: termTid,
+                  polarity:
+                    (termNode.userData.terminalPolarity as 'pos' | 'neg' | null) ?? null,
+                  mesh: termNode as THREE.Mesh,
+                  label:
+                    (termNode.userData.terminalLabel as string) ||
+                    getTerminalLabelFromGroup(
+                      instanceObjectsRef.current.get(termInstId),
+                      termArch,
+                      termTid,
+                    ),
+                  ownerInstId: termInstId,
+                  ownerArch: termArch,
+                };
+                break;
+              }
+              nodeScan = nodeScan.parent;
             }
+            if (hoveredTerm) break;
+          }
 
-            if (!hoveredTerm && hitInst) {
-              const hitArch = assetsMapRef.current.get(hitInst.assetId)?.geometry.proceduralArchetype;
-              if (hitArch === 'optical-lamp' || hitArch === 'optical-power-supply') {
-                const instObj = instanceObjectsRef.current.get(hitInst.instanceId);
-                if (instObj) {
-                  const posTerm = instObj.getObjectByName('terminal_pos');
-                  const negTerm = instObj.getObjectByName('terminal_neg');
-                  const pPos = posTerm?.getWorldPosition(new THREE.Vector3());
-                  const pNeg = negTerm?.getWorldPosition(new THREE.Vector3());
-                  if (pPos && pNeg) {
-                    const dRayPos = raycaster.ray.distanceToPoint(pPos);
-                    const dRayNeg = raycaster.ray.distanceToPoint(pNeg);
-                    const minD = Math.min(dRayPos, dRayNeg);
-                    if (minD < 0.055) {
-                      const isPos = dRayPos <= dRayNeg;
-                      hoveredTerm = {
-                        polarity: isPos ? 'pos' : 'neg',
-                        mesh: (isPos ? posTerm : negTerm) as THREE.Mesh,
-                        label: isPos ? 'Chốt Đỏ (+)' : 'Chốt Đen (-)',
-                        ownerInstId: hitInst.instanceId,
-                      };
-                    }
+          if (!hoveredTerm && hitInst && hasBothPsuAndLampHover) {
+            const hitArch = assetsMapRef.current.get(hitInst.assetId)?.geometry.proceduralArchetype;
+            if (hitArch === 'optical-lamp' || hitArch === 'optical-power-supply') {
+              const instObj = instanceObjectsRef.current.get(hitInst.instanceId);
+              if (instObj) {
+                const posTerm = instObj.getObjectByName('terminal_pos');
+                const negTerm = instObj.getObjectByName('terminal_neg');
+                const pPos = posTerm?.getWorldPosition(new THREE.Vector3());
+                const pNeg = negTerm?.getWorldPosition(new THREE.Vector3());
+                if (pPos && pNeg) {
+                  const dRayPos = raycaster.ray.distanceToPoint(pPos);
+                  const dRayNeg = raycaster.ray.distanceToPoint(pNeg);
+                  const minD = Math.min(dRayPos, dRayNeg);
+                  if (minD < 0.055) {
+                    const isPos = dRayPos <= dRayNeg;
+                    hoveredTerm = {
+                      terminalId: isPos ? 'pos' : 'neg',
+                      polarity: isPos ? 'pos' : 'neg',
+                      mesh: (isPos ? posTerm : negTerm) as THREE.Mesh,
+                      label: translate(langRef.current, isPos ? 'vp.w.terminalPos' : 'vp.w.terminalNeg'),
+                      ownerInstId: hitInst.instanceId,
+                      ownerArch: hitArch,
+                    };
                   }
                 }
               }
@@ -7444,17 +8883,66 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 assetsMapRef.current.get(i.assetId)?.geometry
                   .proceduralArchetype === 'optical-lamp',
             );
-            const isPos = hoveredTerm.polarity === 'pos';
-            const isPlugged = Boolean(
-              lampInst &&
-                (isPos
-                  ? lampInst.instanceState.wirePosConnected !== false &&
-                    lampInst.instanceState.isCablesConnected !== false
-                  : lampInst.instanceState.wireNegConnected !== false &&
-                    lampInst.instanceState.isCablesConnected !== false),
-            );
+            // Vòng 14 (1g) bước 3: trạng thái nối đọc chung từ
+            // scene.circuitWires cho mọi cọc (kể cả đèn↔nguồn) — boolean
+            // cũ đã xoá, không còn nhánh đặc biệt cho đèn.
+            let isPlugged = false;
+            let connectedTo: string | undefined;
+            let otherMesh: THREE.Object3D | undefined;
+            {
+              const wire = circuitWiresRef.current.find(
+                (w) =>
+                  (w.from.instanceId === hoveredTerm!.ownerInstId &&
+                    w.from.terminalId === hoveredTerm!.terminalId) ||
+                  (w.to.instanceId === hoveredTerm!.ownerInstId &&
+                    w.to.terminalId === hoveredTerm!.terminalId),
+              );
+              if (wire) {
+                isPlugged = true;
+                const otherRef =
+                  wire.from.instanceId === hoveredTerm.ownerInstId &&
+                  wire.from.terminalId === hoveredTerm.terminalId
+                    ? wire.to
+                    : wire.from;
+                const otherInst = instancesRef.current.find(
+                  (i) => i.instanceId === otherRef.instanceId,
+                );
+                const otherArch = otherInst
+                  ? assetsMapRef.current.get(otherInst.assetId)?.geometry
+                      .proceduralArchetype ?? ''
+                  : '';
+                const otherGroup = instanceObjectsRef.current.get(
+                  otherRef.instanceId,
+                );
+                otherMesh = otherGroup?.getObjectByName(
+                  `terminal_${otherRef.terminalId}`,
+                );
+                connectedTo = `${otherInst?.customLabel || otherInst?.assetId || otherRef.instanceId} (${getTerminalLabelFromGroup(
+                  otherGroup,
+                  otherArch,
+                  otherRef.terminalId,
+                )})`;
+              }
+            }
             const termWorld = new THREE.Vector3();
             hoveredTerm.mesh.getWorldPosition(termWorld);
+            // Vòng 14 (3a): dây trên chốt này có dài quá 0,70 m không
+            // (solver coi là chưa cắm — vẽ đứt nét ở block B).
+            let isTooLong = false;
+            if (isPlugged && otherMesh) {
+              const otherWorld = new THREE.Vector3();
+              otherMesh.getWorldPosition(otherWorld);
+              isTooLong =
+                termWorld.distanceTo(otherWorld) > MAX_ELECTRICAL_CABLE_LENGTH_M;
+            }
+            // Vòng 14 (3b): đồng hồ đang ở thang đo không dùng jack này
+            // (solver đã phát hiện, đọc từ meterWiring đã reconcile).
+            const hoveredInst = instancesRef.current.find(
+              (i) => i.instanceId === hoveredTerm.ownerInstId,
+            );
+            const isWrongJack =
+              hoveredInst?.instanceState.meterWiring?.reasonKey ===
+              'solver.wiring.wrongJack';
             const termProj = termWorld.clone().project(camera);
             const tx = ((termProj.x + 1) / 2) * rect.width;
             const ty = ((-termProj.y + 1) / 2) * rect.height;
@@ -7466,6 +8954,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               screenX: tx,
               screenY: ty,
               isConnected: isPlugged,
+              connectedTo,
+              isTooLong,
+              isWrongJack,
             });
             renderer.domElement.style.cursor = 'crosshair';
           } else {
@@ -7514,34 +9005,69 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             assetsMapRef.current.get(i.assetId)?.geometry.proceduralArchetype ===
               'optical-power-supply',
         );
+        const isLegacySource =
+          wd.sourceArchetype === 'optical-lamp' ||
+          wd.sourceArchetype === 'optical-power-supply';
 
-        const targetArch =
-          wd.sourceArchetype === 'optical-lamp' ? 'optical-power-supply' : 'optical-lamp';
-        const targetInst = targetArch === 'optical-lamp' ? lampInst : psuInst;
-
+        // Vòng 13 (1c): xác định thiết bị đích — đã snap thì dùng terminal
+        // đã snap; chưa snap thì thiết bị khác gần nhất trong 0,28 m quanh
+        // tâm (như OLP cũ), lấy terminal gần điểm thả nhất của thiết bị đó.
+        let targetInstanceId: string | null = wd.snappedTargetInstanceId;
+        let targetTerminalId: string | null = wd.snappedTargetTerminalId;
+        let targetTerminalPolarity: 'pos' | 'neg' | null =
+          wd.snappedTargetPolarity;
         let shouldConnect = Boolean(wd.snappedTargetPos);
-
-        if (!shouldConnect && targetInst) {
-          const targetObj = instanceObjectsRef.current.get(targetInst.instanceId);
-          if (targetObj) {
-            const distToTarget = wd.currentWorldPos.distanceTo(targetObj.position);
-            // Nếu nhả chuột trong phạm vi 28 cm quanh thiết bị đối diện -> Tự động cắm chốt thành công!
-            if (distToTarget < 0.28) {
-              shouldConnect = true;
+        if (!shouldConnect) {
+          let bestDist = 0.28;
+          for (const cand of instancesRef.current) {
+            if (cand.instanceId === wd.sourceInstanceId) continue;
+            if (!cand.visible || cand.instanceState.attachmentSlot === 'shelf') continue;
+            const candObj = instanceObjectsRef.current.get(cand.instanceId);
+            if (!candObj) continue;
+            const distToTarget = wd.currentWorldPos.distanceTo(candObj.position);
+            if (distToTarget >= bestDist) continue;
+            let nearest: ViewportTerminal | null = null;
+            let nearestDist = Infinity;
+            for (const term of collectInstanceTerminals(candObj)) {
+              const d = wd.currentWorldPos.distanceTo(term.worldPos);
+              if (d < nearestDist) {
+                nearestDist = d;
+                nearest = term;
+              }
             }
+            if (!nearest) continue;
+            bestDist = distToTarget;
+            targetInstanceId = cand.instanceId;
+            targetTerminalId = nearest.terminalId;
+            targetTerminalPolarity = nearest.polarity;
+            shouldConnect = true;
           }
         }
 
-        if (shouldConnect && lampInst && onUpdateInstanceStateRef.current) {
+        const targetInst = targetInstanceId
+          ? instancesRef.current.find((i) => i.instanceId === targetInstanceId)
+          : undefined;
+        const targetArch = targetInst
+          ? assetsMapRef.current.get(targetInst.assetId)?.geometry
+              .proceduralArchetype ?? null
+          : null;
+        // Cặp đèn↔nguồn: tạo dây trong scene.circuitWires như mọi cặp
+        // khác (Vòng 14 (1g) bước 3), đồng thời ghi isLampLit ngay để
+        // phản hồi tức thì (App reconcile sẽ ghi lại từ lampVoltageV).
+        const isLegacyPair =
+          isLegacySource &&
+          ((wd.sourceArchetype === 'optical-lamp' &&
+            targetArch === 'optical-power-supply') ||
+            (wd.sourceArchetype === 'optical-power-supply' &&
+              targetArch === 'optical-lamp'));
+
+        if (shouldConnect && isLegacyPair && lampInst && onUpdateInstanceStateRef.current) {
           const isPos = wd.sourcePolarity === 'pos';
           labSoundEngine.play('dock-hover-snap', 1.0);
 
-          const curPosConnected =
-            lampInst.instanceState.wirePosConnected ??
-            (lampInst.instanceState.isCablesConnected !== false);
-          const curNegConnected =
-            lampInst.instanceState.wireNegConnected ??
-            (lampInst.instanceState.isCablesConnected !== false);
+          // Vòng 14 (1g) bước 3: trạng thái nối đọc từ circuitWires.
+          const curPosConnected = lampWireConnected('pos');
+          const curNegConnected = lampWireConnected('neg');
 
           const nextPosConnected = isPos ? true : curPosConnected;
           const nextNegConnected = !isPos ? true : curNegConnected;
@@ -7554,93 +9080,203 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           onUpdateInstanceStateRef.current(
             lampInst.instanceId,
             {
-              wirePosConnected: nextPosConnected,
-              wireNegConnected: nextNegConnected,
-              isCablesConnected: bothConnected,
               isPoweredOn: true,
               isLampLit: willLight,
             },
-            `🔌 Đã cắm chốt ${isPos ? 'ĐỎ (+)' : 'ĐEN (-)'}! ${
-              bothConnected
-                ? '⚡ Mạch kín: Cả 2 dây nguồn đã kết nối sẵn sàng!' + (isPsuOn ? ' Đèn phát sáng ngay!' : '')
-                : '👉 Còn thiếu chốt ' + (isPos ? 'ĐEN (-)' : 'ĐỎ (+)') + ', hãy kéo tiếp dây còn lại.'
-            }`,
+            translate(langRef.current, 'vp.w.plugDone', {
+              pol: translate(langRef.current, isPos ? 'vp.w.polPos' : 'vp.w.polNeg'),
+              rest: bothConnected
+                ? translate(langRef.current, isPsuOn ? 'vp.w.closedReadyLit' : 'vp.w.closedReady')
+                : translate(langRef.current, 'vp.w.missingDrag', { pol: translate(langRef.current, isPos ? 'vp.w.polNeg' : 'vp.w.polPos') }),
+            }),
           );
+          // Vòng 14 (1g) bước 3: dây là nguồn sự thật duy nhất.
+          plugLampWire(isPos ? 'pos' : 'neg');
           onNotifyRef.current?.(
-            `⚡ Đã cắm dây ${isPos ? 'ĐỎ (+)' : 'ĐEN (-)'} thành công! ${
-              bothConnected
-                ? '⚡ Mạch kín hoàn tất' + (isPsuOn ? ' - Đèn phát sáng ngay!' : '.')
-                : 'Hãy kéo tiếp dây còn lại.'
-            }`,
+            translate(langRef.current, 'vp.w.wirePlugged', {
+              pol: translate(langRef.current, isPos ? 'vp.w.polPos' : 'vp.w.polNeg'),
+              rest: bothConnected
+                ? translate(langRef.current, isPsuOn ? 'vp.w.circuitDoneLit' : 'vp.w.circuitDoneDot')
+                : translate(langRef.current, 'vp.w.dragRemaining'),
+            }),
             'info',
           );
         } else if (
-          wd.startWorldPos.distanceTo(wd.currentWorldPos) < 0.03 &&
-          lampInst &&
-          onUpdateInstanceStateRef.current
+          shouldConnect &&
+          targetInstanceId &&
+          targetTerminalId &&
+          wd.sourceInstanceId &&
+          wd.sourceTerminalId &&
+          onUpdateCircuitWiresRef.current
         ) {
-          // Tap on terminal without dragging -> Toggle/unplug that wire, or enter Click-to-Connect!
-          const isPos = wd.sourcePolarity === 'pos';
-          const curPosConnected =
-            lampInst.instanceState.wirePosConnected ??
-            (lampInst.instanceState.isCablesConnected !== false);
-          const curNegConnected =
-            lampInst.instanceState.wireNegConnected ??
-            (lampInst.instanceState.isCablesConnected !== false);
-          const isCurrentlyPlugged = isPos ? curPosConnected : curNegConnected;
-
-          if (isCurrentlyPlugged) {
-            labSoundEngine.play('mechanical-click', 0.9);
-            const nextPosConnected = isPos ? false : curPosConnected;
-            const nextNegConnected = !isPos ? false : curNegConnected;
-            onUpdateInstanceStateRef.current(
-              lampInst.instanceId,
-              {
-                wirePosConnected: nextPosConnected,
-                wireNegConnected: nextNegConnected,
-                isCablesConnected: false,
-                isLampLit: false,
-              },
-              `🔌 Đã rút dây ${isPos ? 'ĐỎ (+)' : 'ĐEN (-)'} khỏi chốt.`,
-            );
+          // Nối dây mạch điện tường minh (RES/RHE/DMM/PSU…).
+          const fromRef = {
+            instanceId: wd.sourceInstanceId,
+            terminalId: wd.sourceTerminalId,
+          };
+          const toRef = { instanceId: targetInstanceId, terminalId: targetTerminalId };
+          const alreadyWired = circuitWiresRef.current.some(
+            (w) =>
+              (w.from.instanceId === fromRef.instanceId &&
+                w.from.terminalId === fromRef.terminalId &&
+                w.to.instanceId === toRef.instanceId &&
+                w.to.terminalId === toRef.terminalId) ||
+              (w.to.instanceId === fromRef.instanceId &&
+                w.to.terminalId === fromRef.terminalId &&
+                w.from.instanceId === toRef.instanceId &&
+                w.from.terminalId === toRef.terminalId),
+          );
+          if (alreadyWired) {
             onNotifyRef.current?.(
-              `🔌 Đã rút dây ${isPos ? 'ĐỎ (+)' : 'ĐEN (-)'}.`,
+              translate(langRef.current, 'vp.w.wireExists'),
               'info',
             );
           } else {
-            // Nhấp chuột vào chốt khi chưa cắm: Cắm dây tức thì (Click-to-Connect 2 chiều)
+            const wire: CircuitWire = {
+              id: crypto.randomUUID(),
+              from: fromRef,
+              to: toRef,
+              color: wireColorFor(wd.sourcePolarity, targetTerminalPolarity),
+            };
             labSoundEngine.play('dock-hover-snap', 1.0);
-            const nextPosConnected = isPos ? true : curPosConnected;
-            const nextNegConnected = !isPos ? true : curNegConnected;
-            const bothConnected = nextPosConnected && nextNegConnected;
-
-            const isPsuOn = Boolean(psuInst?.instanceState.isPoweredOn);
-            const curVoltageV = psuInst?.instanceState.supplyVoltageV ?? 12.0;
-            const willLight = bothConnected && isPsuOn && curVoltageV >= 2.5;
-
-            onUpdateInstanceStateRef.current(
-              lampInst.instanceId,
-              {
-                wirePosConnected: nextPosConnected,
-                wireNegConnected: nextNegConnected,
-                isCablesConnected: bothConnected,
-                isPoweredOn: true,
-                isLampLit: willLight,
-              },
-              `🔌 Đã cắm chốt ${isPos ? 'ĐỎ (+)' : 'ĐEN (-)'}! ${
-                bothConnected
-                  ? '⚡ Mạch kín: Cả 2 dây nguồn đã kết nối sẵn sàng!' + (isPsuOn ? ' Đèn phát sáng ngay!' : '')
-                  : '👉 Còn thiếu chốt ' + (isPos ? 'ĐEN (-)' : 'ĐỎ (+)') + ', hãy nhấp tiếp chốt còn lại.'
-              }`,
+            onUpdateCircuitWiresRef.current([
+              ...circuitWiresRef.current,
+              wire,
+            ]);
+            // Vòng 14 (3b): toast ngay nếu dây vừa tạo cắm sai jack.
+            warnWrongJackIfAny(wire.from, wire.to);
+            const srcGroup = instanceObjectsRef.current.get(wd.sourceInstanceId);
+            const dstGroup = instanceObjectsRef.current.get(targetInstanceId);
+            const srcLabel = getTerminalLabelFromGroup(
+              srcGroup,
+              wd.sourceArchetype ?? '',
+              wd.sourceTerminalId,
+            );
+            const dstLabel = getTerminalLabelFromGroup(
+              dstGroup,
+              targetArch ?? '',
+              targetTerminalId,
             );
             onNotifyRef.current?.(
-              `⚡ Đã cắm dây ${isPos ? 'ĐỎ (+)' : 'ĐEN (-)'} thành công! ${
-                bothConnected
-                  ? '⚡ Mạch kín hoàn tất' + (isPsuOn ? ' - Đèn phát sáng ngay!' : '.')
-                  : 'Hãy nhấp tiếp chốt còn lại.'
-              }`,
-              'info',
+              translate(langRef.current, 'vp.w.wireCreated', {
+                from: srcLabel,
+                to: dstLabel,
+              }),
+              'success',
             );
+          }
+        } else if (wd.startWorldPos.distanceTo(wd.currentWorldPos) < 0.03) {
+          // Tap trên terminal mà không kéo.
+          if (isLegacySource && lampInst && onUpdateInstanceStateRef.current) {
+            // Tap chốt đèn/nguồn: tháo dây đó, hoặc cắm tức thì nếu chưa cắm.
+            const isPos = wd.sourcePolarity === 'pos';
+            // Vòng 14 (1g) bước 3: trạng thái nối đọc từ circuitWires.
+            const curPosConnected = lampWireConnected('pos');
+            const curNegConnected = lampWireConnected('neg');
+            const isCurrentlyPlugged = isPos ? curPosConnected : curNegConnected;
+
+            if (isCurrentlyPlugged) {
+              labSoundEngine.play('mechanical-click', 0.9);
+              onUpdateInstanceStateRef.current(
+                lampInst.instanceId,
+                {
+                  isLampLit: false,
+                },
+                translate(langRef.current, 'vp.w.unplugFrom', { pol: translate(langRef.current, isPos ? 'vp.w.polPos' : 'vp.w.polNeg') }),
+              );
+              // Vòng 14 (1g) bước 3: tháo dây khỏi scene.circuitWires.
+              unplugLampWire(isPos ? 'pos' : 'neg');
+              onNotifyRef.current?.(
+                translate(langRef.current, 'vp.w.unplug', { pol: translate(langRef.current, isPos ? 'vp.w.polPos' : 'vp.w.polNeg') }),
+                'info',
+              );
+            } else {
+              // Nhấp chuột vào chốt khi chưa cắm: Cắm dây tức thì (Click-to-Connect 2 chiều)
+              labSoundEngine.play('dock-hover-snap', 1.0);
+              const nextPosConnected = isPos ? true : curPosConnected;
+              const nextNegConnected = !isPos ? true : curNegConnected;
+              const bothConnected = nextPosConnected && nextNegConnected;
+
+              const isPsuOn = Boolean(psuInst?.instanceState.isPoweredOn);
+              const curVoltageV = psuInst?.instanceState.supplyVoltageV ?? 12.0;
+              const willLight = bothConnected && isPsuOn && curVoltageV >= 2.5;
+
+              onUpdateInstanceStateRef.current(
+                lampInst.instanceId,
+                {
+                  isPoweredOn: true,
+                  isLampLit: willLight,
+                },
+                translate(langRef.current, 'vp.w.plugDone', {
+                  pol: translate(langRef.current, isPos ? 'vp.w.polPos' : 'vp.w.polNeg'),
+                  rest: bothConnected
+                    ? translate(langRef.current, isPsuOn ? 'vp.w.closedReadyLit' : 'vp.w.closedReady')
+                    : translate(langRef.current, 'vp.w.missingTap2', { pol: translate(langRef.current, isPos ? 'vp.w.polNeg' : 'vp.w.polPos') }),
+                }),
+              );
+              // Vòng 14 (1g) bước 3: dây là nguồn sự thật duy nhất.
+              plugLampWire(isPos ? 'pos' : 'neg');
+              onNotifyRef.current?.(
+                translate(langRef.current, 'vp.w.wirePlugged', {
+                  pol: translate(langRef.current, isPos ? 'vp.w.polPos' : 'vp.w.polNeg'),
+                  rest: bothConnected
+                    ? translate(langRef.current, isPsuOn ? 'vp.w.circuitDoneLit' : 'vp.w.circuitDoneDot')
+                    : translate(langRef.current, 'vp.w.tapRemaining'),
+                }),
+                'info',
+              );
+            }
+          } else if (wd.sourceInstanceId && wd.sourceTerminalId) {
+            // Tap chốt mạch (RES/RHE/DMM): có dây gắn → tháo dây; chưa có
+            // dây → vào chế độ chờ nối (click-to-connect).
+            const attached = circuitWiresRef.current.filter(
+              (w) =>
+                (w.from.instanceId === wd.sourceInstanceId &&
+                  w.from.terminalId === wd.sourceTerminalId) ||
+                (w.to.instanceId === wd.sourceInstanceId &&
+                  w.to.terminalId === wd.sourceTerminalId),
+            );
+            if (attached.length > 0 && onUpdateCircuitWiresRef.current) {
+              labSoundEngine.play('mechanical-click', 0.9);
+              // Vòng 54: vị ngữ tháo dây dùng chung với harness (wireUnplug.ts).
+              onUpdateCircuitWiresRef.current(
+                removeWiresAtTerminal(
+                  circuitWiresRef.current,
+                  wd.sourceInstanceId,
+                  wd.sourceTerminalId,
+                ),
+              );
+              const srcGroup = instanceObjectsRef.current.get(wd.sourceInstanceId);
+              const srcLabel = getTerminalLabelFromGroup(
+                srcGroup,
+                wd.sourceArchetype ?? '',
+                wd.sourceTerminalId,
+              );
+              onNotifyRef.current?.(
+                translate(langRef.current, 'vp.w.wireRemoved', { label: srcLabel }),
+                'info',
+              );
+            } else {
+              const srcGroup = instanceObjectsRef.current.get(wd.sourceInstanceId);
+              const srcLabel = getTerminalLabelFromGroup(
+                srcGroup,
+                wd.sourceArchetype ?? '',
+                wd.sourceTerminalId,
+              );
+              const pending = {
+                sourceInstId: wd.sourceInstanceId,
+                sourceArch: wd.sourceArchetype ?? '',
+                sourceTerminalId: wd.sourceTerminalId,
+                sourceLabel: srcLabel,
+                polarity: wd.sourcePolarity,
+              };
+              setPendingWireConnection(pending);
+              pendingWireConnectionRef.current = pending;
+              onNotifyRef.current?.(
+                translate(langRef.current, 'vp.w.pendingWire', { label: srcLabel }),
+                'info',
+              );
+            }
           }
         }
 
@@ -7777,7 +9413,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 lensProfileId: tappedLensSlotId,
                 focalLengthCm: spec.focalLengthCm,
               },
-              `Hộp thấu kính (7): Đã lấy ${spec.nameVi} (${spec.diopterLabel}) lắp lên Giá đỡ thấu kính (3)`,
+              translate(langRef.current, 'vp.n2.lensTaken', { name: spec.nameVi, d: spec.diopterLabel }),
             );
             updateProjectedOverlays();
             requestRender();
@@ -7794,8 +9430,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               tappedInst.instanceId,
               { isPoweredOn: nextOn },
               nextOn
-                ? 'Biến áp nguồn (5): Đã BẬT công tắc nguồn điện cấp cho Đèn chiếu sáng (1)'
-                : 'Biến áp nguồn (5): Đã TẮT công tắc nguồn điện',
+                ? translate(langRef.current, 'vp.n2.psu5On')
+                : translate(langRef.current, 'vp.n2.psu5Off'),
             );
             const lampInst = instancesRef.current.find(
               (i) =>
@@ -7804,8 +9440,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   'optical-lamp',
             );
             if (lampInst) {
-              const curPos = lampInst.instanceState.wirePosConnected ?? (lampInst.instanceState.isCablesConnected !== false);
-              const curNeg = lampInst.instanceState.wireNegConnected ?? (lampInst.instanceState.isCablesConnected !== false);
+              // Vòng 14 (1g) bước 3: trạng thái nối đọc từ circuitWires.
+              const curPos = lampWireConnected('pos');
+              const curNeg = lampWireConnected('neg');
               // BẬT NGUỒN LÀ ĐÈN SÁNG LUÔN: Tự động cắm sẵn dây và đóng mạch kín
               const nextPos = nextOn ? true : curPos;
               const nextNeg = nextOn ? true : curNeg;
@@ -7814,15 +9451,18 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               const willLight = nextOn && wiresClosed && psuV >= 2.5;
               onUpdateInstanceStateRef.current(lampInst.instanceId, {
                 isPoweredOn: true,
-                wirePosConnected: nextPos,
-                wireNegConnected: nextNeg,
-                isCablesConnected: wiresClosed,
                 isLampLit: willLight,
               });
+              // Vòng 14 (1g) bước 3: bật nguồn thì cắm sẵn cả 2 dây đèn
+              // vào scene.circuitWires (tắt nguồn thì giữ dây như cũ).
+              if (nextOn) {
+                plugLampWire('pos');
+                plugLampWire('neg');
+              }
               onNotifyRef.current?.(
                 nextOn
-                  ? '⚡ Đã BẬT NGUỒN: Mạch kín đã sẵn sàng, Đèn phát sáng tức thì!'
-                  : '⚡ Đã ngắt công tắc nguồn điện.',
+                  ? translate(langRef.current, 'vp.n2.psuOn2')
+                  : translate(langRef.current, 'vp.n2.psuOff2'),
                 'info',
               );
             }
@@ -7838,7 +9478,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             onUpdateInstanceStateRef.current(
               tappedInst.instanceId,
               { supplyVoltageV: nextV, voltageStepV: nextV, voltageSetting: nextV, isPoweredOn: true },
-              `Biến áp nguồn (6): Đã vặn núm chỉnh điện áp sang ${nextV}.0 V DC`,
+              translate(langRef.current, 'vp.n2.psu6Volt', { v: formatLocalizedNumber(nextV, 1, langRef.current) }),
             );
           } else if (
             tappedOpticalAction === 'cycle-beam-mode' ||
@@ -7849,14 +9489,14 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             const cycleOrder: Array<{
               exp: 'laser_rays' | 'f_object';
               bm: 'single' | 'double' | 'triple' | 'bundle' | 'divergent' | 'f_rays';
-              label: string;
+              labelKey: string;
             }> = [
-              { exp: 'laser_rays', bm: 'single', label: '1 Tia sáng đơn' },
-              { exp: 'laser_rays', bm: 'double', label: '2 Tia sáng song song' },
-              { exp: 'laser_rays', bm: 'triple', label: '3 Tia sáng chuẩn SGK' },
-              { exp: 'laser_rays', bm: 'bundle', label: 'Chùm tia song song' },
-              { exp: 'laser_rays', bm: 'divergent', label: 'Chùm tia phân kì' },
-              { exp: 'f_object', bm: 'f_rays', label: 'Vật sáng chữ F (SGK Hình 8.12)' },
+              { exp: 'laser_rays', bm: 'single', labelKey: 'vp.u.beamSingle' },
+              { exp: 'laser_rays', bm: 'double', labelKey: 'vp.u.beamDouble' },
+              { exp: 'laser_rays', bm: 'triple', labelKey: 'vp.u.beamTriple' },
+              { exp: 'laser_rays', bm: 'bundle', labelKey: 'vp.u.beamBundle' },
+              { exp: 'laser_rays', bm: 'divergent', labelKey: 'vp.u.beamDivergent' },
+              { exp: 'f_object', bm: 'f_rays', labelKey: 'vp.u.beamF' },
             ];
             const curIdx = cycleOrder.findIndex((c) => c.bm === curBm);
             const nextMode =
@@ -7868,10 +9508,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 experimentMode: nextMode.exp,
                 beamMode: nextMode.bm,
               },
-              `💡 Cửa chắn sáng (1): Đã vặn núm chuyển sang "${nextMode.label}"`,
+              translate(langRef.current, 'vp.n2.shutter', { label: translate(langRef.current, nextMode.labelKey) }),
             );
             onNotifyRef.current?.(
-              `💡 Chế độ đèn: ${nextMode.label}`,
+              translate(langRef.current, 'vp.n2.lampMode', { label: translate(langRef.current, nextMode.labelKey) }),
               'info',
             );
           } else if (tappedOpticalAction === 'cycle-lens-profile') {
@@ -7893,7 +9533,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 lensProfileId: nextPid,
                 focalLengthCm: nextSpec.focalLengthCm,
               },
-              `Giá đỡ thấu kính (3): Đã đổi sang ${nextSpec.nameVi} (${nextSpec.diopterLabel})`,
+              translate(langRef.current, 'vp.n2.lensChanged', { name: nextSpec.nameVi, d: nextSpec.diopterLabel }),
             );
           }
           updateProjectedOverlays();
@@ -7944,6 +9584,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
       ds.isDragging = false;
       ds.instanceId = null;
+      setBeamGroupDimmed(neuralSynapseBeamGroupRef.current, false);
       orbit.enabled = true;
       renderer.domElement.style.cursor = 'grab';
       setActiveDockHint(null);
@@ -7963,7 +9604,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         ds.targetPos.z - TRANSPORTER_PORTAL_POSITION.z,
       );
       if (distToPortal <= TRANSPORTER_PORTAL_TRIGGER_RADIUS) {
-        const label = draggedInst?.customLabel || draggedAsset?.name?.vi || 'thiết bị';
+        const label = draggedInst?.customLabel || draggedAsset?.name?.[langRef.current] || translate(langRef.current, 'vp.u.device');
 
         // Ghi nhận vào danh sách tạm thời trong Kho chứa
         const storedItem: WarehouseStoredItem = {
@@ -7974,7 +9615,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           categoryVi: draggedAsset?.category || 'Dụng cụ',
           thumbnailUrl: (draggedAsset as any)?.catalogThumbnail || (draggedAsset as any)?.thumbnailUrl,
           customLabel: draggedInst?.customLabel,
-          storedTime: new Date().toLocaleTimeString('vi-VN', {
+          storedTime: new Date().toLocaleTimeString(langRef.current === 'vi' ? 'vi-VN' : 'en-US', {
             hour: '2-digit',
             minute: '2-digit',
             second: '2-digit',
@@ -8000,7 +9641,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
         if (onNotifyRef.current) {
           onNotifyRef.current(
-            `🌀 Đã chuyển "${label}" vào Kho chứa. Nhấp vào ô "Kho chứa" để xem danh sách hoặc xóa!`,
+            translate(langRef.current, 'vp.n2.toWarehouse2', { label }),
             'success',
           );
         }
@@ -8029,16 +9670,12 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           const targetArch = targetAsset?.geometry.proceduralArchetype;
           const tx = targetInst?.transform.positionM[0] ?? dock.pos[0];
           const tz = targetInst?.transform.positionM[2] ?? dock.pos[2];
-          settleX = THREE.MathUtils.clamp(
-            tx - 0.105,
-            -BENCH_LIMIT_X,
-            BENCH_LIMIT_X,
-          );
-          settleZ = THREE.MathUtils.clamp(
-            tz + 0.025,
-            -BENCH_LIMIT_Z,
-            BENCH_LIMIT_Z,
-          );
+          // Vòng 9 (1): vị trí bình nguồn sau khi rót — kẹp theo bbox vật đang kéo.
+          [settleX, settleZ] = clampToBench({
+            positionM: [tx - 0.105, 0, tz + 0.025],
+            bboxM: draggedAsset.geometry.boundingBoxM,
+            rotationRadY: draggedInst.transform.rotationRad[1] ?? 0,
+          });
           const srcCap =
             draggedAsset.geometry.proceduralArchetype === 'overflow-can'
               ? 210
@@ -8138,12 +9775,20 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         ];
 
         // Đặt trên mặt bàn theo đúng chuẩn anchor 'base-center' tại worldY = BENCH_SURFACE_Y (0.82 m) + finalY
+        // Vòng 23 (Q6B): snap 'on-gauze' KHÔNG set trực tiếp vị trí hiển
+        // thị — vị trí logic đã là đích ngay từ đầu (commit qua
+        // onPhysicalDock/onUpdateTransform ở dưới, guard đọc vị trí logic
+        // nên đánh giá đúng ngay), còn vòng lặp render đưa vật thể về đích
+        // bằng MathUtils.damp (λ=14, ~95% trong ~215 ms) thay vì nhảy tức
+        // thì. Các slot khác giữ nguyên hành vi cũ (set trực tiếp).
         if (dock.slot !== 'pour-liquid') {
-          obj.position.set(
-            finalPos[0],
-            BENCH_SURFACE_Y + finalPos[1],
-            finalPos[2],
-          );
+          if (dock.slot !== 'on-gauze') {
+            obj.position.set(
+              finalPos[0],
+              BENCH_SURFACE_Y + finalPos[1],
+              finalPos[2],
+            );
+          }
           obj.rotation.x = 0;
           obj.rotation.z = 0;
           if (dock.slot === 'optical-bench-rail' || dock.slot === 'shelf') {
@@ -8159,11 +9804,19 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         }
 
         if (onPhysicalDockRef.current) {
+          // Vòng 11 (b.3): truyền chiều cao kéo vật lúc thả (ds.targetPos
+          // đang ở tọa độ world — trừ BENCH_SURFACE_Y để về tọa độ
+          // positionM; 0,21 m khi lơ lửng trên miệng bình). App dùng để
+          // tính quãng rơi khi thả vật vào ống đong.
+          const releaseHeightM = Number.isFinite(ds.targetPos.y)
+            ? Number((ds.targetPos.y - BENCH_SURFACE_Y).toFixed(3))
+            : undefined;
           onPhysicalDockRef.current(
             draggedId,
             dock.targetInstanceId,
             dock.slot,
             finalPos,
+            releaseHeightM,
           );
         } else {
           onUpdateTransformRef.current(draggedId, finalPos, [
@@ -8331,12 +9984,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       raycaster.setFromCamera(ndc, camera);
       const hit = raycaster.ray.intersectPlane(_rayPlane, _dropPoint);
       if (hit) {
-        const clampedX = Number(
-          THREE.MathUtils.clamp(_dropPoint.x, -BENCH_LIMIT_X, BENCH_LIMIT_X).toFixed(3),
-        );
-        const clampedZ = Number(
-          THREE.MathUtils.clamp(_dropPoint.z, -BENCH_LIMIT_Z, BENCH_LIMIT_Z).toFixed(3),
-        );
+        // Vòng 9 (1): vị trí xem trước kéo-thả từ mạng nơ-ron — kẹp theo bbox
+        // asset đang kéo (detail.assetId), không chỉ tâm.
+        const [clampedX, clampedZ] = clampDropPoint(_dropPoint.x, _dropPoint.z, detail.assetId);
 
         if (neuralPlacementTargetRef.current) {
           neuralPlacementTargetRef.current.position.set(clampedX, BENCH_SURFACE_Y + 0.003, clampedZ);
@@ -8413,12 +10063,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         raycaster.setFromCamera(ndc, camera);
         const hit = raycaster.ray.intersectPlane(_rayPlane, _dropPoint);
         if (hit) {
-          finalX = Number(
-            THREE.MathUtils.clamp(_dropPoint.x, -BENCH_LIMIT_X, BENCH_LIMIT_X).toFixed(3),
-          );
-          finalZ = Number(
-            THREE.MathUtils.clamp(_dropPoint.z, -BENCH_LIMIT_Z, BENCH_LIMIT_Z).toFixed(3),
-          );
+          // Vòng 9 (1): kẹp điểm thả theo bbox asset đang thả (detail.assetId).
+          [finalX, finalZ] = clampDropPoint(_dropPoint.x, _dropPoint.z, detail.assetId);
         }
       }
 
@@ -8430,6 +10076,488 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     window.addEventListener('openlab:neural-drag-preview', handleNeuralDragPreview);
     window.addEventListener('openlab:neural-drag-drop', handleNeuralDragDrop);
 
+    // Vòng 11 (a): học sinh bấm "Xác nhận số đọc" ở khay dưới — tính góc
+    // nhìn camera tại đáy mặt cong rồi log + phát hiện thị sai. Chỉ phát
+    // hiện theo SỰ KIỆN bấm nút (không kiểm trạng thái scene): góc mặc
+    // định ~30° nên kiểm trạng thái sẽ mở modal cho mọi học sinh ngay từ
+    // đầu. Số đọc và số thật trùng nhau trong mô phỏng — cái sai là góc
+    // đọc, không phải số; parallaxMl là thước đo sai số.
+    const handleConfirmVolumeReading = (e: Event) => {
+      const detail = (e as CustomEvent<{ cylInstanceId?: string }>).detail;
+      const camera = cameraRef.current;
+      if (!camera || !detail?.cylInstanceId) return;
+      const cyl = instancesRef.current.find((i) => i.instanceId === detail.cylInstanceId);
+      if (!cyl || !cyl.visible) return;
+      const readMl =
+        cyl.instanceState.baseLiquidLevelMl ?? cyl.instanceState.liquidLevelMl ?? 0;
+      if (readMl <= 0) return;
+      const cylWorld: [number, number, number] = [
+        cyl.transform.positionM[0],
+        BENCH_SURFACE_Y + cyl.transform.positionM[1],
+        cyl.transform.positionM[2],
+      ];
+      const theta = computeMeniscusViewAngleDeg(
+        [camera.position.x, camera.position.y, camera.position.z],
+        cylWorld,
+        readMl,
+      );
+      const { deltaVolumeMl } = IsoGUMMetrologyEngine.calculateParallaxError(
+        MENISCUS_CYL_INNER_RADIUS_MM,
+        theta,
+      );
+      const accepted = Math.abs(theta) < MENISCUS_TRIGGER_ANGLE_DEG;
+      const theta1 = Number(theta.toFixed(1));
+      // (K): không làm tròn trực tiếp trong template — format số trước
+      // bằng formatLocalizedNumber (summaryVi luôn là tiếng Việt).
+      const readMlFmt = formatLocalizedNumber(readMl, 1, 'vi');
+      const thetaFmt = formatLocalizedNumber(theta1, 1, 'vi');
+      const dvFmt = formatLocalizedNumber(deltaVolumeMl, 2, 'vi');
+      appendLabEventLogRef.current(
+        LAB_EVENT_VOLUME_READING_CONFIRMED,
+        `Xác nhận số đọc ống đong: ${readMlFmt} ml, góc nhìn ${thetaFmt}°, thị sai ${dvFmt} ml — ${accepted ? 'chấp nhận' : 'chưa chấp nhận'}.`,
+        {
+          cylInstanceId: cyl.instanceId,
+          readVolumeMl: readMl,
+          trueVolumeMl: readMl,
+          viewAngleDeg: theta1,
+          parallaxMl: deltaVolumeMl,
+          accepted,
+          // Vòng 16 §3 (C-20): gắn workflow đang chạy để autoGrader trừ
+          // điểm thị sai đúng bài (không có workflow → grader bỏ qua).
+          ...(experimentWorkflowEngine.getActiveWorkflow()?.workflowId
+            ? { workflowId: experimentWorkflowEngine.getActiveWorkflow()?.workflowId }
+            : {}),
+        },
+        accepted ? 'log.volumeReadingOk' : 'log.volumeReadingBad',
+        { v: readMl, angle: theta1, dv: deltaVolumeMl },
+      );
+      if (accepted) {
+        if (onNotifyRef.current) {
+          onNotifyRef.current(translate(langRef.current, 'reading.confirmedOk'), 'success');
+        }
+      } else {
+        cognitiveNeuralEngine.tryTriggerMisconceptionOnce('meniscus_parallax');
+      }
+    };
+    window.addEventListener('openlab:confirm-volume-reading', handleConfirmVolumeReading);
+
+    // Vòng 12 (P0): App phát sự kiện khi thả vật mẫu vào ống đong —
+    // LabViewport3D (chunk lazy, đã import engine) lắng nghe và trigger
+    // CYLINDER_DROP_HEAVY. App không còn import engine nữa nên chunk
+    // chính không chứa engine/topology. dispatchEvent đồng bộ trong
+    // cùng tick nên ngữ nghĩa giữ nguyên như gọi trực tiếp. Giả định:
+    // LabViewport3D luôn mounted khi dock có thể xảy ra (dock chỉ
+    // xảy ra trong view 3D); nếu viewport unmount thì không có dock
+    // nào để xử lý. Chống lặp nhờ tryTriggerMisconceptionOnce
+    // (1 lần/mount, như mọi điểm trigger khác).
+    const handleCylinderDropCheck = (e: Event) => {
+      const d = (
+        e as CustomEvent<{
+          source?: string;
+          dryMassG?: number;
+          dropHeightM?: number;
+          releaseHeightM?: number;
+          releaseX?: number;
+          releaseZ?: number;
+          slot?: string;
+          targetArch?: string;
+          kind?: string;
+          isNewDock?: boolean;
+          instanceId?: string;
+        }>
+      ).detail;
+      // Vòng 16 §1 (1a): nhánh tay camera — App dispatch với source 'hand'
+      // kèm vị trí/khối lượng lúc thả; helper thuần decideHandCylinderDrop
+      // tìm ống đong dưới điểm thả (tái dùng đúng số dock chuột). Nếu có
+      // verdict thì trigger ngộ nhận như nhánh chuột (khi đủ nặng + rơi
+      // đủ cao) và dispatch 'openlab:hand-drop-verdict' để App cho vật
+      // rơi đúng vào tâm ống (§1 (1b)). Verdict dispatch KHÔNG phụ thuộc
+      // vào trigger ngộ nhận: vật nhẹ thả vào ống vẫn phải chui vào ống.
+      if (
+        d?.source === 'hand' &&
+        d?.kind === 'specimen' &&
+        typeof d?.dryMassG === 'number' &&
+        typeof d?.releaseHeightM === 'number' &&
+        typeof d?.releaseX === 'number' &&
+        typeof d?.releaseZ === 'number' &&
+        typeof d?.instanceId === 'string'
+      ) {
+        const held = instancesRef.current.find(
+          (i) => i.instanceId === d.instanceId,
+        );
+        const heldAsset = held
+          ? assetsMapRef.current.get(held.assetId)
+          : undefined;
+        if (held && heldAsset) {
+          const verdict = decideHandCylinderDrop({
+            releaseX: d.releaseX,
+            releaseZ: d.releaseZ,
+            releaseHeightM: d.releaseHeightM,
+            heldBboxWidthMm:
+              (heldAsset.geometry.boundingBoxM.width ?? 0.02) * 1000,
+            heldBboxDepthMm:
+              (heldAsset.geometry.boundingBoxM.depth ?? 0.02) * 1000,
+            heldArchetype: heldAsset.geometry.proceduralArchetype,
+            heldAttachedToInstanceId:
+              held.instanceState.attachedToInstanceId ?? null,
+            cylinders: instancesRef.current.map((i) => ({
+              instanceId: i.instanceId,
+              positionM: i.transform.positionM,
+              visible: i.visible,
+              shelved: i.instanceState.attachmentSlot === 'shelf',
+              archetype:
+                assetsMapRef.current.get(i.assetId)?.geometry
+                  .proceduralArchetype ?? '',
+            })),
+          });
+          if (verdict) {
+            if (detectCylinderDropHeavy(d.dryMassG, verdict.dropHeightM)) {
+              cognitiveNeuralEngine.tryTriggerMisconceptionOnce(
+                'cylinder_drop_heavy',
+              );
+            }
+            window.dispatchEvent(
+              new CustomEvent('openlab:hand-drop-verdict', {
+                detail: {
+                  instanceId: d.instanceId,
+                  targetInstanceId: verdict.targetInstanceId,
+                  centreX: verdict.centreX,
+                  centreZ: verdict.centreZ,
+                  dropHeightM: verdict.dropHeightM,
+                },
+              }),
+            );
+          }
+        }
+        return;
+      }
+      if (
+        d?.slot === 'inside-vessel' &&
+        d?.targetArch === 'graduated-cylinder' &&
+        d?.kind === 'specimen' &&
+        d?.isNewDock &&
+        typeof d?.dryMassG === 'number' &&
+        typeof d?.dropHeightM === 'number' &&
+        detectCylinderDropHeavy(d.dryMassG, d.dropHeightM)
+      ) {
+        cognitiveNeuralEngine.tryTriggerMisconceptionOnce('cylinder_drop_heavy');
+      }
+    };
+    // Vòng 30a (GĐ5a): App hỏi khi tay buông / đưa vật đã tách lại gần —
+    // điểm tay có phải dock hợp lệ không (miệng bình / đĩa cân / móc lực
+    // kế). Helper thuần checkHandRedock tái dùng đúng số dock chuột
+    // (evaluateLabDockingTarget): bình XZ < 0,105 m, đĩa cân < 0,165 m từ
+    // tâm đĩa, móc lực kế < 0,105 m; kẹp khẩu độ ống đong 32/26 mm cho vật
+    // không phải nhiệt kế. Dispatch 'openlab:hand-redock-verdict' đồng bộ
+    // trong cùng tick để App đọc ngay sau dispatch check (cùng mẫu verdict
+    // ống đong Vòng 16). Không có dock → không dispatch gì (App dùng R10).
+    const handleHandRedockCheck = (e: Event) => {
+      const d = (
+        e as CustomEvent<{
+          instanceId?: string;
+          dropX?: number;
+          dropZ?: number;
+          heightM?: number;
+        }>
+      ).detail;
+      if (
+        typeof d?.instanceId !== 'string' ||
+        typeof d?.dropX !== 'number' ||
+        typeof d?.dropZ !== 'number' ||
+        typeof d?.heightM !== 'number'
+      ) {
+        return;
+      }
+      const held = instancesRef.current.find(
+        (i) => i.instanceId === d.instanceId,
+      );
+      const heldAsset = held
+        ? assetsMapRef.current.get(held.assetId)
+        : undefined;
+      if (!held || !heldAsset) return;
+      const verdict = checkHandRedock({
+        heldInstanceId: held.instanceId,
+        dropX: d.dropX,
+        dropZ: d.dropZ,
+        heightM: Math.max(0, d.heightM),
+        heldKind: heldAsset.kind,
+        heldArchetype: heldAsset.geometry.proceduralArchetype,
+        heldCanSubmerge:
+          htmlEquipmentModuleRegistry.getModule(held.assetId)
+            ?.moduleControls.canSubmergeInVessel ?? false,
+        heldBboxWidthMm:
+          (heldAsset.geometry.boundingBoxM.width ?? 0.02) * 1000,
+        heldBboxDepthMm:
+          (heldAsset.geometry.boundingBoxM.depth ?? 0.02) * 1000,
+        targets: instancesRef.current.map((i) => ({
+          instanceId: i.instanceId,
+          archetype:
+            assetsMapRef.current.get(i.assetId)?.geometry
+              .proceduralArchetype ?? '',
+          x: i.transform.positionM[0],
+          z: i.transform.positionM[2],
+          rotationRadY: i.transform.rotationRad[1] ?? 0,
+          visible: i.visible,
+          shelved: i.instanceState.attachmentSlot === 'shelf',
+        })),
+      });
+      if (verdict) {
+        window.dispatchEvent(
+          new CustomEvent('openlab:hand-redock-verdict', {
+            detail: verdict,
+          }),
+        );
+      }
+    };
+    window.addEventListener('openlab:cylinder-drop-check', handleCylinderDropCheck);
+    window.addEventListener('openlab:hand-redock-check', handleHandRedockCheck);
+
+    // GĐ1 (Iron Man §2.9): tầng trực quan tay — panel dispatch vị trí tay
+    // đã lọc mỗi khung hình ('openlab:hand-cursor') và trạng thái cầm
+    // ('openlab:hand-grab-state'); chỉ ghi vào ref + requestRender, không
+    // setState. lastSeenMs chỉ cập nhật khi có point thật — tay mất thì
+    // avatar mờ dần rồi tắt, không render vô ích mỗi khung.
+    const handleHandCursor = (e: Event) => {
+      const d = (e as CustomEvent<{
+        point?: BenchPoint | null;
+        grabbing?: boolean;
+        pinching?: boolean;
+        landmarks?: Landmark[] | null;
+        // GĐ4: performance.now() lúc panel dispatch (đo độ trễ tay→vật).
+        frameAtMs?: number;
+        // GĐ3: tay thứ hai + điểm tay dẫn.
+        point2?: BenchPoint | null;
+        grabbing2?: boolean;
+        pinching2?: boolean;
+        landmarks2?: Landmark[] | null;
+        heldPoint?: BenchPoint | null;
+      }>).detail;
+      const prev = handCursorRef.current;
+      const hadPoint = prev.point !== null || prev.point2 !== null;
+      prev.point = d.point ?? null;
+      prev.grabbing = d.grabbing ?? false;
+      prev.pinching = d.pinching ?? false;
+      prev.landmarks = d.landmarks ?? null;
+      if (d.point) prev.lastSeenMs = performance.now();
+      prev.point2 = d.point2 ?? null;
+      prev.grabbing2 = d.grabbing2 ?? false;
+      prev.pinching2 = d.pinching2 ?? false;
+      prev.landmarks2 = d.landmarks2 ?? null;
+      if (d.point2) prev.lastSeen2Ms = performance.now();
+      prev.heldPoint = d.heldPoint ?? null;
+      // GĐ4: mốc đo độ trễ tay→vật — dùng frameAtMs của panel khi có (đo
+      // đầu-cuối thật: từ lúc panel dispatch tới lúc Object3D ghi xong),
+      // thiếu thì lấy lúc listener nhận (chênh ~0 ms).
+      prev.cursorSeq += 1;
+      prev.cursorReceivedAtMs =
+        typeof d.frameAtMs === 'number' && Number.isFinite(d.frameAtMs)
+          ? d.frameAtMs
+          : performance.now();
+      // GĐ4 (thắng 7): đang cầm vật bằng tay → tia neural mờ 50% (như lúc
+      // kéo chuột — dành khung hình cho tay + vật). Chỉ gọi khi trạng thái
+      // đổi (edge-triggered) để không chạm material mỗi khung. Lưu ý:
+      // handler thả chuột/nối dây đặt mờ=false không điều kiện — sự kiện
+      // cursor khung sau sẽ mờ lại nếu tay vẫn cầm (tối đa ~1 khung trễ).
+      const wantDim =
+        (d.grabbing ?? false) || (d.grabbing2 ?? false) || dragStateRef.current.isDragging;
+      if (handBeamDimRef.current !== wantDim) {
+        handBeamDimRef.current = wantDim;
+        setBeamGroupDimmed(neuralSynapseBeamGroupRef.current, wantDim);
+      }
+      if (d.point !== null || d.point2 !== null || hadPoint) requestRender();
+    };
+    window.addEventListener('openlab:hand-cursor', handleHandCursor);
+    const handleHandGrabState = (e: Event) => {
+      const d = (e as CustomEvent<{ heldInstanceId?: string | null; grabAnchor?: HandGrabAnchor | null; drop?: HandDropGhost | null }>).detail;
+      handHeldRef.current = d.heldInstanceId ?? null;
+      handGrabAnchorRef.current = d.grabAnchor ?? null;
+      // Vòng 52: buông có vòng rơi → ghi điểm đáp dự đoán (đĩa ma trong
+      // lúc rơi); cầm vật mới / neo lại / buông không rơi → xóa đĩa ma cũ.
+      if (d.drop) {
+        handDropGhostRef.current = { ...d.drop, atMs: performance.now() };
+      } else {
+        handDropGhostRef.current = null;
+      }
+      requestRender();
+    };
+    window.addEventListener('openlab:hand-grab-state', handleHandGrabState);
+
+    // GĐ3 (Iron Man): phóng to 2 tay — panel dispatch 'openlab:hand-zoom'
+    // {factor, midX, midZ} mỗi khung đang zoom. Zoom là DOLLY camera (KHÔNG
+    // scale vật — lộ trình §6.7): tâm zoom tại vật đang chọn (nếu có),
+    // không thì tại điểm giữa 2 tay. Bỏ qua khi vừa xoay/chuột thủ công
+    // (< 300 ms) để tay không giật lại camera người dùng vừa chỉnh. Vòng
+    // camera goal (damp λ=10) làm mượt — mỗi khung chỉ đặt lại goal.
+    const handleHandZoom = (e: Event) => {
+      const d = (e as CustomEvent<{
+        factor?: number;
+        midX?: number;
+        midZ?: number;
+      }>).detail;
+      const factor = d.factor;
+      if (typeof factor !== 'number' || !Number.isFinite(factor) || factor <= 0 || factor === 1) return;
+      if (performance.now() - lastManualOrbitMsRef.current < 300) return;
+      const f = THREE.MathUtils.clamp(factor, 0.9, 1.1);
+      const target = new THREE.Vector3();
+      const selId = selectedInstanceIdRef.current;
+      const selObj = selId ? instanceObjectsRef.current.get(selId) : undefined;
+      if (selObj) {
+        target.copy(selObj.position);
+      } else {
+        target.set(d.midX ?? 0, BENCH_SURFACE_Y + 0.05, d.midZ ?? 0);
+      }
+      const offset = new THREE.Vector3().subVectors(camera.position, target);
+      const next = dollyCameraOffset(
+        { x: offset.x, y: offset.y, z: offset.z },
+        1 / f,
+        0.28,
+        11.5,
+      );
+      cameraGoalPosRef.current = new THREE.Vector3(
+        target.x + next.x,
+        target.y + next.y,
+        target.z + next.z,
+      );
+      cameraGoalTargetRef.current = target.clone();
+      requestRender();
+    };
+    window.addEventListener('openlab:hand-zoom', handleHandZoom);
+
+    // Vòng 30b (GĐ5b, G8): xoay 2 tay — App quyết đích xoay rồi dispatch
+    // 'openlab:hand-rotate-target' {instanceId} (đồng bộ, cùng tick với
+    // HandEvent 'rotate' đầu tiên của phiên); viewport neo targetYawRad từ
+    // rotation.y hiện tại của Object3D (như startYawRad của tcDrag) rồi
+    // mỗi khung 'openlab:hand-rotate' {deltaYawRad} cộng dồn vào đích.
+    // Tầng logic (App) commit yaw thưa 100 ms + commit cuối lúc kết thúc;
+    // effect đồng bộ instances sẽ đặt rotation.y về giá trị logic mỗi lần
+    // commit (chênh tối đa ~100 ms delta — cùng mẫu vật cầm theo tay GĐ1).
+    const handleHandRotateTarget = (e: Event) => {
+      const d = (e as CustomEvent<{ instanceId?: string | null }>).detail;
+      const id = typeof d?.instanceId === 'string' ? d.instanceId : null;
+      if (!id) {
+        handRotateTargetRef.current = null;
+        requestRender();
+        return;
+      }
+      const obj = instanceObjectsRef.current.get(id);
+      if (!obj) {
+        handRotateTargetRef.current = null;
+        return;
+      }
+      handRotateTargetRef.current = { instanceId: id, targetYawRad: obj.rotation.y };
+      requestRender();
+    };
+    window.addEventListener('openlab:hand-rotate-target', handleHandRotateTarget);
+    const handleHandRotate = (e: Event) => {
+      const d = (e as CustomEvent<{ deltaYawRad?: number }>).detail;
+      const delta = d?.deltaYawRad;
+      const t = handRotateTargetRef.current;
+      if (!t || typeof delta !== 'number' || !Number.isFinite(delta) || delta === 0) return;
+      t.targetYawRad += delta;
+      requestRender();
+    };
+    window.addEventListener('openlab:hand-rotate', handleHandRotate);
+
+    // Vòng 51: xoay KHUNG NHÌN 2 tay — panel phát
+    // 'openlab:hand-viewport-rotate' {deltaYawDeg} mỗi khung đang xoay
+    // (deltaYawDeg: > 0 = ngược chiều kim đồng hồ nhìn từ trên xuống =
+    // quẹo trái; P > 0 → Δyaw < 0 = quẹo phải). CHỈ quay offset của goal
+    // quanh target goal hiện tại (bench centre mặc định) qua
+    // rotateCameraOffset (yaw, pitch = 0) — giữ nguyên khoảng cách/cao độ,
+    // không pitch/dolly/quán tính. Home = azimuth của goal offset lúc bắt
+    // đầu phiên; kẹp ±120°/phiên bằng clampViewportRotateDelta (hàm thuần,
+    // xem trên). Bỏ qua < 300 ms sau orbit thủ công (cùng mẫu zoom tay
+    // GĐ3); chip hướng + góc tích lũy tính từ góc đã áp (không tin delta
+    // panel mù — 2 lớp kẹp lệch tối đa 18°, xem doc V51 §5).
+    const handleHandViewportRotate = (e: Event) => {
+      const d = (e as CustomEvent<{ deltaYawDeg?: number }>).detail;
+      const deltaDeg = d?.deltaYawDeg;
+      if (typeof deltaDeg !== 'number' || !Number.isFinite(deltaDeg) || deltaDeg === 0) return;
+      if (performance.now() - lastManualOrbitMsRef.current < 300) return;
+      const target = cameraGoalTargetRef.current
+        ? cameraGoalTargetRef.current.clone()
+        : orbit.target.clone();
+      const goalPos = cameraGoalPosRef.current ?? camera.position.clone();
+      const offset = new THREE.Vector3().subVectors(goalPos, target);
+      let home = viewportRotateHomeRef.current;
+      if (!home) {
+        home = { homeYawRad: Math.atan2(offset.x, offset.z), accumulatedDeg: 0 };
+        viewportRotateHomeRef.current = home;
+      }
+      const appliedDeg = clampViewportRotateDelta(home.accumulatedDeg, deltaDeg);
+      if (appliedDeg === 0) {
+        // Đã chạm biên — cập nhật chip (hết cỡ) rồi dừng, không xoay thêm.
+        setViewportRotateChip({
+          dir: home.accumulatedDeg > 0 ? 'left' : 'right',
+          deg: Math.round(Math.abs(home.accumulatedDeg)),
+          atEdge: true,
+        });
+        return;
+      }
+      const next = rotateCameraOffset(
+        { x: offset.x, y: offset.y, z: offset.z },
+        (appliedDeg * Math.PI) / 180,
+        0,
+      );
+      cameraGoalPosRef.current = new THREE.Vector3(
+        target.x + next.x,
+        target.y + next.y,
+        target.z + next.z,
+      );
+      cameraGoalTargetRef.current = target.clone();
+      home.accumulatedDeg += appliedDeg;
+      setViewportRotateChip({
+        dir: home.accumulatedDeg > 0 ? 'left' : 'right',
+        deg: Math.round(Math.abs(home.accumulatedDeg)),
+        atEdge: Math.abs(home.accumulatedDeg) >= 120,
+      });
+      requestRender();
+    };
+    window.addEventListener('openlab:hand-viewport-rotate', handleHandViewportRotate);
+    const handleHandViewportRotateEnd = () => {
+      // Kết thúc phiên xoay → xóa home (phiên sau lấy home mới) + ẩn chip
+      // sau ~1 s (người dùng kịp đọc góc cuối). Timeout cũ bị hủy khi có
+      // phiên xoay mới (handler trên không xóa timeout — chip mới ghi đè).
+      viewportRotateHomeRef.current = null;
+      if (viewportRotateChipTimeoutRef.current !== null) {
+        clearTimeout(viewportRotateChipTimeoutRef.current);
+      }
+      viewportRotateChipTimeoutRef.current = setTimeout(() => {
+        setViewportRotateChip(null);
+        viewportRotateChipTimeoutRef.current = null;
+      }, 1000);
+    };
+    window.addEventListener('openlab:hand-viewport-rotate-end', handleHandViewportRotateEnd);
+
+    // GĐ4 (thắng 7): camera tay bật → thẻ hướng dẫn tự thu thành pill
+    // (guideForceCollapsed — tiền lệ Vòng 19: một cột chỉ một panel mở
+    // rộng); tắt → trả lại theo lựa chọn tay.
+    const handleHandCameraState = (e: Event) => {
+      const d = (e as CustomEvent<{ on?: boolean }>).detail;
+      setHandCameraOn(d?.on === true);
+    };
+    window.addEventListener('openlab:hand-camera-state', handleHandCameraState);
+
+    // Vòng 16 §3 (C-20): ngộ nhận kích hoạt (1 lần/mount, engine phát qua
+    // tryTriggerMisconceptionOnce) → ghi LabEventLog để autoGrader trừ điểm
+    // theo loại ngộ nhận. Ghi qua appendLabEventLogRef (ref tránh deps).
+    // workflowId lấy tại thời điểm log (workflow đang chạy) để grader quy
+    // đúng bài; không có workflow đang chạy thì grader bỏ qua event này.
+    const handleMisconceptionTriggered = (e: Event) => {
+      const d = (e as CustomEvent<{ condition?: unknown }>).detail;
+      if (typeof d?.condition !== 'string' || d.condition === '') return;
+      const activeWorkflowId = experimentWorkflowEngine.getActiveWorkflow()?.workflowId;
+      appendLabEventLogRef.current(
+        LAB_EVENT_MISCONCEPTION_TRIGGERED,
+        `Ngộ nhận: ${d.condition}.`,
+        {
+          condition: d.condition,
+          ...(activeWorkflowId ? { workflowId: activeWorkflowId } : {}),
+        },
+      );
+    };
+    window.addEventListener('openlab:misconception-triggered', handleMisconceptionTriggered);
+
     requestRender();
 
     return () => {
@@ -8439,6 +10567,23 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       window.removeEventListener('transitionend', handleTransitionEnd);
       window.removeEventListener('openlab:neural-drag-preview', handleNeuralDragPreview);
       window.removeEventListener('openlab:neural-drag-drop', handleNeuralDragDrop);
+      window.removeEventListener('openlab:confirm-volume-reading', handleConfirmVolumeReading);
+      window.removeEventListener('openlab:cylinder-drop-check', handleCylinderDropCheck);
+      window.removeEventListener('openlab:hand-redock-check', handleHandRedockCheck);
+      window.removeEventListener('openlab:hand-cursor', handleHandCursor);
+      window.removeEventListener('openlab:hand-grab-state', handleHandGrabState);
+      window.removeEventListener('openlab:hand-zoom', handleHandZoom);
+      window.removeEventListener('openlab:hand-rotate-target', handleHandRotateTarget);
+      window.removeEventListener('openlab:hand-rotate', handleHandRotate);
+      // Vòng 51: gỡ listener xoay khung nhìn + hủy timeout ẩn chip.
+      window.removeEventListener('openlab:hand-viewport-rotate', handleHandViewportRotate);
+      window.removeEventListener('openlab:hand-viewport-rotate-end', handleHandViewportRotateEnd);
+      if (viewportRotateChipTimeoutRef.current !== null) {
+        clearTimeout(viewportRotateChipTimeoutRef.current);
+        viewportRotateChipTimeoutRef.current = null;
+      }
+      window.removeEventListener('openlab:hand-camera-state', handleHandCameraState);
+      window.removeEventListener('openlab:misconception-triggered', handleMisconceptionTriggered);
       if (neuralDragPreviewGroupRef.current) {
         scene.remove(neuralDragPreviewGroupRef.current.root);
         OpenLabAssetLoader.disposeObject3D(neuralDragPreviewGroupRef.current.root);
@@ -8666,143 +10811,92 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               'optical-power-supply',
         );
 
-        // A. 3D Red (+) & Black (-) Power Cables from Power Supply (6) to Halogen Lamp (1) (P08)
-        const cableDistM =
-          psuInst && lampInst
-            ? new THREE.Vector3(...psuInst.transform.positionM).distanceTo(
-                new THREE.Vector3(...lampInst.transform.positionM),
-              )
-            : Infinity;
-        const isCablesWithinReach = cableDistM <= 0.70;
-
-        const isPosConnected = Boolean(
-          psuInst &&
-            lampInst &&
-            isCablesWithinReach &&
-            (lampInst.instanceState.wirePosConnected !== false &&
-              lampInst.instanceState.isCablesConnected !== false),
-        );
-        const isNegConnected = Boolean(
-          psuInst &&
-            lampInst &&
-            isCablesWithinReach &&
-            (lampInst.instanceState.wireNegConnected !== false &&
-              lampInst.instanceState.isCablesConnected !== false),
-        );
-        const areCablesConnected = isPosConnected && isNegConnected;
-
-        if (psuInst && lampInst && isCablesWithinReach) {
-          const px = psuInst.transform.positionM[0];
-          const py = BENCH_SURFACE_Y + (psuInst.transform.positionM[1] ?? 0);
-          const pz = psuInst.transform.positionM[2];
-
-          const lx = lampInst.transform.positionM[0];
-          const ly = BENCH_SURFACE_Y + (lampInst.transform.positionM[1] ?? 0);
-          const lz = lampInst.transform.positionM[2];
-
-          const posStart = new THREE.Vector3(px + 0.036, py + 0.020, pz + 0.059);
-          const negStart = new THREE.Vector3(px + 0.053, py + 0.020, pz + 0.059);
-          const lampEndPos = new THREE.Vector3(
-            lx - 0.046,
-            ly + OPTICAL_BENCH_AXIS_Y - 0.008,
-            lz + 0.018,
-          );
-          const lampEndNeg = new THREE.Vector3(
-            lx - 0.046,
-            ly + OPTICAL_BENCH_AXIS_Y - 0.008,
-            lz - 0.018,
-          );
-
-          const WIRE_RADIUS = 0.0022; // 2.2 mm bán kính dây cáp
-          // Cao độ tâm dây nằm phẳng trên mặt bàn (tuyệt đối không âm xuống dưới mặt bàn)
-          const WIRE_GROUND_Y = BENCH_SURFACE_Y + WIRE_RADIUS + 0.001; // ~3.2 mm trên mặt gỗ
-
-          // Vị trí an toàn phía sau đèn: đảm bảo dây luôn nằm ở X <= lx - 0.05 để KHÔNG CHE GIÁ QUANG HỌC VÀ KHÔNG CHẮN TIA SÁNG (X > lx)
-          const lampRearDropX = lx - 0.082;
-          const safeMidX = Math.min(lampRearDropX - 0.015, (px + lampRearDropX) * 0.5);
-          // Tuyến Z đi men theo sườn bên ngoài bàn quang học
-          const flankZ = Math.max(pz + 0.08, lz + 0.045);
-
-          const redMat = new THREE.MeshStandardMaterial({
-            color: 0xef4444,
-            roughness: 0.35,
-            metalness: 0.1,
-          });
-          const blackMat = new THREE.MeshStandardMaterial({
-            color: 0x0f172a,
-            roughness: 0.4,
-            metalness: 0.15,
-          });
-
-          // Molded banana plug boot geometry
-          const psuBootGeo = new THREE.CylinderGeometry(0.0036, 0.0036, 0.015, 12).rotateX(Math.PI / 2);
-          const lampBootGeo = new THREE.CylinderGeometry(0.0036, 0.0036, 0.015, 12).rotateZ(Math.PI / 2);
-
-          if (isPosConnected) {
-            // Cọc cắm bắp chuối tại PSU & Đèn
-            const psuBoot = new THREE.Mesh(psuBootGeo, redMat);
-            psuBoot.position.set(px + 0.036, py + 0.020, pz + 0.066);
-            optGroup.add(psuBoot);
-
-            const lampBoot = new THREE.Mesh(lampBootGeo, redMat);
-            lampBoot.position.set(lx - 0.053, ly + OPTICAL_BENCH_AXIS_Y - 0.008, lz + 0.018);
-            optGroup.add(lampBoot);
-
-            // Đường đi dây Đỏ (+): Bắt đầu từ cọc PSU -> Vươn ra khỏi jack -> Hạ nhẹ xuống bàn -> Uốn lượn gọn gàng trên mặt bàn -> Tiếp cận lưng đèn -> Nâng lên cọc đèn
-            const curvePosRaw = new THREE.CatmullRomCurve3([
-              posStart,
-              new THREE.Vector3(px + 0.036, py + 0.016, pz + 0.082),
-              new THREE.Vector3(px + 0.036, WIRE_GROUND_Y, pz + 0.098),
-              new THREE.Vector3(safeMidX, WIRE_GROUND_Y, flankZ + 0.012),
-              new THREE.Vector3(lampRearDropX, WIRE_GROUND_Y, lz + 0.025),
-              new THREE.Vector3(lx - 0.068, ly + OPTICAL_BENCH_AXIS_Y - 0.008, lz + 0.018),
-              lampEndPos,
+        // B. Dây nối mạch điện tường minh (Vòng 13, 1c): duyệt scene.circuitWires,
+        // vẽ mỗi dây bằng TubeGeometry trên CatmullRomCurve3 giữa 2 vị trí
+        // terminal thế giới (đọc live từ mesh terminal_* — không hard-code
+        // cặp thiết bị). Đỏ cho phía pos/v/10a, đen cho phía com/neg.
+        // Vòng 14 (3a): dây dài > 0,70 m vẽ đứt nét (solver vẫn coi là chưa
+        // cắm); chip hover terminal đầu mút hiện thêm dòng cảnh báo
+        // solver.wiring.cableTooLong đã dịch.
+        {
+          const wireGroundY = BENCH_SURFACE_Y + 0.0022 + 0.001;
+          for (const wire of circuitWires) {
+            const fromInst = instancesRef.current.find(
+              (i) => i.instanceId === wire.from.instanceId,
+            );
+            const toInst = instancesRef.current.find(
+              (i) => i.instanceId === wire.to.instanceId,
+            );
+            if (
+              !fromInst?.visible ||
+              fromInst.instanceState.attachmentSlot === 'shelf' ||
+              !toInst?.visible ||
+              toInst.instanceState.attachmentSlot === 'shelf'
+            ) {
+              continue;
+            }
+            const fromGroup = instanceObjectsRef.current.get(wire.from.instanceId);
+            const toGroup = instanceObjectsRef.current.get(wire.to.instanceId);
+            if (!fromGroup || !toGroup) continue;
+            const fromMesh = fromGroup.getObjectByName(
+              `terminal_${wire.from.terminalId}`,
+            );
+            const toMesh = toGroup.getObjectByName(
+              `terminal_${wire.to.terminalId}`,
+            );
+            if (!fromMesh || !toMesh) continue;
+            const start = fromMesh.getWorldPosition(new THREE.Vector3());
+            const end = toMesh.getWorldPosition(new THREE.Vector3());
+            const lengthM = start.distanceTo(end);
+            const tooLong = lengthM > MAX_ELECTRICAL_CABLE_LENGTH_M;
+            const wireMat = new THREE.MeshStandardMaterial({
+              color: wire.color === 'red' ? 0xef4444 : 0x0f172a,
+              roughness: 0.35,
+              metalness: 0.1,
+            });
+            const sagY = Math.max(
+              wireGroundY,
+              Math.min(start.y, end.y) - 0.03,
+            );
+            const midA = start.clone().lerp(end, 0.33);
+            midA.y = sagY;
+            const midB = start.clone().lerp(end, 0.66);
+            midB.y = sagY;
+            const curveRaw = new THREE.CatmullRomCurve3([
+              start,
+              midA,
+              midB,
+              end,
             ]);
-
-            // Lấy mẫu các điểm và kẹp chặt cao độ y >= WIRE_GROUND_Y (KHÔNG BAO GIỜ BỊ SỤT ÂM VÀO BÀN)
-            const pts = curvePosRaw.getPoints(36);
+            const pts = curveRaw.getPoints(36);
             for (const pt of pts) {
-              pt.y = Math.max(WIRE_GROUND_Y, pt.y);
+              pt.y = Math.max(wireGroundY, pt.y);
             }
-            const curvePos = new THREE.CatmullRomCurve3(pts);
-            const cablePosMesh = new THREE.Mesh(
-              new THREE.TubeGeometry(curvePos, 36, WIRE_RADIUS, 8, false),
-              redMat,
-            );
-            optGroup.add(cablePosMesh);
-          }
-
-          if (isNegConnected) {
-            // Cọc cắm bắp chuối tại PSU & Đèn
-            const psuBoot = new THREE.Mesh(psuBootGeo, blackMat);
-            psuBoot.position.set(px + 0.053, py + 0.020, pz + 0.066);
-            optGroup.add(psuBoot);
-
-            const lampBoot = new THREE.Mesh(lampBootGeo, blackMat);
-            lampBoot.position.set(lx - 0.053, ly + OPTICAL_BENCH_AXIS_Y - 0.008, lz - 0.018);
-            optGroup.add(lampBoot);
-
-            // Đường đi dây Đen (-): Chạy song song cách dây đỏ ~1.4 cm
-            const curveNegRaw = new THREE.CatmullRomCurve3([
-              negStart,
-              new THREE.Vector3(px + 0.053, py + 0.016, pz + 0.082),
-              new THREE.Vector3(px + 0.053, WIRE_GROUND_Y, pz + 0.112),
-              new THREE.Vector3(safeMidX - 0.014, WIRE_GROUND_Y, flankZ + 0.026),
-              new THREE.Vector3(lampRearDropX, WIRE_GROUND_Y, lz - 0.025),
-              new THREE.Vector3(lx - 0.068, ly + OPTICAL_BENCH_AXIS_Y - 0.008, lz - 0.018),
-              lampEndNeg,
-            ]);
-
-            const ptsNeg = curveNegRaw.getPoints(36);
-            for (const pt of ptsNeg) {
-              pt.y = Math.max(WIRE_GROUND_Y, pt.y);
+            const curve = new THREE.CatmullRomCurve3(pts);
+            if (tooLong) {
+              // Vòng 14 (3a): dây quá dài (> 0,70 m) vẽ ĐỨT NÉT thay cho vẽ
+              // mờ — solver vẫn coi là chưa cắm; tiền lệ LineDashedMaterial
+              // ở addDashedVirtualRay (tia ảo thấu kính).
+              const lineGeo = new THREE.BufferGeometry().setFromPoints(
+                curve.getPoints(36),
+              );
+              const lineMat = new THREE.LineDashedMaterial({
+                color: wire.color === 'red' ? 0xef4444 : 0x0f172a,
+                dashSize: 0.008,
+                gapSize: 0.006,
+                transparent: true,
+                opacity: 0.9,
+              });
+              const dashedLine = new THREE.Line(lineGeo, lineMat);
+              dashedLine.computeLineDistances();
+              optGroup.add(dashedLine);
+            } else {
+              const wireMesh = new THREE.Mesh(
+                new THREE.TubeGeometry(curve, 36, 0.0022, 8, false),
+                wireMat,
+              );
+              optGroup.add(wireMesh);
             }
-            const curveNeg = new THREE.CatmullRomCurve3(ptsNeg);
-            const cableNegMesh = new THREE.Mesh(
-              new THREE.TubeGeometry(curveNeg, 36, WIRE_RADIUS, 8, false),
-              blackMat,
-            );
-            optGroup.add(cableNegMesh);
           }
         }
 
@@ -8844,6 +10938,14 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               ? psuInst.instanceState.supplyVoltageV
               : 12.0;
         const hasPsuOnBench = Boolean(psuInst);
+        // Vòng 14 (1g) bước 3: trạng thái nối đèn đọc từ scene.circuitWires
+        // (boolean cũ đã xoá); block B vẽ dây từ cùng nguồn này.
+        const areCablesConnected = Boolean(
+          psuInst &&
+            lampInst &&
+            lampWireConnected('pos') &&
+            lampWireConnected('neg'),
+        );
         const isLampLit = Boolean(
           lampInst &&
             isLampSwitchOn &&
@@ -9524,13 +11626,20 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
   }, [
     instances,
     assetsMap,
+    // Vòng 13 (1c): vẽ lại dây mạch khi circuitWires đổi (block B trong
+    // syncSceneObjects).
+    circuitWires,
     viewMode,
     viewMode === 'single-asset' ? selectedCatalogAsset : null,
   ]);
 
   // =====================================================================
   // Vòng 5 (A) — Mạng chỉ dẫn thí điểm WF-08 (điểm đánh giá guard duy nhất).
-  // Pilot tự kích hoạt khi đòn bẩy LEV-0001 có trên bàn; tắt khi dỡ xuống.
+  // Vòng 15 (B): mở rộng sang WF-01 + WF-12 (bảng PILOT_WORKFLOWS).
+  // Vòng 15 (B): mở rộng sang WF-01 + WF-12 theo bảng kích hoạt
+  // PILOT_WORKFLOWS (guidePilotConfig.ts). Pilot tự kích hoạt khi đủ
+  // trigger trên bàn; tắt khi dỡ trigger xuống. Luật không cướp workflow
+  // giữ nguyên (xem pickPilotWorkflow).
   // Một hàm duy nhất refreshGuidePilot() làm: nối dây
   // solveContinuousStepVerification (đo thời gian ở bước, tự tiến bước khi
   // pass ổn định ≥ 0.8 s — logic sẵn của engine), đánh giá guard, cập nhật
@@ -9540,6 +11649,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
   // số từ CognitiveNeuralEngine hay syncSceneSignals.
   // =====================================================================
   const [guideNextAction, setGuideNextAction] = useState<GuideNextAction | null>(null);
+  // Vòng 16 §3 (C-20): mở modal báo cáo điểm (chỉ có khi card chỉ dẫn
+  // thí điểm hiện — tức workflow WF-08/WF-01/WF-12 đang chạy).
+  const [showGradeReport, setShowGradeReport] = useState(false);
   const [guidePilotActive, setGuidePilotActive] = useState<boolean>(false);
   const appendLabEventLogRef = useRef(appendLabEventLog);
   appendLabEventLogRef.current = appendLabEventLog;
@@ -9552,15 +11664,221 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     lastCardJson: '',
   });
 
+  // =====================================================================
+  // Vòng 19 (1): trạng thái lớp phủ "hiểu người dùng" — lựa chọn chú thích
+  // (localStorage `ol3d_annotations_v1`), pill "xong bước", phím H, pulse
+  // khi rảnh. Chỉ dùng state sẵn có, KHÔNG thêm telemetry.
+  // =====================================================================
+  const [annotationPrefs, setAnnotationPrefs] =
+    useState<AnnotationPrefs>(() => loadAnnotationPrefs());
+  const [guidePulse, setGuidePulse] = useState(false);
+  const [lastStepAdvance, setLastStepAdvance] = useState<{
+    from: number;
+    to: number;
+    atMs: number;
+  } | null>(null);
+  const [gradeMinimized, setGradeMinimized] = useState(false);
+  const lastActivityRef = useRef<number>(Date.now());
+  const idlePulseShownAtRef = useRef<number>(0);
+  const prevOverlayStateRef = useRef<OverlayState>('idle');
+  const prevGuideStepRef = useRef<number | null>(null);
+  const overlayUiRef = useRef({
+    hasGuide: false,
+    collapsed: true,
+    hidden: false,
+    stuck: false,
+  });
+  // Ref gương cho updateProjectedOverlays (useCallback deps []) — hover,
+  // kính lúp, vật đang đo.
+  const hoveredEquipmentRef = useRef<HoveredEquipmentTooltip | null>(null);
+  const magnifierOpenRef = useRef(false);
+
+  // Vòng 21: KHÔNG còn ghi toàn bộ object từ state (snapshot cũ ghi đè lựa
+  // chọn của panel khác). Mọi lần đổi đều qua updateAnnotationPrefs (đọc-ghi
+  // gộp từ storage); đăng ký event để đồng bộ khi XapiPanel /
+  // HandCameraPanel đổi prefs.
+  useEffect(
+    () => subscribeAnnotationPrefs((next) => setAnnotationPrefs(next)),
+    [],
+  );
+
+  // Vòng 19 (1): phím H — ẩn/hiện tất cả chú thích (trừ khi đang gõ).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key !== 'h' && e.key !== 'H') || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      setAnnotationPrefs(
+        updateAnnotationPrefs({
+          annotationsHidden: !loadAnnotationPrefs().annotationsHidden,
+        }),
+      );
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Gương ref cho callback tính nhãn.
+  useEffect(() => {
+    hoveredEquipmentRef.current = hoveredEquipment;
+  }, [hoveredEquipment]);
+  useEffect(() => {
+    magnifierOpenRef.current = showCylinderMagnifier;
+  }, [showCylinderMagnifier]);
+
+  // Vòng 19 (§4.2): ghi mốc vừa xong bước khi stepIndex của thẻ tăng.
+  useEffect(() => {
+    if (!guideNextAction || guideNextAction.isCompleted) {
+      prevGuideStepRef.current = guideNextAction?.stepIndex ?? null;
+      return;
+    }
+    const prev = prevGuideStepRef.current;
+    if (prev !== null && guideNextAction.stepIndex > prev) {
+      const title =
+        lang === 'en' && guideNextAction.titleEn
+          ? guideNextAction.titleEn
+          : guideNextAction.titleVi;
+      setLastStepAdvance({ from: prev, to: guideNextAction.stepIndex, atMs: Date.now() });
+    }
+    prevGuideStepRef.current = guideNextAction.stepIndex;
+  }, [guideNextAction, lang]);
+
+  // Pill "xong bước" tự trở về pill thường sau 6 s.
+  useEffect(() => {
+    if (!lastStepAdvance) return;
+    const id = window.setTimeout(
+      () => setLastStepAdvance(null),
+      DONE_STEP_VISIBLE_MS + 100,
+    );
+    return () => window.clearTimeout(id);
+  }, [lastStepAdvance]);
+
+  // Vòng 19 (§6.6): kính lúp (đang đo) được ưu tiên giữ mở rộng — danh sách
+  // vật (scene summary) cùng cột phải tự thu lại.
+  useEffect(() => {
+    if (showCylinderMagnifier) setIsSceneSummaryVisible(false);
+  }, [showCylinderMagnifier]);
+
+  // Vòng 19 (1): ẩn tất cả chú thích → tia neural ẩn theo (nhóm 3D).
+  useEffect(() => {
+    const grp = neuralSynapseBeamGroupRef.current;
+    if (grp) grp.visible = !annotationPrefs.annotationsHidden;
+  }, [annotationPrefs.annotationsHidden]);
+
+  // Vòng 19 (§4.2): rảnh 5–10 s → pill hướng dẫn nhấp nháy nhẹ 1 lần.
+  useEffect(() => {
+    const bump = () => {
+      lastActivityRef.current = Date.now();
+    };
+    window.addEventListener('pointerdown', bump);
+    window.addEventListener('keydown', bump);
+    const id = window.setInterval(() => {
+      const ui = overlayUiRef.current;
+      const idleMs = Date.now() - lastActivityRef.current;
+      if (
+        ui.hasGuide &&
+        ui.collapsed &&
+        !ui.hidden &&
+        !ui.stuck &&
+        idleMs >= IDLE_NUDGE_MIN_MS &&
+        idleMs <= IDLE_NUDGE_MAX_MS &&
+        idlePulseShownAtRef.current < lastActivityRef.current
+      ) {
+        idlePulseShownAtRef.current = Date.now();
+        setGuidePulse(true);
+        window.setTimeout(() => setGuidePulse(false), 1400);
+      }
+    }, 1000);
+    return () => {
+      window.removeEventListener('pointerdown', bump);
+      window.removeEventListener('keydown', bump);
+      window.clearInterval(id);
+    };
+  }, []);
+
+  // Vòng 19 (1): trạng thái người dùng suy ra từ state sẵn có (§4.2).
+  // Tính ở body render (đọc ref + state hiện tại); effect bí dùng nó để tự mở thẻ.
+  const overlayState: OverlayState = deriveOverlayState({
+    isDragging: dragStateRef.current.isDragging || pendingWireConnection !== null,
+    hasPendingWire: pendingWireConnection !== null,
+    consecutiveFails: guidePilotRef.current.consecutiveFails,
+    failSinceMs: guidePilotRef.current.failSinceMs,
+    nowMs: Date.now(),
+    isDeviceModalOpen: showDeviceControlModal,
+    isMagnifierOpen: showCylinderMagnifier,
+    justCompletedStepAtMs: lastStepAdvance?.atMs ?? null,
+  });
+
+  // Vòng 19 (§4.3 "một cột — một panel mở rộng"): đang kéo/vặn/nối dây,
+  // đang đọc bảng điều khiển, đang đo, hoặc panel Neural đang mở → thẻ hướng
+  // dẫn tự thu thành pill 1 dòng; các trường hợp còn lại theo lựa chọn tay.
+  // GĐ4 (thắng 7): camera tay đang bật cũng thu thẻ hướng dẫn (dành khung
+  // hình cho tay + vật; tắt camera thì trả lại theo lựa chọn tay).
+  const guideForceCollapsed =
+    overlayState === 'dragging' ||
+    overlayState === 'reading' ||
+    overlayState === 'measuring' ||
+    isNeuralSynapseIntroOpen ||
+    handCameraOn;
+  const guideCollapsedEffective = guideForceCollapsed
+    ? true
+    : annotationPrefs.guideCollapsed;
+
+  // Vòng 19 (§6.1): pill "xong bước" hiển thị tối đa 6 s (từ lastStepAdvance).
+  const doneStepPill =
+    overlayState === 'done-step' && lastStepAdvance && guideNextAction
+      ? {
+          from: lastStepAdvance.from,
+          to: lastStepAdvance.to,
+          title:
+            lang === 'en' && guideNextAction.titleEn
+              ? guideNextAction.titleEn
+              : guideNextAction.titleVi,
+        }
+      : null;
+
+  // Vòng 19 (§4.2): bí (chuyển sang 'stuck') → thẻ hướng dẫn tự mở rộng +
+  // hiện ô hint (ngưỡng kẹt giữ nguyên guidePilot.ts:40–44). Chỉ mở 1 lần
+  // khi vừa chuyển trạng thái — người dùng thu lại thì không mở lại nữa.
+  useEffect(() => {
+    if (overlayState === 'stuck' && prevOverlayStateRef.current !== 'stuck') {
+      if (loadAnnotationPrefs().guideCollapsed) {
+        setAnnotationPrefs(updateAnnotationPrefs({ guideCollapsed: false }));
+      }
+    }
+    prevOverlayStateRef.current = overlayState;
+  }, [overlayState]);
+
+  // Gương trạng thái cho interval pulse rảnh (tránh re-tạo interval).
+  useEffect(() => {
+    overlayUiRef.current = {
+      hasGuide: guideNextAction !== null,
+      collapsed: guideCollapsedEffective,
+      hidden: annotationPrefs.annotationsHidden,
+      stuck: overlayState === 'stuck',
+    };
+  });
+
   const refreshGuidePilot = useCallback((countAttempt: boolean) => {
     const instancesNow = instancesRef.current;
     const engine = experimentWorkflowEngine;
-    const hasLever = instancesNow.some(
-      (i) => i.assetId === 'OL3D-EQP-LEV-0001' && i.visible,
-    );
+    // Vòng 15 (B): chọn workflow thí điểm theo bảng kích hoạt.
+    const activeId = engine.getActiveWorkflow()?.workflowId ?? null;
+    const entry = pickPilotWorkflow(instancesNow, activeId);
     const st = guidePilotRef.current;
-    if (!hasLever) {
-      if (engine.getActiveWorkflow()?.workflowId === 'WF-08') engine.stopWorkflow();
+    if (!entry) {
+      // Không entry nào đủ điều kiện: chỉ dừng workflow đang chạy khi nó
+      // là workflow thí điểm (trigger dỡ xuống); workflow không-thí-điểm
+      // đang chạy thì giữ nguyên (luật không cướp).
+      if (activeId && isPilotWorkflow(activeId)) engine.stopWorkflow();
       if (guidePilotActive) setGuidePilotActive(false);
       st.consecutiveFails = 0;
       st.failSinceMs = null;
@@ -9573,8 +11891,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       }
       return;
     }
-    if (!engine.getActiveWorkflow()) engine.startWorkflow('WF-08');
-    if (engine.getActiveWorkflow()?.workflowId !== 'WF-08') return;
+    if (!engine.getActiveWorkflow()) engine.startWorkflow(entry.workflowId);
+    if (engine.getActiveWorkflow()?.workflowId !== entry.workflowId) return;
     if (!guidePilotActive) setGuidePilotActive(true);
 
     const nowMs = Date.now();
@@ -9591,9 +11909,15 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
     if (progress.isCompleted) {
       const completed: GuideNextAction = {
+        // Vòng 15 (B): card hoàn thành nhận workflowId từ props (không còn
+        // hard-code 'WF-08') để hiện đúng câu hoàn thành theo workflow.
+        workflowId: entry.workflowId,
         stepIndex: progress.totalSteps,
         totalSteps: progress.totalSteps,
-        titleVi: 'Hoàn thành WF-08',
+        // Vòng 10 (3): chuỗi chết đã xóa — nhánh completed render qua key
+        // i18n guide.completedTitle, không dùng titleVi/titleEn nữa.
+        titleVi: '',
+        titleEn: '',
         actionVerbVi: '',
         instructionVi: '',
         isCompleted: true,
@@ -9602,8 +11926,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       if (st.lastLoggedKey !== key) {
         log(
           LAB_EVENT_WORKFLOW_STEP_PASS,
-          `WF-08 bước ${progress.totalSteps}: ${evalResult.reasonVi}`,
-          { workflowId: 'WF-08', stepIndex: progress.totalSteps, reasonVi: evalResult.reasonVi },
+          `${entry.workflowId} bước ${progress.totalSteps}: ${evalResult.reasonVi}`,
+          { workflowId: entry.workflowId, stepIndex: progress.totalSteps, reasonVi: evalResult.reasonVi },
         );
         st.lastLoggedKey = key;
       }
@@ -9626,16 +11950,48 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     if (st.lastLoggedKey !== logKey) {
       log(
         evalResult.isPassed ? LAB_EVENT_WORKFLOW_STEP_PASS : LAB_EVENT_WORKFLOW_STEP_FAIL,
-        `WF-08 bước ${stepIndex}: ${evalResult.reasonVi}`,
-        { workflowId: 'WF-08', stepIndex, reasonVi: evalResult.reasonVi },
+        `${entry.workflowId} bước ${stepIndex}: ${evalResult.reasonVi}`,
+        {
+          workflowId: entry.workflowId,
+          stepIndex,
+          reasonVi: evalResult.reasonVi,
+          reasonKey: evalResult.reasonKey,
+          reasonParams: evalResult.reasonParams,
+        },
+        // Vòng 9 (2g): tóm tắt dịch được — UI dịch lúc hiển thị (2 tầng:
+        // log.wfStep ← reasonKey đã dịch); summaryVi vẫn giữ làm audit trail.
+        'log.wfStep',
+        {
+          wf: entry.workflowId,
+          step: stepIndex,
+          reasonKey: evalResult.reasonKey,
+          reasonParams: evalResult.reasonParams,
+        },
       );
       st.lastLoggedKey = logKey;
     }
     if (showHint && st.hintShownStep !== stepIndex) {
       log(
         LAB_EVENT_GUIDE_HINT_SHOWN,
-        `WF-08 bước ${stepIndex}: hiện gợi ý sau khi kẹt — ${evalResult.hintVi ?? evalResult.reasonVi}`,
-        { workflowId: 'WF-08', stepIndex, hintVi: evalResult.hintVi ?? evalResult.reasonVi },
+        `${entry.workflowId} bước ${stepIndex}: hiện gợi ý sau khi kẹt — ${evalResult.hintVi ?? evalResult.reasonVi}`,
+        {
+          workflowId: entry.workflowId,
+          stepIndex,
+          hintVi: evalResult.hintVi ?? evalResult.reasonVi,
+          // Vòng 9 (2f): chỉ truyền hintKey khi hint hiển thị là lý do guard
+          // đã dịch (không có hintVi riêng) — khớp logic GuideNextActionCard.
+          hintKey: evalResult.hintVi ? undefined : evalResult.reasonKey,
+          hintParams: evalResult.hintVi ? undefined : evalResult.reasonParams,
+        },
+        // Vòng 9 (2g): như trên; khi hint là hintVi riêng (không có key)
+        // thì UI fallback về summaryVi kèm tag "(vi)".
+        'log.wfHint',
+        {
+          wf: entry.workflowId,
+          step: stepIndex,
+          reasonKey: evalResult.hintVi ? undefined : evalResult.reasonKey,
+          reasonParams: evalResult.hintVi ? undefined : evalResult.reasonParams,
+        },
       );
       st.hintShownStep = stepIndex;
     }
@@ -9644,9 +12000,25 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       stepIndex,
       totalSteps: progress.totalSteps,
       titleVi: rec.titleVi,
+      titleEn: rec.titleEn,
       actionVerbVi: rec.actionVerbVi,
       instructionVi: rec.instructionVi,
       hintVi: showHint ? (evalResult.hintVi ?? null) : null,
+      // Vòng 7 (C) tích hợp: truyền reasonKey để card hiển thị lý do guard
+      // đã dịch theo ngôn ngữ hiện tại; không có thì card fallback hintVi.
+      reasonKey: evalResult.reasonKey,
+      reasonParams: evalResult.reasonParams,
+      // Vòng 10 (3): truyền key hướng dẫn sang card. hintKey/rhoHintKey chỉ
+      // truyền khi hint được phép hiện (kẹt) — giữ đúng ngưỡng hiện hint;
+      // khi chưa kẹt, card vẫn hiện lý do guard đã dịch qua reasonKey.
+      instructionKey: rec.instructionKey,
+      instructionParams: rec.instructionParams,
+      actionKey: rec.actionKey,
+      actionParams: rec.actionParams,
+      hintKey: showHint ? evalResult.hintKey : undefined,
+      hintParams: showHint ? evalResult.hintParams : undefined,
+      rhoHintKey: showHint ? rec.rhoHintKey : undefined,
+      rhoHintParams: showHint ? rec.rhoHintParams : undefined,
     };
     const json = JSON.stringify(next);
     if (st.lastCardJson !== json) {
@@ -9655,8 +12027,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     }
   }, [guidePilotActive]);
 
-  // Vòng 5 (A): đồng hồ 500 ms cho pilot — chỉ chạy khi đòn bẩy đang trên bàn
-  // (đo fail liên tục ≥ 30 s; effect đồng bộ scene không chạy theo thời gian).
+  // Vòng 5 (A): đồng hồ 500 ms cho pilot — chỉ chạy khi trigger của một
+  // workflow thí điểm đang trên bàn (đo fail liên tục ≥ 30 s; effect đồng
+  // bộ scene không chạy theo thời gian).
   useEffect(() => {
     if (!guidePilotActive) return;
     const id = window.setInterval(() => refreshGuidePilot(false), 500);
@@ -9726,9 +12099,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
           // Vòng 5 (A): thí điểm WF-08 — tối đa 3 tia, chỉ ứng viên khớp
           // requiredArchetypes của bước hiện tại (qua matchesRequiredArchetype).
+          // Vòng 15 (B): áp cho mọi workflow thí điểm (WF-08/WF-01/WF-12).
           // Khi không có pilot thì giữ như cũ (tối đa 12 tia).
           const pilotStep =
-            experimentWorkflowEngine.getActiveWorkflow()?.workflowId === 'WF-08'
+            isPilotWorkflow(experimentWorkflowEngine.getActiveWorkflow()?.workflowId)
               ? experimentWorkflowEngine.getCurrentStep()
               : null;
           const shownCandidates = pilotStep
@@ -9859,12 +12233,20 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     // Đồng bộ Mạng Nơ-ron Tri thức Nhận thức 3 Tầng & Bus truyền tin nhân quả liên thiết bị
     cognitiveNeuralEngine.syncSceneInstances(instances, assetsMap);
     neuralConnectionEngine.syncSceneSignals(instances, assetsMap);
+    // Vòng 9 (2e): canvas hologram/EUREKA vẽ theo ngôn ngữ hiện tại — effect
+    // này có lang trong deps nên đổi ngôn ngữ sẽ chạy lại và cập nhật renderer.
+    epistemicHologramRenderer.setLanguage(lang);
     epistemicHologramRenderer.updateHolograms(
       cognitiveNeuralEngine.getActiveVariableTags(),
       cognitiveNeuralEngine.isEpistemicLayerEnabled,
     );
 
     updateProjectedOverlays();
+    // Vòng 19 (§6.9): tia vừa tạo lại giữ đúng độ mờ theo trạng thái kéo hiện tại.
+    setBeamGroupDimmed(
+      neuralSynapseBeamGroupRef.current,
+      dragStateRef.current.isDragging,
+    );
     requestRenderRef.current();
 
     // Vòng 5 (A): đánh giá bước chỉ dẫn tại cùng điểm đồng bộ này (debounce 500 ms).
@@ -9881,6 +12263,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     isNeuralGuideEnabled,
     updateProjectedOverlays,
     refreshGuidePilot,
+    lang,
   ]);
 
   // Smooth Camera Actions for the Vertical Right Toolbar (Section 4.D)
@@ -9946,7 +12329,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         cameraGoalPosRef.current = new THREE.Vector3(0.0, 2.85, 5.8);
         cameraGoalTargetRef.current = new THREE.Vector3(0.0, 0.65, 0.0);
         onNotify(
-          'Chế độ Xem Toàn Phòng 12.0 × 8.0 × 3.6 m: Quan sát gốc O(0,0,0) ở góc bàn cố định và lưới không gian.',
+          translate(langRef.current, 'vp.n.roomMode'),
           'info',
         );
       } else {
@@ -9957,7 +12340,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         onSelectInstanceRef.current(null);
         setViewportContextMenu(null);
         onNotify(
-          'Đã đưa góc nhìn về Mặc định chính giữa — hiển thị trọn vẹn toàn bộ bàn thí nghiệm (2.40 × 0.98 m) trong khung mô phỏng.',
+          translate(langRef.current, 'vp.n.defaultView'),
           'info',
         );
       }
@@ -9979,7 +12362,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     link.download = `openlab3d-${Date.now()}.png`;
     link.href = dataUrl;
     link.click();
-    onNotify('Đã chụp và lưu ảnh bàn thí nghiệm 3D (.png).', 'success');
+    onNotify(t('vp.n.photoSaved'), 'success');
   };
 
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
@@ -10014,12 +12397,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     raycaster.setFromCamera(ndc, camera);
     const hit = raycaster.ray.intersectPlane(_rayPlane, _dropPoint);
     if (hit) {
-      const clampedX = Number(
-        THREE.MathUtils.clamp(_dropPoint.x, -BENCH_LIMIT_X, BENCH_LIMIT_X).toFixed(3),
-      );
-      const clampedZ = Number(
-        THREE.MathUtils.clamp(_dropPoint.z, -BENCH_LIMIT_Z, BENCH_LIMIT_Z).toFixed(3),
-      );
+      // Vòng 9 (1): kẹp điểm thả theo bbox asset đang thả.
+      const [clampedX, clampedZ] = clampDropPoint(_dropPoint.x, _dropPoint.z, assetId);
       onDropAssetIntoScene(assetId, [clampedX, 0, clampedZ]);
     } else {
       onDropAssetIntoScene(assetId, [0, 0, 0.08]);
@@ -10033,6 +12412,50 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       : activeInstance
         ? assetsMap.get(activeInstance.assetId) ?? null
         : null;
+
+  // =====================================================================
+  // Vòng 19 (1): hàng đợi Z2 — một pill tại một thời điểm (§4.2b).
+  // Ưu tiên: lỗi > wire > dock > Eureka > toast thành công > toast thông tin.
+  // Toast từ App vào chung hàng đợi (tối đa 2, tự tắt 4 s/8 s ở App).
+  // =====================================================================
+  type Z2SlotItem = Z2QueueItem & {
+    kind: 'error' | 'wire' | 'dock' | 'eureka' | 'toast';
+    toast?: { id: string; message: string; tone: 'info' | 'success' | 'warning' | 'error' };
+  };
+  const z2Items: Z2SlotItem[] = [];
+  if (simulatedError) {
+    z2Items.push({ id: 'sim-error', priority: 'error', kind: 'error' });
+  }
+  if (pendingWireConnection) {
+    z2Items.push({ id: 'wire', priority: 'wire', kind: 'wire' });
+  }
+  if (activeDockHint) {
+    z2Items.push({ id: 'dock', priority: 'dock', kind: 'dock' });
+  }
+  if (
+    viewMode === 'lab-scene' &&
+    Boolean(isNeuralGuideEnabled ?? neuralConnectionEngine.isGuideEnabled) &&
+    neuralCausalInferences.length > 0 &&
+    !annotationPrefs.annotationsHidden
+  ) {
+    z2Items.push({ id: 'eureka', priority: 'eureka', kind: 'eureka' });
+  }
+  for (const toastItem of toasts) {
+    z2Items.push({
+      id: `toast-${toastItem.id}`,
+      priority:
+        toastItem.tone === 'error'
+          ? 'error'
+          : toastItem.tone === 'success'
+            ? 'toast-success'
+            : 'toast-info',
+      kind: 'toast',
+      toast: toastItem,
+    });
+  }
+  const z2Sorted = sortZ2Queue(z2Items);
+  const z2Active = z2Sorted[0] ?? null;
+  const z2QueuedCount = z2Sorted.length - 1;
 
   return (
     <div
@@ -10056,13 +12479,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         >
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-xs font-bold whitespace-nowrap">
-              Không gian Thí nghiệm 3D (Chế độ Giáo viên)
+              {t('vp.u.teacherMode')}
             </span>
             <span className="opacity-60" aria-hidden="true">
               ·
             </span>
             <span className="text-xs text-[#00BCEB] font-mono truncate">
-              {environment.name.vi}
+              {environment.name[lang]}
             </span>
           </div>
 
@@ -10083,7 +12506,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     : 'text-[#64748B] hover:text-[#1E6BFF]'
                 }`}
               >
-                Toàn bộ phòng Lab
+                {t('vp.u.wholeRoom')}
               </button>
               <button
                 type="button"
@@ -10094,7 +12517,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     : 'text-[#64748B] hover:text-[#1E6BFF]'
                 }`}
               >
-                Xem đơn lẻ
+                {t('vp.u.singleView')}
               </button>
             </div>
 
@@ -10108,12 +12531,31 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               }`}
             >
               <RotateCcw className="w-3.5 h-3.5 text-[#00BCEB]" />
-              <span>Đặt lại cảnh</span>
+              <span>{t('vp.u.resetScene')}</span>
+            </button>
+
+            {/* Vòng 7 (B): Hiện/ẩn danh sách vật (mô tả cảnh, WCAG 1.1.1). */}
+            <button
+              type="button"
+              onClick={() => setIsSceneSummaryVisible((v) => !v)}
+              aria-expanded={isSceneSummaryVisible}
+              aria-controls={SCENE_SUMMARY_LIST_ID}
+              title={isSceneSummaryVisible ? t('vp.t.hideList') : t('vp.t.showList')}
+              className={`px-2.5 py-1 text-xs font-semibold border rounded transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+                isDarkMode
+                  ? 'bg-[#1A273D] hover:bg-[#243552] border-[#263854] text-slate-100'
+                  : 'bg-[#E6EEF8] hover:bg-[#D5E0ED] border-[#C4D5E8] text-[#12346B]'
+              }`}
+            >
+              <List className="w-3.5 h-3.5 text-[#00BCEB]" />
+              <span>{isSceneSummaryVisible ? t('vp.t.hideList') : t('vp.u.listObjects')}</span>
             </button>
 
             <button
               type="button"
               onClick={onToggleFullscreen}
+              aria-label={isFullscreen ? t('vp.a.exitFs') : t('vp.a.openFs')}
+              title={isFullscreen ? t('vp.a.exitFs') : t('vp.a.openFs')}
               className={`p-1.5 border rounded transition-colors ${
                 isDarkMode
                   ? 'bg-[#1A273D] hover:bg-[#243552] border-[#263854] text-slate-100'
@@ -10132,11 +12574,72 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
       {/* Main WebGL Canvas Stage */}
       <div className="relative flex-1 w-full h-full overflow-hidden">
+        {/* Vòng 7 (B) — WCAG 1.1.1: live region riêng (chỉ sự kiện rời rạc,
+            tối đa 1 thông báo/500 ms), đặt trước vùng tóm tắt để vùng tóm tắt
+            nằm ngay trước mount div. */}
+        <div aria-live="polite" id={SCENE_LIVE_REGION_ID} className="sr-only">
+          {sceneLiveMessage}
+        </div>
+        {/* Vòng 7 (B): tóm tắt cảnh cho trình đọc màn hình — text debounce
+            500 ms, KHÔNG đặt aria-live (tránh spam khi kéo). Mount div trỏ
+            tới qua aria-describedby. PHƯƠNG ÁN DỰ PHÒNG (chỉ ghi chú, không
+            code 2 phương án): nếu kiểm chứng thấy trình đọc màn hình bị kẹt
+            ở role="application" (chế độ application nuốt phím điều hướng),
+            đổi role="application" thành role="region". */}
+        <div id={SCENE_SUMMARY_ID} className="sr-only">
+          <p>
+            {t('vp.u.summaryCount', { n: sceneSummaryLines.length })}
+          </p>
+          <ul>
+            {sceneSummaryLines.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+        </div>
         <div
           ref={mountRef}
           className="w-full h-full"
+          role="application"
           aria-label="OpenLab 3D Interactive WebGL Viewport"
+          aria-describedby={SCENE_SUMMARY_ID}
+          tabIndex={0}
         />
+
+        {/* Vòng 7 (B): nút toggle danh sách vật — chế độ học sinh không có
+            toolbar trên nên dùng nút nổi góc phải viewport. */}
+        {isStudentMode && (
+          <button
+            type="button"
+            onClick={() => setIsSceneSummaryVisible((v) => !v)}
+            aria-expanded={isSceneSummaryVisible}
+            aria-controls={SCENE_SUMMARY_LIST_ID}
+            title={isSceneSummaryVisible ? t('vp.t.hideList') : t('vp.t.showList')}
+            className="absolute top-2 right-2 z-20 px-2.5 py-1 text-xs font-semibold border rounded flex items-center gap-1.5 bg-[#0B1930]/80 hover:bg-[#0B1930] border-white/30 text-slate-100 backdrop-blur-md cursor-pointer"
+          >
+            <List className="w-3.5 h-3.5" />
+            <span>{isSceneSummaryVisible ? t('vp.t.hideList') : t('vp.u.listObjects')}</span>
+          </button>
+        )}
+
+        {/* Vòng 7 (B): danh sách vật nhìn thấy được cạnh viewport — mỗi dòng
+            là <button> chọn vật; không đặt aria-live trên danh sách này. */}
+        {isSceneSummaryVisible && (
+          <div
+            className={`absolute right-2 z-20 w-72 max-w-[86vw] max-h-[70%] overflow-auto rounded-xl border border-[#263854] bg-[#0B1930]/90 text-slate-100 shadow-lg backdrop-blur-md ${
+              isStudentMode ? 'top-12' : 'top-2'
+            }`}
+          >
+            <div className="px-2.5 pt-2 pb-1 text-[11px] font-black uppercase tracking-wider text-sky-300">
+              {t('vp.u.listOnBench', { n: sceneSummaryLiveCount })}
+            </div>
+            <SceneSummaryList
+              instances={instances}
+              assetsMap={assetsMap}
+              selectedInstanceId={selectedInstanceId}
+              onSelectInstance={onSelectInstance}
+            />
+          </div>
+        )}
 
         {/* Top-Left Compact Bench-Corner O-XYZ Coordinates (Chỉ hiển thị ở chế độ Kỹ thuật/Giáo viên để tránh làm rối học sinh THCS) */}
         <div
@@ -10154,13 +12657,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               className="h-6 px-2 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[10.5px] font-sans font-extrabold flex items-center justify-center gap-1 cursor-pointer transition-all shadow-xs"
               title={
                 isCompassHudExpanded
-                  ? 'Ẩn thanh công cụ hệ trục XYZ và khung lưới 3D'
-                  : 'Mở thanh công cụ hệ trục XYZ và khung lưới 3D'
+                  ? t('vp.t.hideAxesBar')
+                  : t('vp.t.openAxesBar')
               }
-              aria-label="La bàn 3D XYZ"
+              aria-label={t('vp.a.compass')}
             >
               <Compass className="w-3.5 h-3.5 text-white shrink-0" />
-              {isCompassHudExpanded && <span>Ẩn</span>}
+              {isCompassHudExpanded && <span>{t('side.hide')}</span>}
             </button>
 
             {isCompassHudExpanded && (
@@ -10201,7 +12704,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         ? 'bg-[#1E6BFF]/55 border-[#38BDF8] text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]'
                         : 'bg-white/10 hover:bg-white/20 border-white/25 text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]'
                     }`}
-                    title="Bật/Tắt Hệ trục tọa độ O-XYZ tại góc bàn"
+                    title={t('vp.t.axes')}
                   >
                     XYZ
                   </button>
@@ -10217,9 +12720,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         ? 'bg-[#00BCEB]/55 border-[#7DD3FC] text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]'
                         : 'bg-white/10 hover:bg-white/20 border-white/25 text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]'
                     }`}
-                    title="Bật/Tắt Lưới ô bàn (1 ô = 5 cm)"
+                    title={t('vp.t.gridCell')}
                   >
-                    Lưới
+                    {t('vp.u.grid')}
                   </button>
                   <button
                     type="button"
@@ -10233,7 +12736,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         ? 'bg-emerald-500/55 border-emerald-300 text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]'
                         : 'bg-white/10 hover:bg-white/20 border-white/25 text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]'
                     }`}
-                    title="Bật/Tắt Lưới không gian 3D (XZ & YZ)"
+                    title={t('vp.t.grid3d')}
                   >
                     3D
                   </button>
@@ -10261,8 +12764,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               className="p-0.5 rounded-[5px] bg-white/15 hover:bg-[#1E6BFF]/70 border border-white/25 text-white cursor-pointer transition-colors"
               title={
                 clockState.simulationClock.status === 'running'
-                  ? 'Tạm dừng đồng hồ mô phỏng'
-                  : 'Tiếp tục đồng hồ mô phỏng'
+                  ? t('vp.u.pauseClock')
+                  : t('vp.u.resumeClock')
               }
             >
               {clockState.simulationClock.status === 'running' ? (
@@ -10282,7 +12785,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 type="button"
                 onClick={handleStopVideoRecording}
                 className="h-9 px-2.5 rounded-[9px] bg-red-900/28 backdrop-blur-md border border-red-400/75 text-white font-mono text-[11.5px] font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer"
-                title="Dừng ghi hình"
+                title={t('vp.t.stopRec')}
               >
                 <span className="w-2 h-2 rounded-full bg-red-400 animate-ping" />
                 <span>{formatRecTime(recordingElapsedSec)}</span>
@@ -10295,13 +12798,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               type="button"
               onClick={() => handleFocusCameraPreset('bench-close')}
               className="h-9 px-2.5 rounded-[9px] bg-[#081528]/18 hover:bg-[#081528]/35 backdrop-blur-md border border-white/35 text-white text-[12px] font-extrabold flex items-center gap-1 shadow-[0_4px_14px_rgba(0,0,0,0.28)] cursor-pointer transition-colors"
-              title="Đặt lại góc nhìn chuẩn bàn thí nghiệm"
-              aria-label="Góc nhìn chuẩn"
+              title={t('vp.t.resetViewStd')}
+              aria-label={t('vp.a.stdView')}
             >
               <RotateCcw className="w-4 h-4 text-[#38BDF8] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]" />
               {isDetailedGuideOn && (
                 <span className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
-                  Góc chuẩn
+                  {t('vp.u.stdAngle')}
                 </span>
               )}
             </button>
@@ -10319,11 +12822,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   : 'bg-[#081528]/18 hover:bg-[#081528]/35 border-white/35 text-slate-300'
               }`}
               title={
-                showLabels
-                  ? 'Số đo thông minh: Đang BẬT (Rà chuột để xem số đo — Chạm để tắt)'
-                  : 'Số đo thông minh: Đang TẮT (Chạm để bật)'
+                showLabels ? t('vp.u.smartOn') : t('vp.u.smartOff')
               }
-              aria-label="Bật hoặc tắt số đo thiết bị"
+              aria-label={t('vp.a.toggleMeasure')}
               aria-pressed={showLabels}
             >
               <Tag
@@ -10331,7 +12832,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   showLabels ? 'text-[#5EEAD4]' : 'text-slate-400'
                 } drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]`}
               />
-              <span>{showLabels ? 'Số đo' : 'Tắt'}</span>
+              <span>{showLabels ? t('vp.u.measure') : t('vp.u.off')}</span>
             </button>
 
             {/* Nút Bật/Tắt chú thích trên từng dụng cụ (?) */}
@@ -10344,12 +12845,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   : 'bg-[#081528]/18 hover:bg-[#081528]/35 border-white/35 text-amber-300'
               }`}
               title={
-                isDetailedGuideOn
-                  ? 'Đang BẬT hiển thị tên trên đầu từng dụng cụ (Chạm để ẩn)'
-                  : 'Bật hiển thị tên & chú thích trên đầu từng dụng cụ'
+                isDetailedGuideOn ? t('vp.u.labelsOn') : t('vp.u.labelsOff')
               }
               aria-pressed={isDetailedGuideOn}
-              aria-label="Bật hoặc tắt chú thích trên từng dụng cụ"
+              aria-label={t('vp.a.toggleLabels')}
             >
               <HelpCircle className="w-4 h-4 text-amber-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]" />
             </button>
@@ -10360,11 +12859,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               onClick={() => setIsMobileToolsOpen((v) => !v)}
               className="h-8 px-2 rounded-[7px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[11.5px] font-extrabold flex items-center gap-1 shadow-sm transition-colors cursor-pointer"
               aria-expanded={isMobileToolsOpen}
-              aria-label={isMobileToolsOpen ? 'Ẩn Công cụ 3D' : 'Mở Công cụ 3D'}
-              title={isMobileToolsOpen ? 'Ẩn thanh công cụ 3D' : 'Mở thanh công cụ 3D'}
+              aria-label={isMobileToolsOpen ? t('vp.a.hideTools') : t('vp.a.openTools')}
+              title={isMobileToolsOpen ? t('vp.t.hideToolsBar') : t('vp.t.openToolsBar')}
             >
               <Sliders className="w-3.5 h-3.5 text-white" />
-              <span>{isMobileToolsOpen ? 'Ẩn' : 'Mở'}</span>
+              <span>{isMobileToolsOpen ? t('side.hide') : t('bot.dockOpenShort')}</span>
               {isMobileToolsOpen ? (
                 <ChevronUp className="w-3.5 h-3.5 text-white" />
               ) : (
@@ -10388,10 +12887,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       ? 'bg-[#1E6BFF]/45 border-[#38BDF8] text-white'
                       : 'bg-slate-950/20 border-white/25 text-white'
                   }`}
-                  title="Di chuyển thiết bị"
+                  title={t('vp.a.moveDevice')}
                 >
                   <Move className="w-4 h-4 text-[#38BDF8]" />
-                  {isDetailedGuideOn && <span>Di chuyển</span>}
+                  {isDetailedGuideOn && <span>{t('vp.u.move')}</span>}
                 </button>
 
                 <button
@@ -10406,10 +12905,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       ? 'bg-[#1E6BFF]/45 border-[#38BDF8] text-white'
                       : 'bg-slate-950/20 border-white/25 text-white'
                   }`}
-                  title="Xoay vật thể"
+                  title={t('vp.t.rotate')}
                 >
                   <RotateCw className="w-4 h-4 text-[#38BDF8]" />
-                  {isDetailedGuideOn && <span>Xoay</span>}
+                  {isDetailedGuideOn && <span>{t('vp.u.rotate')}</span>}
                 </button>
 
                 <button
@@ -10420,30 +12919,30 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       ? 'bg-[#1E6BFF]/45 border-[#38BDF8] text-white'
                       : 'bg-slate-950/20 border-white/25 text-white'
                   }`}
-                  title="Nhìn từ trên xuống"
+                  title={t('vp.a.topView')}
                 >
                   <Eye className="w-4 h-4 text-[#38BDF8]" />
-                  {isDetailedGuideOn && <span>Nhìn trên</span>}
+                  {isDetailedGuideOn && <span>{t('vp.u.top')}</span>}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => handleSmoothZoom(0.8)}
                   className="py-2 px-1.5 rounded-[8px] bg-slate-950/20 border border-white/25 text-white text-[11px] font-extrabold flex flex-col items-center gap-1 cursor-pointer backdrop-blur-sm"
-                  title="Phóng to"
+                  title={t('vp.a.zoomIn')}
                 >
                   <ZoomIn className="w-4 h-4 text-[#38BDF8]" />
-                  {isDetailedGuideOn && <span>Phóng to</span>}
+                  {isDetailedGuideOn && <span>{t('vp.a.zoomIn')}</span>}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => handleSmoothZoom(1.25)}
                   className="py-2 px-1.5 rounded-[8px] bg-slate-950/20 border border-white/25 text-white text-[11px] font-extrabold flex flex-col items-center gap-1 cursor-pointer backdrop-blur-sm"
-                  title="Thu nhỏ"
+                  title={t('vp.a.zoomOut')}
                 >
                   <ZoomOut className="w-4 h-4 text-[#38BDF8]" />
-                  {isDetailedGuideOn && <span>Thu nhỏ</span>}
+                  {isDetailedGuideOn && <span>{t('vp.a.zoomOut')}</span>}
                 </button>
 
                 <button
@@ -10454,11 +12953,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       ? 'bg-emerald-900/30 border-emerald-400/75 text-[#5EEAD4]'
                       : 'bg-slate-950/20 border-white/25 text-slate-200'
                   }`}
-                  title="Bật/tắt thông số nổi trên dụng cụ"
+                  title={t('vp.t.toggleFloat')}
                 >
                   <Tag className="w-4 h-4" />
                   {isDetailedGuideOn && (
-                    <span>{showLabels ? 'Số đo: Bật' : 'Số đo: Tắt'}</span>
+                    <span>{showLabels ? t('vp.u.measureOn') : t('vp.u.measureOff')}</span>
                   )}
                 </button>
               </div>
@@ -10479,7 +12978,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       ? 'bg-[#1E6BFF]/45 border-[#38BDF8] text-white'
                       : 'bg-slate-950/20 border-white/25 text-white'
                   }`}
-                  title="Lưới & Tọa độ XYZ"
+                  title={t('vp.t.gridAxes')}
                 >
                   <Grid className="w-3.5 h-3.5 text-[#38BDF8]" />
                   {isDetailedGuideOn && <span>XYZ</span>}
@@ -10491,8 +12990,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     const nextMuted = labSoundEngine.toggleMute();
                     onNotify(
                       !nextMuted
-                        ? 'Đã BẬT âm thanh hiện tượng thực tế.'
-                        : 'Đã TẮT âm thanh hiện tượng.',
+                        ? t('vp.n.soundOn')
+                        : t('vp.n.soundOff'),
                       'info',
                     );
                   }}
@@ -10501,14 +13000,14 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       ? 'bg-emerald-900/30 border-emerald-400/75 text-[#4ADE80]'
                       : 'bg-slate-950/20 border-white/25 text-slate-200'
                   }`}
-                  title="Bật/tắt âm thanh"
+                  title={t('vp.a.toggleSound')}
                 >
                   {!isSoundMuted ? (
                     <Volume2 className="w-3.5 h-3.5 text-[#22C55E]" />
                   ) : (
                     <VolumeX className="w-3.5 h-3.5" />
                   )}
-                  {isDetailedGuideOn && <span>Âm</span>}
+                  {isDetailedGuideOn && <span>{t('vp.u.sound')}</span>}
                 </button>
 
                 <button
@@ -10519,7 +13018,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     else handleStopVideoRecording();
                   }}
                   className="py-2 px-1.5 rounded-[7px] bg-red-900/28 border border-red-400/75 text-white text-[11px] font-extrabold flex flex-col items-center justify-center gap-1 cursor-pointer"
-                  title="Ghi hình 3D"
+                  title={t('vp.t.record3d')}
                 >
                   <Video className="w-3.5 h-3.5 text-red-200" />
                   {isDetailedGuideOn && <span>REC</span>}
@@ -10532,24 +13031,24 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     setShowEnvSpecModal(true);
                   }}
                   className="py-2 px-1.5 rounded-[7px] bg-slate-950/20 border border-white/25 text-white text-[11px] font-extrabold flex flex-col items-center justify-center gap-1 cursor-pointer"
-                  title="Biến vật lý môi trường"
+                  title={t('vp.t.envVars')}
                 >
                   <Compass className="w-3.5 h-3.5 text-[#38BDF8]" />
-                  {isDetailedGuideOn && <span>Môi trường</span>}
+                  {isDetailedGuideOn && <span>{t('vp.u.env')}</span>}
                 </button>
               </div>
 
               {/* Thanh tăng/giảm cỡ chữ số đo trên Mobile */}
               <div className="pt-1.5 border-t border-white/20 flex items-center justify-between gap-1.5">
                 <span className="text-[11px] font-extrabold text-emerald-300">
-                  Cỡ chữ số đo:
+                  {t('vp.u.fontSizeLbl')}
                 </span>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => adjustReadoutFontScale(-0.1)}
                     className="px-2 py-1 rounded-[6px] bg-slate-900/80 hover:bg-slate-800 border border-white/25 text-white font-mono text-[11px] font-extrabold cursor-pointer"
-                    title="Giảm cỡ chữ thông số đo"
+                    title={t('vp.t.decFontT')}
                   >
                     A-
                   </button>
@@ -10557,7 +13056,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     type="button"
                     onClick={() => updateReadoutFontScale(1.25)}
                     className="px-2 py-1 rounded-[6px] bg-emerald-950/80 border border-emerald-400/70 text-[#5EEAD4] font-mono text-[11px] font-extrabold tabular-nums cursor-pointer"
-                    title="Nhấn để đặt lại cỡ chữ số đo chuẩn (125%)"
+                    title={t('vp.t.resetFont')}
                   >
                     {Math.round(readoutFontScale * 100)}%
                   </button>
@@ -10565,7 +13064,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     type="button"
                     onClick={() => adjustReadoutFontScale(0.1)}
                     className="px-2 py-1 rounded-[6px] bg-slate-900/80 hover:bg-slate-800 border border-white/25 text-white font-mono text-[11px] font-extrabold cursor-pointer"
-                    title="Tăng cỡ chữ thông số đo"
+                    title={t('vp.t.incFontT')}
                   >
                     A+
                   </button>
@@ -10584,11 +13083,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 type="button"
                 onClick={() => handleFocusCameraPreset('bench-close')}
                 className="h-7 px-2 rounded-[7px] bg-[#081528]/35 hover:bg-cyan-500/35 backdrop-blur-md border border-cyan-300/75 text-cyan-100 flex items-center gap-1 shadow-[0_4px_14px_rgba(0,0,0,0.28)] transition-colors cursor-pointer text-[11px] font-bold tracking-tight"
-                title="Đưa góc nhìn về chính giữa để thấy toàn bộ bàn thí nghiệm nằm gọn trong khung mô phỏng"
-                aria-label="Mặc định thấy toàn bộ bàn thí nghiệm"
+                title={t('vp.t.centerView')}
+                aria-label={t('vp.a.defaultView')}
               >
                 <RotateCcw className="w-3.5 h-3.5 text-cyan-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]" />
-                <span>Mặc định</span>
+                <span>{t('prev.defaultBtn')}</span>
               </button>
 
               {/* Nút Trong Suốt: Bật / Tắt Số Đo Thông Minh */}
@@ -10599,8 +13098,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   labSoundEngine.play('ui-toggle', 0.8);
                   onNotify(
                     showLabels
-                      ? 'Đã TẮT số đo thiết bị (Không gian 3D hoàn toàn sạch sẽ, không che khuất).'
-                      : 'Đã BẬT số đo thông minh (Rà chuột tới thiết bị để xem giá trị đo — Phím L).',
+                      ? t('vp.n.measureOff')
+                      : t('vp.n.measureOn'),
                     'info',
                   );
                 }}
@@ -10611,8 +13110,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 }`}
                 title={
                   showLabels
-                    ? 'Số đo thông minh: ĐANG BẬT (Rà chuột tới mới hiển thị giá trị & đơn vị — Phím tắt: L)'
-                    : 'Số đo thông minh: ĐANG TẮT (Nhấn để bật hiển thị khi rà chuột — Phím tắt: L)'
+                    ? t('vp.u.smartOnT')
+                    : t('vp.u.smartOffT')
                 }
                 aria-pressed={showLabels}
               >
@@ -10621,7 +13120,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     showLabels ? 'text-[#5EEAD4]' : 'text-slate-400'
                   } drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]`}
                 />
-                <span>{showLabels ? 'Số đo: Rà chuột' : 'Số đo: Tắt'}</span>
+                <span>{showLabels ? t('vp.u.measureHover') : t('vp.u.measureOff')}</span>
               </button>
 
               {/* 2. Bật / Tắt chú thích tên trên đầu từng dụng cụ (?) */}
@@ -10635,8 +13134,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 }`}
                 title={
                   isDetailedGuideOn
-                    ? 'Đang BẬT hiển thị tên trên từng dụng cụ (Nhấn để ẩn bớt chữ)'
-                    : 'Bật hiển thị tên & chú thích trên đầu từng dụng cụ'
+                    ? t('vp.u.labelsOnT')
+                    : t('vp.u.labelsOff')
                 }
                 aria-pressed={isDetailedGuideOn}
               >
@@ -10651,11 +13150,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   if (!nextMuted) {
                     labSoundEngine.play('probe-measure', { value: 7.0 });
                     onNotify(
-                      'Đã BẬT âm thanh hiện tượng thực tế (rót nước, thả vật, cân điện tử, tia laser, cảm ứng điện từ...).',
+                      t('vp.n.soundOnLong'),
                       'success',
                     );
                   } else {
-                    onNotify('Đã TẮT âm thanh hiện tượng phòng thí nghiệm.', 'info');
+                    onNotify(t('vp.n.soundOffLong'), 'info');
                   }
                 }}
                 className={`w-7 h-7 rounded-[7px] backdrop-blur-md border flex items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.28)] transition-colors cursor-pointer ${
@@ -10665,10 +13164,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 }`}
                 title={
                   !isSoundMuted
-                    ? 'Âm thanh hiện tượng đang BẬT (Nhấn để tắt)'
-                    : 'Âm thanh hiện tượng đang TẮT (Nhấn để bật)'
+                    ? t('vp.u.soundOnT')
+                    : t('vp.u.soundOffT')
                 }
-                aria-label="Bật hoặc tắt âm thanh"
+                aria-label={t('vp.a.toggleSound')}
               >
                 {!isSoundMuted ? (
                   <Volume2 className="w-3.5 h-3.5 text-[#4ADE80] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]" />
@@ -10694,7 +13193,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     type="button"
                     onClick={handleStopVideoRecording}
                     className="w-6.5 h-6.5 rounded-[6px] bg-emerald-500/75 hover:bg-emerald-500 text-white flex items-center justify-center cursor-pointer"
-                    title="Dừng ghi hình & Xuất Video"
+                    title={t('vp.t.stopRecExport')}
                   >
                     <Square className="w-3.5 h-3.5 fill-current" />
                   </button>
@@ -10710,11 +13209,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     type="button"
                     onClick={() => handleFocusCameraPreset('bench-close')}
                     className="h-7 px-2 rounded-[7px] bg-[#081528]/35 hover:bg-cyan-500/35 backdrop-blur-md border border-cyan-300/75 text-cyan-100 flex items-center gap-1 shadow-[0_4px_14px_rgba(0,0,0,0.28)] transition-colors cursor-pointer text-[11px] font-bold tracking-tight"
-                    title="Đưa góc nhìn về chính giữa để thấy toàn bộ bàn thí nghiệm nằm gọn trong khung mô phỏng"
-                    aria-label="Mặc định thấy toàn bộ bàn thí nghiệm"
+                    title={t('vp.t.centerView')}
+                    aria-label={t('vp.a.defaultView')}
                   >
                     <RotateCcw className="w-3.5 h-3.5 text-cyan-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]" />
-                    <span>Mặc định (Toàn bàn)</span>
+                    <span>{t('vp.u.defaultWhole')}</span>
                   </button>
 
                   {/* Nút Trong Suốt: Bật / Tắt Số Đo Thông Minh */}
@@ -10725,8 +13224,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       labSoundEngine.play('ui-toggle', 0.8);
                       onNotify(
                         showLabels
-                          ? 'Đã TẮT số đo thiết bị (Không gian 3D hoàn toàn sạch sẽ, không che khuất).'
-                          : 'Đã BẬT số đo thông minh (Rà chuột tới thiết bị để xem giá trị đo — Phím L).',
+                          ? t('vp.n.measureOff')
+                          : t('vp.n.measureOn'),
                         'info',
                       );
                     }}
@@ -10737,8 +13236,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     }`}
                     title={
                       showLabels
-                        ? 'Số đo thông minh: ĐANG BẬT (Rà chuột tới mới hiển thị giá trị & đơn vị — Phím tắt: L)'
-                        : 'Số đo thông minh: ĐANG TẮT (Nhấn để bật hiển thị khi rà chuột — Phím tắt: L)'
+                        ? t('vp.u.smartOnT')
+                        : t('vp.u.smartOffT')
                     }
                     aria-pressed={showLabels}
                   >
@@ -10747,13 +13246,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         showLabels ? 'text-[#5EEAD4]' : 'text-slate-400'
                       } drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]`}
                     />
-                    <span>{showLabels ? 'Số đo: Rà chuột' : 'Số đo: Tắt'}</span>
+                    <span>{showLabels ? t('vp.u.measureHover') : t('vp.u.measureOff')}</span>
                   </button>
 
                   {/* Cụm nút Tăng / Giảm cỡ chữ số đo trên dụng cụ (A- | % | A+) */}
                   <div
                     className="h-7 px-1 rounded-[7px] bg-[#081528]/45 backdrop-blur-md border border-emerald-400/75 flex items-center gap-0.5 shadow-[0_4px_14px_rgba(0,0,0,0.28)]"
-                    title="Tăng / Giảm cỡ chữ số đo hiển thị trên các dụng cụ thí nghiệm"
+                    title={t('vp.t.fontSize')}
                   >
                     <button
                       type="button"
@@ -10762,8 +13261,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         adjustReadoutFontScale(-0.1);
                       }}
                       className="h-5 px-1.5 rounded-[5px] bg-slate-900/80 hover:bg-emerald-600/60 border border-white/20 text-white font-mono text-[11px] font-black cursor-pointer transition-colors"
-                      title="Giảm cỡ chữ số đo (A-)"
-                      aria-label="Giảm cỡ chữ số đo"
+                      title={t('vp.t.decFontA')}
+                      aria-label={t('vp.a.decFont')}
                     >
                       A-
                     </button>
@@ -10774,7 +13273,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         else updateReadoutFontScale(1.25);
                       }}
                       className="h-5 px-1.5 rounded-[5px] hover:bg-white/10 text-[#5EEAD4] font-mono text-[11px] font-extrabold tabular-nums cursor-pointer"
-                      title="Cỡ chữ số đo hiện tại (Nhấn để đặt lại chuẩn 125%)"
+                      title={t('vp.t.curFont')}
                     >
                       {Math.round(readoutFontScale * 100)}%
                     </button>
@@ -10785,8 +13284,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         adjustReadoutFontScale(0.1);
                       }}
                       className="h-5 px-1.5 rounded-[5px] bg-slate-900/80 hover:bg-emerald-600/60 border border-white/20 text-white font-mono text-[11px] font-black cursor-pointer transition-colors"
-                      title="Tăng cỡ chữ số đo (A+)"
-                      aria-label="Tăng cỡ chữ số đo"
+                      title={t('vp.t.incFontA')}
+                      aria-label={t('vp.a.incFont')}
                     >
                       A+
                     </button>
@@ -10803,8 +13302,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     }`}
                     title={
                       isDetailedGuideOn
-                        ? 'Đang BẬT hiển thị tên trên từng dụng cụ (Nhấn để ẩn bớt chữ)'
-                        : 'Bật hiển thị tên & chú thích trên đầu từng dụng cụ'
+                        ? t('vp.u.labelsOnT')
+                        : t('vp.u.labelsOff')
                     }
                     aria-pressed={isDetailedGuideOn}
                   >
@@ -10818,8 +13317,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         type="button"
                         onClick={handleStartVideoRecording}
                         className="w-7 h-7 rounded-[7px] bg-[#081528]/18 hover:bg-red-600/45 backdrop-blur-md border border-red-400/75 text-white flex items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.28)] transition-colors cursor-pointer"
-                        title="Ghi hình thực hành 3D & tự động lưu các bước đo"
-                        aria-label="Ghi hình thực hành 3D"
+                        title={t('vp.t.recordSteps')}
+                        aria-label={t('vp.a.record')}
                       >
                         <Video className="w-3.5 h-3.5 text-red-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]" />
                       </button>
@@ -10829,8 +13328,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           type="button"
                           onClick={() => setShowVideoRecorderModal(true)}
                           className="w-7 h-7 rounded-[7px] bg-[#081528]/18 hover:bg-[#1E6BFF]/45 backdrop-blur-md border border-[#FACC15]/80 text-[#FACC15] hover:text-white flex items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.28)] transition-colors cursor-pointer"
-                          title={`Xuất Video tóm tắt quá trình (${completedRecordingSession.milestones.length} bước)`}
-                          aria-label="Xuất Video tóm tắt"
+                          title={t('vp.t.exportVideoT', { n: completedRecordingSession.milestones.length })}
+                          aria-label={t('vp.a.exportVideo')}
                         >
                           <Sparkles className="w-3.5 h-3.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]" />
                         </button>
@@ -10859,14 +13358,14 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             ? assetsMap.get(activeInst.assetId)
                             : undefined;
                           const manualLabel = activeAst
-                            ? `Đánh dấu bước: ${activeInst?.customLabel || activeAst.name.vi}`
+                            ? t('vp.n.markWith', { name: activeInst?.customLabel || activeAst.name[lang] })
                             : studentCurrentHint
-                              ? `Đánh dấu: ${studentCurrentHint}`
-                              : `Đánh dấu bước thực hành #${recordedMilestonesCount + 1}`;
+                              ? t('vp.n.markHint', { hint: studentCurrentHint })
+                              : t('vp.n.markNum', { n: recordedMilestonesCount + 1 });
                           recordStepMilestoneInternal(manualLabel, false);
                         }}
                         className="w-6.5 h-6.5 rounded-[6px] bg-[#1E6BFF]/55 hover:bg-[#1E6BFF]/80 border border-white/30 text-white flex items-center justify-center cursor-pointer"
-                        title="Đánh dấu & chụp bước thực hành hiện tại"
+                        title={t('vp.t.markStep')}
                       >
                         <BookmarkPlus className="w-3.5 h-3.5" />
                       </button>
@@ -10875,7 +13374,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         type="button"
                         onClick={handlePauseResumeVideoRecording}
                         className="w-6.5 h-6.5 rounded-[6px] bg-white/15 hover:bg-white/25 border border-white/25 text-white flex items-center justify-center cursor-pointer"
-                        title={isRecordingPaused ? 'Tiếp tục ghi hình' : 'Tạm dừng ghi hình'}
+                        title={isRecordingPaused ? t('vp.t.resumeRec') : t('vp.t.pauseRec')}
                       >
                         {isRecordingPaused ? (
                           <Play className="w-3.5 h-3.5 text-emerald-400" />
@@ -10888,7 +13387,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         type="button"
                         onClick={handleStopVideoRecording}
                         className="w-6.5 h-6.5 rounded-[6px] bg-emerald-500/75 hover:bg-emerald-500 text-white flex items-center justify-center cursor-pointer"
-                        title="Dừng ghi hình & Xuất Video"
+                        title={t('vp.t.stopRecExport')}
                       >
                         <Square className="w-3.5 h-3.5 fill-current" />
                       </button>
@@ -10900,8 +13399,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     type="button"
                     onClick={() => setShowEnvSpecModal(true)}
                     className="w-7 h-7 rounded-[7px] bg-[#081528]/18 hover:bg-[#081528]/35 backdrop-blur-md border border-white/35 text-white flex items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.28)] transition-colors cursor-pointer"
-                    title="Cài đặt Môi trường 3D: Hệ tọa độ XYZ, Đo khoảng cách & 13 Biến vật lý"
-                    aria-label="Cài đặt Môi trường 3D"
+                    title={t('vp.t.envSettingsT')}
+                    aria-label={t('vp.a.envSettings')}
                   >
                     <Sliders className="w-3.5 h-3.5 text-[#38BDF8] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]" />
                   </button>
@@ -10914,11 +13413,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       if (!nextMuted) {
                         labSoundEngine.play('probe-measure', { value: 7.0 });
                         onNotify(
-                          'Đã BẬT âm thanh hiện tượng thực tế (rót nước, thả vật, cân điện tử, tia laser, cảm ứng điện từ...).',
+                          t('vp.n.soundOnLong'),
                           'success',
                         );
                       } else {
-                        onNotify('Đã TẮT âm thanh hiện tượng phòng thí nghiệm.', 'info');
+                        onNotify(t('vp.n.soundOffLong'), 'info');
                       }
                     }}
                     className={`w-7 h-7 rounded-[7px] backdrop-blur-md border flex items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.28)] transition-colors cursor-pointer ${
@@ -10928,10 +13427,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     }`}
                     title={
                       !isSoundMuted
-                        ? 'Âm thanh hiện tượng đang BẬT (Nhấn để tắt)'
-                        : 'Âm thanh hiện tượng đang TẮT (Nhấn để bật)'
+                        ? t('vp.u.soundOnT')
+                        : t('vp.u.soundOffT')
                     }
-                    aria-label="Bật hoặc tắt âm thanh"
+                    aria-label={t('vp.a.toggleSound')}
                   >
                     {!isSoundMuted ? (
                       <Volume2 className="w-3.5 h-3.5 text-[#4ADE80] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]" />
@@ -10947,11 +13446,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       onClick={onToggleFullscreen}
                       className="w-7 h-7 rounded-[7px] bg-[#081528]/18 hover:bg-[#081528]/35 backdrop-blur-md border border-white/35 text-slate-100 flex items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.28)] transition-colors cursor-pointer"
                       title={
-                        isFullscreen
-                          ? 'Thu nhỏ về bố cục chuẩn'
-                          : 'Phóng to toàn màn hình vùng mô phỏng 3D'
+                        isFullscreen ? t('vp.t.minimize') : t('vp.t.maximize')
                       }
-                      aria-label="Toàn màn hình"
+                      aria-label={t('vp.a.fullscreen')}
                     >
                       {isFullscreen ? (
                         <Minimize2 className="w-3.5 h-3.5 text-[#38BDF8] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]" />
@@ -10970,22 +13467,22 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 className="h-7 px-2 rounded-[7px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[11px] font-extrabold flex items-center justify-center gap-0.5 shadow-sm transition-colors cursor-pointer"
                 title={
                   isTopRightToolbarCollapsed
-                    ? 'Mở thanh công cụ góc phải trên'
-                    : 'Ẩn thanh công cụ góc phải trên'
+                    ? t('vp.u.openTopRight')
+                    : t('vp.u.hideTopRight')
                 }
                 aria-label={
                   isTopRightToolbarCollapsed
-                    ? 'Mở thanh công cụ góc phải trên'
-                    : 'Ẩn thanh công cụ góc phải trên'
+                    ? t('vp.u.openTopRight')
+                    : t('vp.u.hideTopRight')
                 }
               >
                 {isTopRightToolbarCollapsed ? (
                   <>
                     <Sliders className="w-3.5 h-3.5 text-white" />
-                    <span>Mở</span>
+                    <span>{t('bot.dockOpenShort')}</span>
                   </>
                 ) : (
-                  <span>Ẩn</span>
+                  <span>{t('side.hide')}</span>
                 )}
               </button>
             </>
@@ -10997,65 +13494,226 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           <div className="absolute inset-0 bg-[#1E6BFF]/15 border-2 border-dashed border-[#00BCEB] flex items-center justify-center z-30 pointer-events-none">
             <div className="bg-slate-900/60 backdrop-blur-md border border-[#00BCEB] px-6 py-3.5 rounded-[12px] shadow-lg text-center">
               <p className="text-[16px] font-bold text-white">
-                Thả thiết bị vào đây để đặt lên bàn gỗ thí nghiệm
+                {t('vp.u.dropHere')}
               </p>
             </div>
           </div>
         )}
 
-        {/* Active Physical Docking Feedback Pill - Nền trong suốt siêu gọn sát lề */}
-        {activeDockHint && (
-          <div className="absolute top-2 left-1/2 -translate-x-1/2 bg-slate-950/25 backdrop-blur-[2px] border border-[#00BCEB]/40 text-cyan-200 px-3 py-0.5 rounded-full text-[12px] font-bold shadow-xs z-30 pointer-events-none whitespace-nowrap">
-            {activeDockHint}
+        {/* Vòng 19 (1): hàng đợi Z2 — một pill tại một thời điểm (§4.2b).
+            Dock hint / wire banner / Eureka / lỗi tải / toast dùng chung slot
+            giữa-trên; các pill còn lại chờ trong hàng đợi (chấm •••). */}
+        {z2Active && (
+          <div className="absolute top-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex items-center gap-2 max-w-[94%]">
+            {z2Active.kind === 'dock' && (
+              <div className="bg-slate-950/25 backdrop-blur-[2px] border border-[#00BCEB]/40 text-cyan-200 px-3 py-0.5 rounded-full text-[12px] font-bold shadow-xs pointer-events-none whitespace-nowrap">
+                {activeDockHint}
+              </div>
+            )}
+            {z2Active.kind === 'wire' && pendingWireConnection && (
+              <div className="bg-sky-950/90 backdrop-blur-xs border border-sky-400 text-sky-100 px-3.5 py-1.5 rounded-[12px] text-[12px] font-bold shadow-lg flex flex-col items-start gap-0.5 animate-pulse pointer-events-auto">
+                <div className="flex items-center gap-2 whitespace-nowrap">
+                  <span>
+                    {/* Vòng 13 (1c): cặp đèn↔nguồn giữ banner cũ; chốt mạch dùng
+                    banner chung với tên chốt nguồn (đã lưu trong sourceLabel). */}
+                    {pendingWireConnection.sourceArch === 'optical-lamp' ||
+                    pendingWireConnection.sourceArch === 'optical-power-supply'
+                      ? t('vp.u.wireConnect', { pol: pendingWireConnection.polarity === 'pos' ? t('vp.u.redPos') : t('vp.u.blackNeg'), dev: pendingWireConnection.sourceArch === 'optical-lamp' ? t('vp.u.psu') : t('vp.u.lampDev') })
+                      : t('vp.u.wireConnectGeneric', { label: pendingWireConnection.sourceLabel })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingWireConnection(null);
+                      pendingWireConnectionRef.current = null;
+                    }}
+                    className="px-2 py-0.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white cursor-pointer text-[10.5px] border border-white/20"
+                  >
+                    {t('vp.u.cancel')}
+                  </button>
+                </div>
+                {/* Vòng 54: dòng hướng dẫn tháo dây trong banner chờ nối
+                (Phiên 15 §8c) — cùng mặt phẳng với thao tác nối dây. */}
+                <div className="text-[11px] font-normal text-sky-200/90 whitespace-nowrap">
+                  {t('wireUnplug.bannerHint')}
+                </div>
+              </div>
+            )}
+            {z2Active.kind === 'eureka' && neuralCausalInferences.length > 0 && (
+              <div className="flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#050B18]/85 backdrop-blur-md border border-emerald-400/60 shadow-[0_4px_16px_rgba(0,0,0,0.45)] text-[11.5px] whitespace-nowrap overflow-hidden pointer-events-none">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                <span className="font-mono font-bold text-amber-300 truncate">
+                  ✨ {neuralCausalInferences[0].computedValueText}
+                </span>
+              </div>
+            )}
+            {z2Active.kind === 'error' && simulatedError && (
+              <div className="bg-slate-900/80 backdrop-blur-md border-2 border-[#FF647C] px-4 py-2.5 rounded-[10px] text-xs text-white flex items-center gap-3 max-w-md shadow-lg pointer-events-auto">
+                <AlertTriangle className="w-4 h-4 text-[#FF647C] shrink-0" />
+                <div className="flex-1">
+                  <p className="font-bold">{t('vp.u.glbErr')}</p>
+                  <p className="text-slate-300 mt-0.5">{simulatedError}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSimulatedError(null);
+                    requestRenderRef.current();
+                    onNotify(t('vp.n.gltfRestored'), 'success');
+                  }}
+                  className="px-2.5 py-1 bg-[#1E6BFF] text-white font-semibold rounded whitespace-nowrap"
+                >
+                  {t('vp.u.retry')}
+                </button>
+              </div>
+            )}
+            {z2Active.kind === 'toast' && z2Active.toast && (
+              <div
+                role="status"
+                aria-live="polite"
+                className={`relative rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.5)] px-4 py-2.5 flex items-center gap-3 text-sm backdrop-blur-2xl border pointer-events-auto max-w-md ${
+                  z2Active.toast.tone === 'success'
+                    ? 'bg-slate-950/45 border-emerald-500/40 text-emerald-100'
+                    : z2Active.toast.tone === 'warning'
+                      ? 'bg-slate-950/45 border-amber-500/40 text-amber-100'
+                      : z2Active.toast.tone === 'error'
+                        ? 'bg-slate-950/45 border-rose-500/40 text-rose-100'
+                        : 'bg-slate-950/45 border-cyan-500/40 text-cyan-100'
+                }`}
+              >
+                {z2Active.toast.tone === 'success' && (
+                  <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                )}
+                {z2Active.toast.tone === 'warning' && (
+                  <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
+                )}
+                {z2Active.toast.tone === 'error' && (
+                  <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0" />
+                )}
+                {z2Active.toast.tone === 'info' && (
+                  <Info className="w-5 h-5 text-cyan-400 shrink-0" />
+                )}
+                <span className="font-semibold text-slate-100 flex-1 leading-snug">
+                  <RichMathText text={z2Active.toast.message} />
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onDismissToast?.(z2Active.toast!.id)}
+                  className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 hover:text-white transition-all cursor-pointer shrink-0"
+                >
+                  {t('layout.close')}
+                </button>
+                <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-white/10 overflow-hidden rounded-b-2xl">
+                  <div
+                    key={z2Active.toast.id}
+                    className={`h-full ${
+                      z2Active.toast.tone === 'success'
+                        ? 'bg-emerald-400/80'
+                        : z2Active.toast.tone === 'warning'
+                          ? 'bg-amber-400/80'
+                          : z2Active.toast.tone === 'error'
+                            ? 'bg-rose-400/80'
+                            : 'bg-cyan-400/80'
+                    }`}
+                    style={{
+                      animation: `toastCountdown ${toastTtlMs(z2Active.toast.tone)}ms linear forwards`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+            {z2QueuedCount > 0 && (
+              <span className="text-[11px] font-bold text-slate-300 bg-slate-950/60 border border-white/20 rounded-full px-2 py-0.5 whitespace-nowrap pointer-events-none">
+                {t('layout.moreQueued', { n: z2QueuedCount })}
+              </span>
+            )}
           </div>
         )}
 
-        {/* Click-to-Connect Wire Banner */}
-        {pendingWireConnection && (
-          <div className="absolute top-10 left-1/2 -translate-x-1/2 bg-sky-950/90 backdrop-blur-xs border border-sky-400 text-sky-100 px-3.5 py-1.5 rounded-full text-[12px] font-bold shadow-lg z-30 flex items-center gap-2 whitespace-nowrap animate-pulse">
-            <span>⚡ Đang nối dây {pendingWireConnection.polarity === 'pos' ? 'ĐỎ (+)' : 'ĐEN (-)'}: Nhấp vào {pendingWireConnection.sourceArch === 'optical-lamp' ? 'Bộ Nguồn' : 'Đèn Chiếu Sáng'} để cắm dây!</span>
-            <button
-              type="button"
-              onClick={() => setPendingWireConnection(null)}
-              className="px-2 py-0.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white cursor-pointer text-[10.5px] border border-white/20"
-            >
-              ✕ Hủy
-            </button>
+        {/* Vòng 51: chip xoay KHUNG NHÌN 2 tay — hướng + góc tích lũy + trạng
+            thái biên, ngay dưới pill Z2 (top-2) để không che vật. Viền tím
+            (phân biệt với chip xoay VẬT / zoom). Ẩn ~1 s sau khi kết thúc. */}
+        {viewportRotateChip && (
+          <div className="absolute top-12 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
+            <div className="rounded-full border border-violet-400/60 bg-[#1a1033]/85 backdrop-blur-md text-violet-100 px-3 py-1 text-[12px] font-bold shadow-[0_6px_18px_rgba(0,0,0,0.45)] whitespace-nowrap">
+              {t(
+                viewportRotateChip.dir === 'right'
+                  ? 'layout.handViewportRotateChipRight'
+                  : 'layout.handViewportRotateChipLeft',
+                { deg: viewportRotateChip.deg },
+              )}
+              {viewportRotateChip.atEdge ? ` · ${t('layout.handViewportRotateEdgeShort')}` : ''}
+            </div>
           </div>
         )}
 
         {/* Floating Interactive Terminal Tooltip when hovering Red/Black binding posts */}
         {hoveredTerminal && !dragStateRef.current.isDragging && (
           <div
-            className="absolute z-40 pointer-events-none -translate-x-1/2 -translate-y-full mb-3 px-2.5 py-1 rounded-[8px] border shadow-xl backdrop-blur-md text-white flex items-center gap-1.5 whitespace-nowrap animate-in fade-in duration-100"
+            className="absolute z-40 pointer-events-none -translate-x-1/2 -translate-y-full mb-3 px-2.5 py-1 rounded-[8px] border shadow-xl backdrop-blur-md text-white flex flex-col gap-0.5 animate-in fade-in duration-100"
             style={{
               left: `${Math.round(hoveredTerminal.screenX)}px`,
               top: `${Math.round(hoveredTerminal.screenY)}px`,
               backgroundColor:
                 hoveredTerminal.polarity === 'pos'
                   ? 'rgba(185, 28, 28, 0.92)'
-                  : 'rgba(15, 23, 42, 0.95)',
+                  : hoveredTerminal.polarity === 'neg'
+                    ? 'rgba(15, 23, 42, 0.95)'
+                    : 'rgba(51, 65, 85, 0.95)',
               borderColor:
-                hoveredTerminal.polarity === 'pos' ? '#f87171' : '#64748b',
+                hoveredTerminal.polarity === 'pos'
+                  ? '#f87171'
+                  : hoveredTerminal.polarity === 'neg'
+                    ? '#64748b'
+                    : '#94a3b8',
             }}
           >
-            <span className="text-xs">
-              {hoveredTerminal.polarity === 'pos' ? '🔴' : '⚫'}
-            </span>
-            <span className="text-[11px] font-extrabold">
-              {hoveredTerminal.label}
-            </span>
-            <span
-              className={`text-[10px] px-1.5 py-0.5 rounded font-mono font-bold ${
-                hoveredTerminal.isConnected
-                  ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/40'
-                  : 'bg-black/50 text-amber-300 border border-amber-400/40'
-              }`}
-            >
-              {hoveredTerminal.isConnected
-                ? 'ĐÃ CẮM · Nhấn để rút'
-                : 'KÉO DÂY NỐI'}
-            </span>
+            <div className="flex items-center gap-1.5 whitespace-nowrap">
+              {/* Vòng 13 (1c): chỉ hiện icon 🔴/⚫ khi chốt có phân cực; chốt
+              không phân cực (RES/RHE) chỉ hiện tên chốt. */}
+              {hoveredTerminal.polarity !== null && (
+                <span className="text-xs">
+                  {hoveredTerminal.polarity === 'pos' ? '🔴' : '⚫'}
+                </span>
+              )}
+              <span className="text-[11px] font-extrabold">
+                {hoveredTerminal.label}
+              </span>
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded font-mono font-bold ${
+                  hoveredTerminal.isConnected
+                    ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/40'
+                    : 'bg-black/50 text-amber-300 border border-amber-400/40'
+                }`}
+              >
+                {/* Vòng 13 (1c): chốt mạch đã nối hiện tên thiết bị đích thay
+                vì chỉ "đã cắm". */}
+                {hoveredTerminal.isConnected
+                  ? hoveredTerminal.connectedTo
+                    ? t('vp.u.connectedTo', { dev: hoveredTerminal.connectedTo })
+                    : t('vp.u.plugged')
+                  : t('vp.u.dragWire')}
+              </span>
+            </div>
+            {/* Vòng 14 (3a/3b): cảnh báo dây quá dài / sai jack (đọc từ
+            solver qua meterWiring + độ dài dây thực tế). */}
+            {hoveredTerminal.isTooLong && (
+              <div className="text-[10px] font-bold text-amber-200 whitespace-nowrap">
+                ⚠️ {t('solver.wiring.cableTooLong', { p0: '1', p1: '0.70' })}
+              </div>
+            )}
+            {hoveredTerminal.isWrongJack && (
+              <div className="text-[10px] font-bold text-amber-200 whitespace-nowrap">
+                ⚠️ {t('solver.wiring.wrongJack')}
+              </div>
+            )}
+            {/* Vòng 54: chốt đã cắm thì tooltip nói thẳng cách tháo dây
+            (bấm lại chốt) — gợi ý ngay tại điểm thao tác. */}
+            {hoveredTerminal.isConnected && (
+              <div className="text-[10px] font-bold text-emerald-200 whitespace-nowrap">
+                {t('wireUnplug.tooltipHint')}
+              </div>
+            )}
           </div>
         )}
 
@@ -11085,7 +13743,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               onDropAssetIntoScene={(assetId) => {
                 onDropAssetIntoScene(assetId, [0.18, 0, 0.08]);
                 onNotify?.(
-                  'Đã đưa thiết bị liên kết nơ-ron ra bàn thí nghiệm 3D!',
+                  t('vp.u.neuralPlaced'),
                   'success',
                 );
               }}
@@ -11104,19 +13762,70 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 type="button"
                 onClick={() => setIsNeuralSynapseIntroOpen(true)}
                 className="px-2.5 py-1.5 rounded-xl bg-[#061122]/90 hover:bg-[#0c1f3d] border border-cyan-400/50 text-cyan-200 text-xs font-bold backdrop-blur-xl shadow-xl flex items-center gap-1.5 transition-all hover:scale-105 active:scale-95 cursor-pointer"
-                title="Mở Bảng Giới thiệu Mối liên kết Nơ-ron của thiết bị đang chọn"
+                title={t('vp.t.neuralPanel')}
               >
                 <span>🧠</span>
-                <span>Mối liên kết Nơ-ron</span>
+                <span>{t('vp.u.neuralLink')}</span>
               </button>
             </div>
           )}
 
-        {/* Vòng 5 (A): Card hành động tiếp theo — thí điểm WF-08 (tối đa 3 nhãn). */}
-        {guideNextAction && (
+        {/* Vòng 5 (A) + Vòng 19 (§6.1): Card hành động tiếp theo — thí điểm
+            WF-08/WF-01/WF-12. Mặc định pill 1 dòng; tự thu khi kéo/đọc/đo
+            hoặc panel Neural mở; tự mở khi bí; ẩn hẳn khi tắt chú thích (H). */}
+        {guideNextAction && !annotationPrefs.annotationsHidden && (
           <div className="absolute top-20 left-3 z-30 pointer-events-auto">
-            <GuideNextActionCard action={guideNextAction} />
+            <GuideNextActionCard
+              action={guideNextAction}
+              collapsed={guideCollapsedEffective}
+              onToggleCollapsed={() =>
+                setAnnotationPrefs(
+                  updateAnnotationPrefs({
+                    guideCollapsed: !loadAnnotationPrefs().guideCollapsed,
+                  }),
+                )
+              }
+              pulse={guidePulse}
+              doneStep={doneStepPill}
+            />
+            {/* Vòng 16 §3 (C-20): nút mở báo cáo điểm — chấm từ LabEventLog
+                của workflow đang chạy (modal lazy, eventLogs là state nội bộ
+                của viewport). Giới hạn: chỉ workflow thí điểm có nút này. */}
+            <button
+              type="button"
+              onClick={() => setShowGradeReport(true)}
+              className="mt-2 px-3 py-1.5 rounded-xl bg-[#0B172A]/85 backdrop-blur-md border border-[#38BDF8]/50 text-[13px] font-bold text-[#7DD3FC] hover:bg-[#0B172A] cursor-pointer shadow"
+            >
+              📊 {t('grade.viewButton')}
+            </button>
           </div>
+        )}
+
+        {/* Vòng 16 §3 (C-20) + Vòng 19 (§6.8): modal báo cáo điểm tự động —
+            modal không chặn nên có nút thu nhỏ thành pill (Z3). */}
+        {showGradeReport && !gradeMinimized && (
+          <React.Suspense fallback={null}>
+            <GradeReportModal
+              isOpen={showGradeReport}
+              onClose={() => {
+                setShowGradeReport(false);
+                setGradeMinimized(false);
+              }}
+              onMinimize={() => setGradeMinimized(true)}
+              workflowId={guideNextAction?.workflowId ?? null}
+              eventLogs={eventLogs}
+            />
+          </React.Suspense>
+        )}
+        {showGradeReport && gradeMinimized && (
+          <MinimizedModalPill
+            title={t('grade.title')}
+            onRestore={() => setGradeMinimized(false)}
+            onClose={() => {
+              setShowGradeReport(false);
+              setGradeMinimized(false);
+            }}
+          />
         )}
 
         {/* Loading Progress Indicator */}
@@ -11127,30 +13836,12 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           </div>
         )}
 
-        {/* Simulated Loader Error & Retry Banner */}
-        {simulatedError && (
-          <div className="absolute top-14 left-1/2 -translate-x-1/2 bg-slate-900/80 backdrop-blur-md border-2 border-[#FF647C] px-4 py-2.5 rounded-[10px] text-xs text-white flex items-center gap-3 z-30 max-w-md shadow-lg">
-            <AlertTriangle className="w-4 h-4 text-[#FF647C] shrink-0" />
-            <div className="flex-1">
-              <p className="font-bold">Lỗi tải tệp GLB ngoại vi</p>
-              <p className="text-slate-300 mt-0.5">{simulatedError}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setSimulatedError(null);
-                requestRenderRef.current();
-                onNotify('Đã khôi phục kết nối bộ nạp GLTFLoader.', 'success');
-              }}
-              className="px-2.5 py-1 bg-[#1E6BFF] text-white font-semibold rounded whitespace-nowrap"
-            >
-              Thử lại
-            </button>
-          </div>
-        )}
+        {/* Vòng 19 (1): banner lỗi tải đã chuyển vào hàng đợi Z2 (slot trên) —
+            chỉ còn 1 pill giữa-trên tại một thời điểm. */}
 
         {/* Thanh chú thích / thông số thu gọn nằm sát đáy khung mô phỏng khi rê chuột (Chỉ hiện khi mở hướng dẫn chi tiết ?) */}
         {showLabels &&
+          !annotationPrefs.annotationsHidden &&
           isDetailedGuideOn &&
           hoveredEquipment &&
           !dragStateRef.current.isDragging &&
@@ -11196,10 +13887,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               </div>
               <div className="min-w-0 flex-1">
                 <div className="text-[10.5px] font-extrabold text-[#7DD3FC] uppercase tracking-wider drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
-                  Dụng cụ trên bàn 3D
+                  {t('vp.u.toolsOnBench')}
                 </div>
                 <div className="text-[13px] font-extrabold text-white truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-                  {viewportContextMenu.customLabel || viewportContextMenu.asset.name.vi}
+                  {viewportContextMenu.customLabel || viewportContextMenu.asset.name[lang]}
                 </div>
                 <div className="text-[11px] font-mono font-bold text-amber-200 truncate">
                   {viewportContextMenu.asset.assetId}
@@ -11220,7 +13911,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   className="w-full px-2.5 py-2.5 rounded-[8px] bg-gradient-to-r from-[#1E1B4B] to-[#0F2847] hover:from-[#2E296E] hover:to-[#174378] border border-[#9B83FF]/70 text-left text-[12.5px] font-extrabold text-[#E8F2FF] flex items-center gap-2 cursor-pointer transition-all shadow-sm"
                 >
                   <span className="text-sm shrink-0">🧠</span>
-                  <span>Xem liên kết Nơ-ron & Quy luật</span>
+                  <span>{t('vp.u.viewNeural')}</span>
                 </button>
 
                 {viewportContextMenu.asset.geometry.proceduralArchetype ===
@@ -11235,7 +13926,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     className="w-full px-2.5 py-2.5 rounded-[8px] bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-left text-[13px] font-black text-white flex items-center gap-2 cursor-pointer transition-all shadow-md border border-sky-400/50"
                   >
                     <Eye className="w-4 h-4 text-amber-300 shrink-0" />
-                    <span>🔬 Soi thị kính (KHTN THCS)</span>
+                    <span>{t('vp.u.microscope')}</span>
                   </button>
                 )}
 
@@ -11249,7 +13940,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   className="w-full px-2.5 py-2 rounded-[8px] hover:bg-[#1E6BFF]/80 text-left text-[12.5px] font-extrabold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] flex items-center gap-2 cursor-pointer transition-colors"
                 >
                   <Camera className="w-4 h-4 text-amber-300 shrink-0" />
-                  <span>Thông tin sản phẩm & Ảnh thật</span>
+                  <span>{t('vp.u.productInfo')}</span>
                 </button>
 
                 <button
@@ -11262,7 +13953,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   className="w-full px-2.5 py-2 rounded-[8px] hover:bg-[#1E6BFF]/75 text-left text-[12.5px] font-bold flex items-center gap-2 cursor-pointer transition-colors"
                 >
                   <Sliders className="w-4 h-4 text-[#38BDF8] shrink-0" />
-                  <span>Sửa thông số sản phẩm này</span>
+                  <span>{t('vp.u.editProduct')}</span>
                 </button>
 
                 <button
@@ -11275,7 +13966,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   className="w-full px-2.5 py-1.5 rounded-[8px] hover:bg-white/10 text-left text-[12px] font-semibold text-slate-200 flex items-center gap-2 cursor-pointer transition-colors border-t border-white/15 pt-2"
                 >
                   <RotateCw className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
-                  <span>Xoay dụng cụ 90°</span>
+                  <span>{t('vp.u.rotate90Lbl')}</span>
                 </button>
 
                 <button
@@ -11291,8 +13982,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   <span>
                     {instances.find((i) => i.instanceId === viewportContextMenu.instanceId)
                       ?.instanceState.attachmentSlot === 'shelf'
-                      ? 'Đưa từ Khu trưng bày xuống bàn'
-                      : 'Đưa vào Khu trưng bày (Cất khỏi bàn)'}
+                      ? t('vp.u.fromShelf')
+                      : t('vp.u.toShelf')}
                   </span>
                 </button>
               </>
@@ -11302,6 +13993,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
         {/* Projected 3D Equipment Badges: Chỉ hiển thị giá trị đo & đơn vị gọn nhỏ, nền trong suốt, lơ lửng không che thiết bị */}
         {showLabels &&
+          !annotationPrefs.annotationsHidden &&
           viewMode === 'lab-scene' &&
           projectedLabels.map((lbl) => {
             const isHovered = hoveredEquipment?.instanceId === lbl.instanceId;
@@ -11329,6 +14021,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   transform: `translate3d(${lbl.x}px, ${lbl.y}px, 0) translate(-50%, -100%)`,
                 }}
                 className={`absolute top-0 left-0 z-20 pointer-events-none select-none transition-all duration-150 backdrop-blur-[2px] px-1.5 py-0.5 rounded-[5px] border flex items-center justify-center whitespace-nowrap shadow-xs animate-in fade-in zoom-in-95 ${
+                  // Vòng 19 (§4.2): đang kéo vật → nhãn mờ 40% để tay không rối.
+                  dragStateRef.current.isDragging ? 'opacity-60 ' : ''
+                }${
                   lbl.isSelected
                     ? 'bg-cyan-950/25 border-cyan-400/70 text-cyan-200 shadow-[0_2px_8px_rgba(6,182,212,0.25)]'
                     : 'bg-black/20 border-white/20 text-[#5EEAD4] shadow-[0_2px_6px_rgba(0,0,0,0.35)]'
@@ -11344,17 +14039,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             );
           })}
 
-        {/* MICRO-HUD: Chỉ hiển thị khi có suy luận định luật vật lý Eureka bừng sáng */}
-        {viewMode === 'lab-scene' &&
-          Boolean(isNeuralGuideEnabled ?? neuralConnectionEngine.isGuideEnabled) &&
-          neuralCausalInferences.length > 0 && (
-            <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 pointer-events-none max-w-[92%] flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#050B18]/85 backdrop-blur-md border border-emerald-400/60 shadow-[0_4px_16px_rgba(0,0,0,0.45)] text-[11.5px] whitespace-nowrap overflow-hidden">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-              <span className="font-mono font-bold text-amber-300 truncate">
-                ✨ {neuralCausalInferences[0].computedValueText}
-              </span>
-            </div>
-          )}
+        {/* Vòng 19 (1): MICRO-HUD Eureka đã chuyển vào hàng đợi Z2 (slot trên) —
+            không còn 2 pill cùng top-2 đè nhau. */}
 
         {/* Thanh điều khiển Mở van lấy nước theo thể tích cần — Gọn 1 hàng ngang sát đáy khung mô phỏng */}
         {viewMode === 'lab-scene' &&
@@ -11397,7 +14083,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               <div className="absolute inset-x-2 bottom-1 z-30 rounded-xl border border-cyan-400/40 bg-slate-950/25 backdrop-blur-[3px] text-white px-2.5 py-1 shadow-sm flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1.5 shrink-0">
                   <span className="text-[11.5px] font-extrabold text-sky-200">
-                    🚰 Van cấp nước ({dispenserRemainMl.toFixed(0)} ml):
+                    {t('vp.u.waterValve', { v: formatLocalizedNumber(dispenserRemainMl, 0, lang) })}
                   </span>
                   {dispenserInst && (
                     <button
@@ -11410,7 +14096,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         )
                       }
                       className="px-1.5 py-0.5 rounded bg-sky-500/25 hover:bg-sky-500/45 border border-sky-300/70 text-[10.5px] font-mono font-bold text-white cursor-pointer"
-                      title="Châm đầy 1000 ml nước cất"
+                      title={t('vp.t.fillWater')}
                     >
                       +1000ml
                     </button>
@@ -11439,7 +14125,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           value={v.instanceId}
                           className="bg-[#0B172A] text-white font-bold"
                         >
-                          {vSym} {vCur.toFixed(1)}/{vCap}ml ({v.customLabel || vAsset?.name.vi})
+                          {vSym} {formatLocalizedNumber(vCur, 1, lang)}/{formatLocalizedNumber(vCap, 0, lang)}ml ({v.customLabel || vAsset?.name[lang]})
                         </option>
                       );
                     })}
@@ -11492,7 +14178,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     }}
                     className="px-2 py-0.5 rounded-[6px] bg-[#1E6BFF] hover:bg-[#1552C7] border border-white/30 disabled:opacity-40 text-white font-mono text-[11px] font-extrabold cursor-pointer tabular-nums"
                   >
-                    +{parsedMl.toFixed(1)}ml
+                    +{formatLocalizedNumber(parsedMl, 1, lang)}ml
                   </button>
                   <button
                     type="button"
@@ -11507,15 +14193,15 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       onDispenseWaterVolume(resolvedTargetId, parsedMl, 'set');
                     }}
                     className="px-2 py-0.5 rounded-[6px] bg-emerald-600/85 hover:bg-emerald-600 disabled:opacity-40 border border-emerald-300/80 text-white font-mono text-[11px] font-extrabold cursor-pointer tabular-nums"
-                    title={`Đặt mực nước chuẩn bằng ${parsedMl.toFixed(1)} ml`}
+                    title={t('vp.t.setLevel', { v: formatLocalizedNumber(parsedMl, 1, lang) })}
                   >
-                    ={parsedMl.toFixed(1)}ml
+                    ={formatLocalizedNumber(parsedMl, 1, lang)}ml
                   </button>
                   <button
                     type="button"
                     onClick={() => setIsWaterValveOpenUI(false)}
                     className="px-1.5 py-0.5 rounded-[6px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[10.5px] font-extrabold flex items-center gap-0.5 cursor-pointer"
-                    aria-label="Đóng bảng van nước"
+                    aria-label={t('vp.a.closeWater')}
                   >
                     <X className="w-3 h-3 stroke-[2.5]" />
                   </button>
@@ -11533,6 +14219,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             const liveReadout = computeLiveEquipmentReadout(
               activeInstance,
               activeAsset,
+              // Vòng 7 (B): U cho thang A (R = U/I) — điện áp đặt nguồn gần nhất.
+              activeAsset?.geometry.proceduralArchetype === 'digital-multimeter'
+                ? findNearestSourceVoltageV(activeInstance, instances, assetsMap)
+                : null,
+              lang,
             );
             const eqSymbol = getEquipmentSymbol(activeAsset);
             const dims = activeAsset.geometry.boundingBoxM;
@@ -11574,9 +14265,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     type="button"
                     onClick={() => setDeviceSheetMode('compact')}
                     className="h-5 px-2 rounded-full bg-sky-500/25 hover:bg-sky-500/50 border border-sky-400/40 text-sky-200 hover:text-white text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition-colors shadow-xs"
-                    title="Mở các nút thao tác cho thiết bị này"
+                    title={t('vp.t.openActions')}
                   >
-                    <span>⚡ Thao tác</span>
+                    <span>{t('vp.u.actions')}</span>
                     <ChevronUp className="w-3 h-3 text-sky-200" />
                   </button>
                   {/* Nút bỏ chọn thiết bị */}
@@ -11584,7 +14275,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     type="button"
                     onClick={() => onSelectInstance(null)}
                     className="w-5 h-5 rounded-full hover:bg-rose-500/40 text-slate-300 hover:text-white flex items-center justify-center text-xs font-bold cursor-pointer transition-colors"
-                    title="Bỏ chọn thiết bị"
+                    title={t('vp.t.deselect')}
                   >
                     ✕
                   </button>
@@ -11614,7 +14305,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         )
                       }
                       className="w-6 h-6 rounded-[5px] bg-white border border-sky-300 flex items-center justify-center shrink-0 overflow-hidden cursor-pointer"
-                      title="Xem ảnh thực tế & thông số"
+                      title={t('vp.t.viewPhoto')}
                     >
                       {realPhotoSrc ? (
                         <img
@@ -11660,13 +14351,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     {/* Cụm nút A- / A+ tăng giảm cỡ chữ số đo */}
                     <div
                       className="flex items-center gap-0.5 px-1 py-0.5 rounded-[5px] bg-slate-950/70 border border-emerald-400/50 shrink-0"
-                      title="Tăng / Giảm cỡ chữ số đo"
+                      title={t('vp.t.fontToggle')}
                     >
                       <button
                         type="button"
                         onClick={() => adjustReadoutFontScale(-0.1)}
                         className="px-1 py-0 rounded bg-slate-800 hover:bg-emerald-700 text-white font-mono text-[10px] font-black cursor-pointer"
-                        title="Giảm cỡ chữ số đo (A-)"
+                        title={t('vp.t.decFontA')}
                       >
                         A-
                       </button>
@@ -11674,7 +14365,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         type="button"
                         onClick={() => updateReadoutFontScale(1.25)}
                         className="px-0.5 text-[#5EEAD4] font-mono text-[10px] font-extrabold tabular-nums cursor-pointer"
-                        title="Đặt lại cỡ chữ chuẩn 125%"
+                        title={t('vp.t.resetFontStd')}
                       >
                         {Math.round(readoutFontScale * 100)}%
                       </button>
@@ -11682,7 +14373,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         type="button"
                         onClick={() => adjustReadoutFontScale(0.1)}
                         className="px-1 py-0 rounded bg-slate-800 hover:bg-emerald-700 text-white font-mono text-[10px] font-black cursor-pointer"
-                        title="Tăng cỡ chữ số đo (A+)"
+                        title={t('vp.t.incFontA')}
                       >
                         A+
                       </button>
@@ -11697,7 +14388,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         onQuickLabAction('rotate-90', activeInstance.instanceId)
                       }
                       className="px-2 py-0.5 rounded-[5px] bg-slate-900/80 hover:bg-slate-800 border border-sky-400/60 text-sky-200 font-mono text-[11px] font-bold cursor-pointer transition-colors flex items-center gap-1 shrink-0 shadow-sm"
-                      title="Xoay dụng cụ 90° trên mặt bàn"
+                      title={t('vp.t.rotate90')}
                     >
                       <RotateCw className="w-3 h-3 text-[#38BDF8]" />
                       <span>90°</span>
@@ -11713,8 +14404,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       }`}
                       title={
                         isDetailedGuideOn
-                          ? 'Ẩn hướng dẫn thao tác nhanh'
-                          : 'Hiện hướng dẫn thao tác nhanh'
+                          ? t('vp.t.hideQuickGuide')
+                          : t('vp.t.showQuickGuide')
                       }
                     >
                       <HelpCircle className="w-3.5 h-3.5" />
@@ -11733,11 +14424,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           ? 'bg-sky-600 border-sky-300 text-white'
                           : 'bg-slate-950/65 hover:bg-slate-900 border-white/30 text-amber-200'
                       }`}
-                      title="Mở/Đóng dải thông số kỹ thuật & quản trị dưới đáy"
+                      title={t('vp.t.openSheet')}
                     >
                       <Info className="w-3 h-3 shrink-0" />
                       <span>
-                        {deviceSheetMode === 'detail' ? 'Đóng TS' : 'Thông số'}
+                        {deviceSheetMode === 'detail' ? t('vp.t.closeSpecs') : t('prev.specs')}
                       </span>
                     </button>
 
@@ -11745,17 +14436,17 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       type="button"
                       onClick={() => setDeviceSheetMode('collapsed')}
                       className="h-6 px-1.5 rounded-[5px] bg-slate-950/65 hover:bg-slate-900 border border-white/30 text-slate-300 hover:text-white flex items-center gap-0.5 cursor-pointer text-[10.5px] font-bold transition-colors"
-                      title="Thu gọn tạm thời thanh công cụ đáy"
+                      title={t('vp.t.collapseDock')}
                     >
                       <EyeOff className="w-3 h-3" />
-                      <span>Ẩn</span>
+                      <span>{t('side.hide')}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => onSelectInstance(null)}
                       className="w-6 h-6 rounded-[5px] bg-slate-950/65 hover:bg-rose-900/60 border border-white/30 hover:border-rose-400 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
-                      title="Đóng và bỏ chọn thiết bị"
+                      title={t('vp.t.closeDeselect')}
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -11771,9 +14462,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         type="button"
                         onClick={() => setIsWaterValveOpenUI(true)}
                         className="px-2.5 py-1 rounded-[7px] bg-[#1E6BFF]/70 hover:bg-[#1E6BFF]/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
-                        title="Mở bảng nhập số ml lấy nước"
+                        title={t('vp.t.waterMl')}
                       >
-                        {isDetailedGuideOn ? '🚰 Nhập số ml lấy nước' : '🚰 +ml'}
+                        {isDetailedGuideOn ? t('vp.u.enterMl') : '🚰 +ml'}
                       </button>
                       {onDispenseWaterVolume && (
                         <button
@@ -11786,9 +14477,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             )
                           }
                           className="px-2.5 py-1 rounded-[7px] bg-slate-900/45 hover:bg-slate-900/70 border border-emerald-400/60 text-[#5EEAD4] font-mono text-[12px] font-bold cursor-pointer transition-colors"
-                          title="Châm đầy bình 1000 ml"
+                          title={t('vp.t.fill1000')}
                         >
-                          {isDetailedGuideOn ? 'Châm đầy (1000 ml)' : '🔄 1000 ml'}
+                          {isDetailedGuideOn ? t('vp.u.fill1000Lbl') : '🔄 1000 ml'}
                         </button>
                       )}
                     </>
@@ -11806,10 +14497,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           )
                         }
                         className="px-2.5 py-1 rounded-[7px] bg-slate-900/45 hover:bg-emerald-900/60 border border-emerald-400/60 text-[#5EEAD4] font-mono text-[12px] font-extrabold cursor-pointer transition-colors"
-                        title="Trừ bì (TARE) về 0.00 g"
+                        title={t('vp.t.tare')}
                       >
                         {isDetailedGuideOn
-                          ? 'Trừ bì (TARE) · 0.00 g'
+                          ? t('vp.u.tareLbl')
                           : '⌖ 0.00 g (TARE)'}
                       </button>
                       <button
@@ -11821,12 +14512,12 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           )
                         }
                         className="px-2.5 py-1 rounded-[7px] bg-[#1E6BFF]/70 hover:bg-[#1E6BFF]/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
-                        title="Đặt vật mẫu lên đĩa cân"
+                        title={t('vp.t.placeSample')}
                       >
                         {isDetailedGuideOn
                           ? (activeInstance.instanceState.measuredMassG ?? 0) > 0
-                            ? 'Đặt thêm vật mẫu (+m)'
-                            : 'Đặt vật mẫu lên cân'
+                            ? t('vp.u.addSample')
+                            : t('vp.u.placeSampleLbl')
                           : '🧱→⚖️ +m (g)'}
                       </button>
                       {(activeInstance.instanceState.measuredMassG ?? 0) > 0 && (
@@ -11839,9 +14530,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             )
                           }
                           className="px-2.5 py-1 rounded-[7px] bg-slate-900/45 hover:bg-red-900/60 border border-rose-400/60 text-rose-300 font-mono text-[12px] font-bold cursor-pointer transition-colors"
-                          title="Lấy vật ra khỏi đĩa cân"
+                          title={t('vp.t.removeSample')}
                         >
-                          {isDetailedGuideOn ? 'Dọn đĩa cân' : '✕ 0.00 g'}
+                          {isDetailedGuideOn ? t('vp.u.clearPan') : '✕ 0.00 g'}
                         </button>
                       )}
                     </>
@@ -11867,10 +14558,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           );
                         }}
                         className="px-2.5 py-1 rounded-[7px] bg-sky-600/70 hover:bg-sky-600/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
-                        title="Đặt lại gần vòi Bình cấp nước & lấy +25 ml"
+                        title={t('vp.t.underTap25')}
                       >
                         {isDetailedGuideOn
-                          ? '🚰 Đặt dưới vòi lấy nước (+25 ml)'
+                          ? t('vp.u.underTap25Lbl')
                           : '🚰 +25 ml'}
                       </button>
                       <button
@@ -11887,10 +14578,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           );
                         }}
                         className="px-2.5 py-1 rounded-[7px] bg-[#1E6BFF]/70 hover:bg-[#1E6BFF]/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
-                        title="Nghiêng rót 20 ml sang Ống đong"
+                        title={t('vp.t.pour20')}
                       >
                         {isDetailedGuideOn
-                          ? 'Rót 20 ml sang Ống đong'
+                          ? t('vp.u.pour20Lbl')
                           : '🫙→🧪 +20 ml'}
                       </button>
                       <button
@@ -11907,10 +14598,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           );
                         }}
                         className="px-2.5 py-1 rounded-[7px] bg-cyan-600/70 hover:bg-cyan-600/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
-                        title="Rót nước từ Cốc sang Bình tràn"
+                        title={t('vp.t.pourToOverflow')}
                       >
                         {isDetailedGuideOn
-                          ? 'Rót sang Bình tràn'
+                          ? t('vp.u.pourOverflowLbl')
                           : '🫙→🫗 +ml'}
                       </button>
                       <button
@@ -11922,9 +14613,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           )
                         }
                         className="px-2.5 py-1 rounded-[7px] bg-slate-900/45 hover:bg-slate-900/70 border border-emerald-400/60 text-[#5EEAD4] font-mono text-[12px] font-semibold cursor-pointer transition-colors"
-                        title="Đặt lên Cân điện tử"
+                        title={t('vp.t.placeBalance')}
                       >
-                        {isDetailedGuideOn ? 'Đặt lên Cân' : '→⚖️ (g)'}
+                        {isDetailedGuideOn ? t('vp.u.placeBalanceLbl') : '→⚖️ (g)'}
                       </button>
                     </>
                   )}
@@ -11940,10 +14631,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             ? 'bg-emerald-600/80 hover:bg-emerald-600 text-white border-emerald-300'
                             : 'bg-slate-900/45 hover:bg-slate-900/70 border-emerald-400/60 text-[#5EEAD4]'
                         }`}
-                        title="Kính lúp phóng to đọc vạch ngang đáy mặt khum (ĐCNN = 1 ml)"
+                        title={t('vp.t.magnifier')}
                       >
                         <span>🔍</span>
-                        <span>{isDetailedGuideOn ? (showCylinderMagnifier ? 'Tắt kính lúp' : 'Soi vạch (1 ml)') : '🔍 1 ml'}</span>
+                        <span>{isDetailedGuideOn ? (showCylinderMagnifier ? t('vp.u.magnifierOff') : t('vp.u.magnifierOn')) : '🔍 1 ml'}</span>
                       </button>
                       {instances.some(
                         (item) =>
@@ -11960,10 +14651,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             )
                           }
                           className="px-2.5 py-1 rounded-[7px] bg-rose-950/80 hover:bg-rose-900 border border-rose-400 text-rose-200 font-mono text-[12px] font-bold cursor-pointer transition-colors flex items-center gap-1"
-                          title="Gắp vật mẫu ra khỏi Ống đong về mặt bàn thí nghiệm"
+                          title={t('vp.t.removeFromCyl')}
                         >
                           <span>🥢</span>
-                          <span>{isDetailedGuideOn ? 'Gắp vật ra bàn' : 'Gắp vật'}</span>
+                          <span>{isDetailedGuideOn ? t('vp.u.liftOut') : t('vp.u.liftOutShort')}</span>
                         </button>
                       )}
                       <button
@@ -11982,10 +14673,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           );
                         }}
                         className="px-2.5 py-1 rounded-[7px] bg-sky-600/70 hover:bg-sky-600/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
-                        title="Đặt dưới vòi Bình cấp nước & lấy +20 ml"
+                        title={t('vp.t.underTap20')}
                       >
                         {isDetailedGuideOn
-                          ? '🚰 Đặt dưới vòi lấy nước (+20 ml)'
+                          ? t('vp.u.underTap20Lbl')
                           : '🚰 +20 ml'}
                       </button>
                       <button
@@ -11997,10 +14688,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           )
                         }
                         className="px-2.5 py-1 rounded-[7px] bg-[#1E6BFF]/70 hover:bg-[#1E6BFF]/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
-                        title="Thả ngập vật rắn vào ống đong để đo V₂"
+                        title={t('vp.t.immerseV2')}
                       >
                         {isDetailedGuideOn
-                          ? 'Nhúng vật rắn vào ống'
+                          ? t('vp.u.immerseLbl')
                           : '🧱→🧪 ΔV (cm³)'}
                       </button>
                       <button
@@ -12017,10 +14708,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           );
                         }}
                         className="px-2.5 py-1 rounded-[7px] bg-slate-900/45 hover:bg-slate-900/70 border border-white/25 text-slate-100 font-mono text-[12px] font-semibold cursor-pointer transition-colors"
-                        title="Nghiêng rót 15 ml sang Cốc thủy tinh"
+                        title={t('vp.t.pour15')}
                       >
                         {isDetailedGuideOn
-                          ? 'Rót 15 ml sang Cốc'
+                          ? t('vp.u.pour15Lbl')
                           : '🧪→🫙 -15 ml'}
                       </button>
                     </>
@@ -12038,10 +14729,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           )
                         }
                         className="px-2.5 py-1 rounded-[7px] bg-[#1E6BFF]/70 hover:bg-[#1E6BFF]/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
-                        title="Thả vật vào Bình tràn"
+                        title={t('vp.t.dropOverflow')}
                       >
                         {isDetailedGuideOn
-                          ? 'Thả vật vào Bình tràn'
+                          ? t('vp.t.dropOverflow')
                           : '🧱→🫗 ΔV (ml)'}
                       </button>
                       <button
@@ -12061,10 +14752,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           );
                         }}
                         className="px-2.5 py-1 rounded-[7px] bg-sky-600/70 hover:bg-sky-600/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
-                        title="Đặt Bình tràn dưới vòi Bình cấp nước & đổ đầy ngang vòi (210 ml)"
+                        title={t('vp.t.overflowUnderTap')}
                       >
                         {isDetailedGuideOn
-                          ? '🚰 Đặt dưới vòi lấy đầy 210 ml'
+                          ? t('vp.u.underTap210')
                           : '🚰 = 210 ml'}
                       </button>
                       <button
@@ -12081,10 +14772,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           );
                         }}
                         className="px-2.5 py-1 rounded-[7px] bg-slate-900/45 hover:bg-slate-900/70 border border-white/25 text-slate-100 font-mono text-[12px] font-semibold cursor-pointer transition-colors"
-                        title="Châm nhanh ngang vòi tràn (210 ml)"
+                        title={t('vp.t.fillSpout')}
                       >
                         {isDetailedGuideOn
-                          ? 'Đổ đầy ngang vòi (210 ml)'
+                          ? t('vp.u.fillSpoutLbl')
                           : '= 210 ml'}
                       </button>
                     </>
@@ -12110,9 +14801,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           )
                         }
                         className="px-2.5 py-1 rounded-[7px] bg-[#1E6BFF]/70 hover:bg-[#1E6BFF]/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
-                        title="Đặt lên Cân điện tử để đo m (g)"
+                        title={t('vp.t.placeBalanceM')}
                       >
-                        {isDetailedGuideOn ? 'Đặt lên Cân điện tử' : '→⚖️ m (g)'}
+                        {isDetailedGuideOn ? t('vp.u.placeBalanceMLbl') : '→⚖️ m (g)'}
                       </button>
                       <button
                         type="button"
@@ -12123,9 +14814,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           )
                         }
                         className="px-2.5 py-1 rounded-[7px] bg-sky-600/70 hover:bg-sky-600/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
-                        title="Thả ngập vào Ống đong để đo V (cm³)"
+                        title={t('vp.t.immerseV')}
                       >
-                        {isDetailedGuideOn ? 'Thả vào Ống đong' : '→🧪 V (cm³)'}
+                        {isDetailedGuideOn ? t('vp.u.immerseVLbl') : '→🧪 V (cm³)'}
                       </button>
                       <button
                         type="button"
@@ -12136,9 +14827,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           )
                         }
                         className="px-2.5 py-1 rounded-[7px] bg-slate-900/45 hover:bg-slate-900/70 border border-white/25 text-slate-100 font-mono text-[12px] font-semibold cursor-pointer transition-colors"
-                        title="Thả vào Bình tràn"
+                        title={t('vp.t.dropOverflow')}
                       >
-                        {isDetailedGuideOn ? 'Thả vào Bình tràn' : '→🫗 V (ml)'}
+                        {isDetailedGuideOn ? t('vp.t.dropOverflow') : '→🫗 V (ml)'}
                       </button>
                       <button
                         type="button"
@@ -12149,9 +14840,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           )
                         }
                         className="px-2.5 py-1 rounded-[7px] bg-emerald-600/75 hover:bg-emerald-600 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
-                        title="Kẹp đo đường kính/kích thước vật này bằng Thước cặp du xích (mm)"
+                        title={t('vp.t.caliperMeasure')}
                       >
-                        {isDetailedGuideOn ? 'Kẹp đo bằng Thước cặp' : '→📏 d (mm)'}
+                        {isDetailedGuideOn ? t('vp.u.caliperLbl') : '→📏 d (mm)'}
                       </button>
                     </>
                   )}
@@ -12172,8 +14863,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     >
                       {isDetailedGuideOn
                         ? activeInstance.instanceState.isPoweredOn === false
-                          ? 'Bật chùm tia Laser'
-                          : 'Tắt chùm tia Laser'
+                          ? t('vp.u.laserOn')
+                          : t('vp.u.laserOff')
                         : activeInstance.instanceState.isPoweredOn === false
                           ? '🔦 ON (650 nm)'
                           : '🔦 OFF'}
@@ -12192,7 +14883,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           )
                         }
                         className="px-2 py-1 rounded-[7px] bg-slate-900/45 hover:bg-slate-900/70 border border-white/25 text-slate-100 font-mono text-[11px] font-semibold cursor-pointer transition-colors"
-                        title="Tia tới vuông góc mặt phân cách: truyền thẳng (i = 0°, r = 0°)"
+                        title={t('vp.t.laserPerp')}
                       >
                         i = 0°
                       </button>
@@ -12205,7 +14896,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           )
                         }
                         className="px-2 py-1 rounded-[7px] bg-slate-900/45 hover:bg-slate-900/70 border border-white/25 text-slate-100 font-mono text-[11px] font-semibold cursor-pointer transition-colors"
-                        title="Khúc xạ ánh sáng (i = 20°, r ≈ 30.9°)"
+                        title={t('vp.t.laser20')}
                       >
                         i = 20°
                       </button>
@@ -12218,7 +14909,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           )
                         }
                         className="px-2 py-1 rounded-[7px] bg-[#1E6BFF]/70 hover:bg-[#1E6BFF]/90 border border-white/25 text-white font-mono text-[11px] font-bold cursor-pointer transition-colors"
-                        title="Khúc xạ cận tới hạn (i = 40°, r ≈ 74.6°)"
+                        title={t('vp.t.laser40')}
                       >
                         i = 40°
                       </button>
@@ -12231,7 +14922,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           )
                         }
                         className="px-2 py-1 rounded-[7px] bg-amber-600/75 hover:bg-amber-600 border border-white/25 text-white font-mono text-[11px] font-bold cursor-pointer transition-colors"
-                        title="Góc tới hạn phản xạ toàn phần (i_gh ≈ 41.8°, r = 90°)"
+                        title={t('vp.t.laserCrit')}
                       >
                         i = 41.8° (i_gh)
                       </button>
@@ -12244,7 +14935,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           )
                         }
                         className="px-2 py-1 rounded-[7px] bg-red-600/75 hover:bg-red-600 border border-white/25 text-white font-mono text-[11px] font-bold cursor-pointer transition-colors"
-                        title="Phản xạ toàn phần 100% (i = 60° > i_gh)"
+                        title={t('vp.t.laserTIR')}
                       >
                         i = 60° (PXTP)
                       </button>
@@ -12266,7 +14957,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         }
                         className="px-2.5 py-1 rounded-[7px] bg-red-600/75 hover:bg-red-600 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
                       >
-                        {isDetailedGuideOn ? 'Đưa nam châm lại gần (+I)' : '🧲→ +I (mA)'}
+                        {isDetailedGuideOn ? t('vp.u.magnetNear') : '🧲→ +I (mA)'}
                       </button>
                       <button
                         type="button"
@@ -12278,7 +14969,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         }
                         className="px-2.5 py-1 rounded-[7px] bg-emerald-600/75 hover:bg-emerald-600 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
                       >
-                        {isDetailedGuideOn ? 'Kéo nam châm ra xa (-I)' : '←🧲 -I (mA)'}
+                        {isDetailedGuideOn ? t('vp.u.magnetFar') : '←🧲 -I (mA)'}
                       </button>
                       <button
                         type="button"
@@ -12380,16 +15071,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             )
                           : Infinity;
                       const areCablesWithinReach = cableDistM <= 0.70;
-                      const curPosConnected = Boolean(
-                        lampInst &&
-                          (lampInst.instanceState.wirePosConnected ??
-                            (lampInst.instanceState.isCablesConnected !== false)),
-                      );
-                      const curNegConnected = Boolean(
-                        lampInst &&
-                          (lampInst.instanceState.wireNegConnected ??
-                            (lampInst.instanceState.isCablesConnected !== false)),
-                      );
+                      // Vòng 14 (1g) bước 3: trạng thái nối đọc từ circuitWires.
+                      const curPosConnected = lampWireConnected('pos');
+                      const curNegConnected = lampWireConnected('neg');
                       const areCablesPlugged = Boolean(
                         lampInst &&
                           curPosConnected &&
@@ -12518,7 +15202,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             rayAngleDeg: preset.rayAngleDeg,
                             activePresetId: preset.id,
                           },
-                          `Kịch bản SGK: ${preset.title} — ${preset.observationNote}`,
+                          t('vp.n2.sgkScenario', { title: preset.title, note: preset.observationNote }),
                         );
                         if (
                           lensInst &&
@@ -12626,9 +15310,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 )
                               }
                               className="px-2 py-0.5 rounded-[5px] bg-amber-500 hover:bg-amber-400 border border-amber-200 text-slate-950 font-mono text-[10.5px] font-extrabold cursor-pointer transition-colors"
-                              title="Tự động đưa 7 chi tiết từ kệ xuống lắp đồng trục trên Giá quang học đúng chuẩn Hình 8.12 SGK KHTN 9"
+                              title={t('vp.t.assembleBench')}
                             >
-                              ⚡ Lắp 8.12
+                              {t('vp.u.assemble')}
                             </button>
 
                             {/* P01: Nút Bật/Tắt Biến áp nguồn độc lập (Nhấn bật nguồn là tự động nối dây & đèn sáng tức thì) */}
@@ -12637,7 +15321,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               onClick={() => {
                                 if (!psuInst || !isPsuConnected) {
                                   onNotifyRef.current?.(
-                                    '⚡ Cần lấy Biến áp nguồn (6) ra bàn làm việc!',
+                                    t('vp.n2.needPsu'),
                                     'warning',
                                   );
                                   return;
@@ -12649,20 +15333,21 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 });
                                 if (lampInst) {
                                   // Khi bật nguồn: tự động nối 2 dây nguồn và bật công tắc đèn để đèn sáng ngay tức thì!
-                                  const nextCablesPlugged = nextPsuOn ? true : areCablesPlugged;
+                                  // Vòng 14 (1g) bước 3: dây ghi vào scene.circuitWires, boolean cũ đã xoá.
                                   const willLight = nextPsuOn && curVoltageV >= 2.5;
                                   onUpdateInstanceState?.(lampInst.instanceId, {
                                     isPoweredOn: nextPsuOn,
-                                    wirePosConnected: nextCablesPlugged,
-                                    wireNegConnected: nextCablesPlugged,
-                                    isCablesConnected: nextCablesPlugged,
                                     isLampLit: willLight,
                                   });
+                                  if (nextPsuOn) {
+                                    plugLampWire('pos');
+                                    plugLampWire('neg');
+                                  }
                                 }
                                 onNotifyRef.current?.(
                                   nextPsuOn
-                                    ? '⚡ Đã BẬT NGUỒN: Mạch điện sẵn sàng, Đèn phát sáng ngay!'
-                                    : '⚡ Đã ngắt công tắc Biến áp nguồn.',
+                                    ? t('vp.n2.psuOn')
+                                    : t('vp.n2.psuOffMsg'),
                                   'info',
                                 );
                               }}
@@ -12673,13 +15358,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               }`}
                               title={
                                 !isPsuConnected
-                                  ? 'Chưa đưa Biến áp nguồn ra bàn'
+                                  ? t('vp.t.psuMissing')
                                   : isPsuOn
-                                    ? 'Tắt công tắc Biến áp nguồn 12V'
-                                    : 'Bật công tắc Biến áp nguồn 12V'
+                                    ? t('vp.t.psuOff')
+                                    : t('vp.t.psuOn')
                               }
                             >
-                              {isPsuOn ? '⚡ NGUỒN: BẬT' : '⚡ NGUỒN: TẮT'}
+                              {isPsuOn ? t('vp.u.psuOnLbl') : t('vp.u.psuOffLbl')}
                             </button>
 
                             {/* P08: Nút Nối/Rút cả 2 dây nguồn 12V tức thì (1-Click Quick Connect) */}
@@ -12689,7 +15374,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 if (!lampInst) return;
                                 if (!areCablesWithinReach) {
                                   onNotifyRef.current?.(
-                                    `⚠️ Khoảng cách giữa nguồn và đèn (${cableDistM.toFixed(2)}m) vượt quá chiều dài dây cáp (0.70m)!`,
+                                    t('vp.n2.cableTooFar', { d: formatLocalizedNumber(cableDistM, 2, lang) }),
                                     'warning',
                                   );
                                   return;
@@ -12698,15 +15383,20 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 labSoundEngine.play('mechanical-click', 0.9);
                                 const willLight = nextPlug && isPsuOn && curVoltageV >= 2.5;
                                 onUpdateInstanceState?.(lampInst.instanceId, {
-                                  wirePosConnected: nextPlug,
-                                  wireNegConnected: nextPlug,
-                                  isCablesConnected: nextPlug,
                                   isLampLit: willLight,
                                 });
+                                // Vòng 14 (1g) bước 3: dây ghi vào scene.circuitWires.
+                                if (nextPlug) {
+                                  plugLampWire('pos');
+                                  plugLampWire('neg');
+                                } else {
+                                  unplugLampWire('pos');
+                                  unplugLampWire('neg');
+                                }
                                 onNotifyRef.current?.(
                                   nextPlug
-                                    ? '⚡ Đã kết nối thành công cả 2 dây nguồn (Đỏ + / Đen -) giữa Bộ Nguồn 12V và Đèn chiếu sáng!'
-                                    : '🔌 Đã rút cả 2 dây nguồn khỏi cọc cắm.',
+                                    ? t('vp.n2.cablesDone')
+                                    : t('vp.n2.cablesOut'),
                                   nextPlug ? 'info' : 'warning',
                                 );
                               }}
@@ -12717,13 +15407,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               }`}
                               title={
                                 !areCablesWithinReach
-                                  ? 'Khoảng cách quá xa (>0.7m)'
+                                  ? t('vp.t.tooFar')
                                   : areCablesPlugged
-                                    ? 'Bấm để rút cả 2 dây nguồn'
-                                    : 'Bấm để cắm nhanh cả 2 dây nguồn (Đỏ + / Đen -)'
+                                    ? t('vp.t.unplugBoth')
+                                    : t('vp.t.plugBoth')
                               }
                             >
-                              {areCablesPlugged ? '🔌 RÚT 2 DÂY' : '⚡ NỐI 2 DÂY'}
+                              {areCablesPlugged ? t('vp.u.unplugBothBtn') : t('vp.u.plugBothBtn')}
                             </button>
 
                             {/* Cắm/Rút riêng Dây Đỏ (+) */}
@@ -12736,12 +15426,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 const willLight = both && isPsuOn && curVoltageV >= 2.5;
                                 labSoundEngine.play('mechanical-click', 0.85);
                                 onUpdateInstanceState?.(lampInst.instanceId, {
-                                  wirePosConnected: nextPos,
-                                  isCablesConnected: both,
                                   isLampLit: willLight,
                                 });
+                                // Vòng 14 (1g) bước 3: dây ghi vào scene.circuitWires.
+                                if (nextPos) plugLampWire('pos');
+                                else unplugLampWire('pos');
                                 onNotifyRef.current?.(
-                                  nextPos ? '🔴 Đã cắm chốt ĐỎ (+)!' : '🔴 Đã rút chốt ĐỎ (+).',
+                                  nextPos ? t('vp.n2.posPlug') : t('vp.n2.posUnplug'),
                                   'info',
                                 );
                               }}
@@ -12750,9 +15441,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                   ? 'bg-red-600 hover:bg-red-500 border-red-300 text-white'
                                   : 'bg-slate-900 hover:bg-slate-800 border-red-500/60 text-red-300'
                               }`}
-                              title="Cắm / Rút riêng dây cực dương Đỏ (+)"
+                              title={t('vp.t.posWire')}
                             >
-                              🔴 {curPosConnected ? 'Đỏ: CẮM' : 'Đỏ: RÚT'}
+                              🔴 {curPosConnected ? t('vp.u.redPlug') : t('vp.u.redUnplug')}
                             </button>
 
                             {/* Cắm/Rút riêng Dây Đen (-) */}
@@ -12765,12 +15456,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 const willLight = both && isPsuOn && curVoltageV >= 2.5;
                                 labSoundEngine.play('mechanical-click', 0.85);
                                 onUpdateInstanceState?.(lampInst.instanceId, {
-                                  wireNegConnected: nextNeg,
-                                  isCablesConnected: both,
                                   isLampLit: willLight,
                                 });
+                                // Vòng 14 (1g) bước 3: dây ghi vào scene.circuitWires.
+                                if (nextNeg) plugLampWire('neg');
+                                else unplugLampWire('neg');
                                 onNotifyRef.current?.(
-                                  nextNeg ? '⚫ Đã cắm chốt ĐEN (-)!' : '⚫ Đã rút chốt ĐEN (-).',
+                                  nextNeg ? t('vp.n2.negPlug') : t('vp.n2.negUnplug'),
                                   'info',
                                 );
                               }}
@@ -12779,9 +15471,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                   ? 'bg-slate-700 hover:bg-slate-600 border-slate-300 text-white'
                                   : 'bg-slate-900 hover:bg-slate-800 border-slate-500/60 text-slate-400'
                               }`}
-                              title="Cắm / Rút riêng dây cực âm Đen (-)"
+                              title={t('vp.t.negWire')}
                             >
-                              ⚫ {curNegConnected ? 'Đen: CẮM' : 'Đen: RÚT'}
+                              ⚫ {curNegConnected ? t('vp.u.blackPlug') : t('vp.u.blackUnplug')}
                             </button>
 
                             {/* P01 & P02: Nút Bật/Tắt công tắc trên thân Đèn độc lập */}
@@ -12796,8 +15488,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 });
                                 onNotifyRef.current?.(
                                   nextLampOn
-                                    ? '🔦 Đã bật công tắc cục bộ trên thân đèn.'
-                                    : '🔦 Đã tắt công tắc cục bộ trên thân đèn.',
+                                    ? t('vp.n2.lampSwOn')
+                                    : t('vp.n2.lampSwOff'),
                                   'info',
                                 );
                               }}
@@ -12810,17 +15502,17 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               }`}
                               title={
                                 isLampLit
-                                  ? 'Đèn đang phát sáng — Bấm để tắt công tắc đèn'
+                                  ? t('vp.t.lampLit')
                                   : isLampSwitchOn
-                                    ? 'Công tắc đèn đang BẬT nhưng chưa có điện (kiểm tra nguồn hoặc dây cáp)'
-                                    : 'Bật công tắc đèn'
+                                    ? t('vp.t.lampNoPower')
+                                    : t('vp.t.lampOn')
                               }
                             >
                               {isLampLit
-                                ? '💡 ĐÈN: SÁNG'
+                                ? t('vp.u.lampLit')
                                 : isLampSwitchOn
-                                  ? '💡 ĐÈN: CHƯA ĐIỆN'
-                                  : '💡 ĐÈN: TẮT'}
+                                  ? t('vp.u.lampNoPower')
+                                  : t('vp.u.lampOff')}
                             </button>
 
                             {/* 6 Chế độ Khe chắn sáng & Vật chữ F chuẩn SGK */}
@@ -12830,32 +15522,32 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                   {
                                     exp: 'laser_rays',
                                     bm: 'single',
-                                    label: '1 Tia',
+                                    labelKey: 'vp.u.beam1',
                                   },
                                   {
                                     exp: 'laser_rays',
                                     bm: 'double',
-                                    label: '2 Tia',
+                                    labelKey: 'vp.u.beam2',
                                   },
                                   {
                                     exp: 'laser_rays',
                                     bm: 'triple',
-                                    label: '3 Tia',
+                                    labelKey: 'vp.u.beam3',
                                   },
                                   {
                                     exp: 'laser_rays',
                                     bm: 'bundle',
-                                    label: 'Song song',
+                                    labelKey: 'vp.u.beamPar',
                                   },
                                   {
                                     exp: 'laser_rays',
                                     bm: 'divergent',
-                                    label: 'Phân kì',
+                                    labelKey: 'vp.u.beamDiv',
                                   },
                                   {
                                     exp: 'f_object',
                                     bm: 'f_rays',
-                                    label: 'Vật F',
+                                    labelKey: 'vp.u.beamFShort',
                                   },
                                 ] as const
                               ).map((m) => {
@@ -12877,7 +15569,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                           experimentMode: m.exp,
                                           beamMode: m.bm,
                                         },
-                                        `Đèn chiếu sáng (1): Chuyển sang chế độ ${m.label}`,
+                                        t('vp.n2.lampModeChanged', { label: t(m.labelKey) }),
                                       );
                                       if (lampInst && lampInst.instanceId !== stateTargetInst.instanceId) {
                                         onUpdateInstanceState?.(lampInst.instanceId, {
@@ -12887,7 +15579,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                         });
                                       }
                                       onNotifyRef.current?.(
-                                        `💡 Đã chuyển sang chế độ "${m.label}"${isLampLit ? '' : ' (Bật nguồn để thắp sáng)'}`,
+                                        t('vp.n2.modeSwitched', { label: t(m.labelKey), suffix: isLampLit ? '' : t('vp.n2.modeNeedPower') }),
                                         'info',
                                       );
                                     }}
@@ -12897,7 +15589,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                         : 'bg-slate-900/70 hover:bg-slate-800 border-white/15 text-slate-200'
                                     }`}
                                   >
-                                    {m.label}
+                                    {t(m.labelKey)}
                                   </button>
                                 );
                               })}
@@ -12932,7 +15624,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                           lensProfileId: pid,
                                           focalLengthCm: sp.focalLengthCm,
                                         },
-                                        `Đã lắp ${sp.nameVi} (${sp.diopterLabel}) vào Giá đỡ thấu kính (3)`,
+                                        t('vp.n2.lensTaken', { name: sp.nameVi, d: sp.diopterLabel }),
                                       );
                                     }}
                                     className={`px-1 py-0 rounded text-[10px] font-mono font-extrabold cursor-pointer transition-colors border ${
@@ -12962,10 +15654,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 if (found) applyOpticsPreset(found);
                               }}
                               className="rounded-[5px] bg-slate-950/85 border border-sky-400/60 px-1.5 py-0.5 text-[10.5px] font-mono font-bold text-sky-200 outline-none cursor-pointer max-w-[185px]"
-                              title="Chọn nhanh 6 thí nghiệm mẫu SGK KHTN 9 Hình 8.12"
+                              title={t('vp.t.pickPreset')}
                             >
                               <option value="" className="bg-slate-950 text-slate-300">
-                                📚 Mẫu SGK 8.12...
+                                {t('vp.u.presetPh')}
                               </option>
                               {OPTICAL_TEXTBOOK_PRESETS.map((preset) => (
                                 <option
@@ -13011,9 +15703,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                     );
                                   }}
                                   className="px-1.5 py-0.5 rounded-[5px] bg-emerald-600 hover:bg-emerald-500 border border-emerald-300 text-white font-mono text-[10px] font-extrabold cursor-pointer"
-                                  title="Dịch chuyển Màn chắn (4) đến đúng vị trí ảnh thật rõ nét nhất (x₄ = d')"
+                                  title={t('vp.t.moveScreen')}
                                 >
-                                  🎯 Lấy nét ({curDPrimeCm.toFixed(1)}cm)
+                                  {t('vp.u.focusBtn', { v: formatLocalizedNumber(curDPrimeCm, 1, lang) })}
                                 </button>
                               )}
 
@@ -13045,9 +15737,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                     );
                                   }}
                                   className="px-1.5 py-0.5 rounded-[5px] bg-amber-600 hover:bg-amber-500 border border-amber-300 text-white font-mono text-[10px] font-extrabold cursor-pointer"
-                                  title="Đưa Màn chắn (4) về đúng mặt phẳng tiêu diện (x₄ = |f|)"
+                                  title={t('vp.t.screenFocal')}
                                 >
-                                  🎯 F&apos; ({Math.abs(curSpec.focalLengthCm)}cm)
+                                  {t('vp.u.focusF', { v: formatLocalizedNumber(Math.abs(curSpec.focalLengthCm), 0, lang) })}
                                 </button>
                               )}
 
@@ -13061,8 +15753,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                   target.instanceId,
                                   { isPoweredOn: nextOn },
                                   nextOn
-                                    ? 'Biến áp nguồn (5): Đã BẬT cấp điện'
-                                    : 'Biến áp nguồn (5): Đã TẮT nguồn điện',
+                                    ? t('vp.n2.psu5ShortOn')
+                                    : t('vp.n2.psu5ShortOff'),
                                 );
                               }}
                               className={`px-1.5 py-0.5 rounded-[5px] font-mono text-[10.5px] font-extrabold cursor-pointer border transition-colors ${
@@ -13072,8 +15764,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               }`}
                             >
                               {isPsuOn
-                                ? `⚡ ${curVoltageV}V`
-                                : '⚡ TẮT'}
+                                ? t('vp.u.psuOnV', { v: formatLocalizedNumber(curVoltageV, 0, lang) })
+                                : t('vp.u.psuOffBtn')}
                             </button>
 
                             {/* Nút mở Ngăn kéo Hộp Kính */}
@@ -13090,7 +15782,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                   : 'bg-slate-900/80 hover:bg-slate-800 border-amber-400/50 text-amber-200'
                               }`}
                             >
-                              📦 Kính
+                              {t('vp.u.lensBox')}
                             </button>
 
                             {/* Nút mở Ngăn kéo Điều Chỉnh */}
@@ -13107,7 +15799,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                   : 'bg-slate-900/80 hover:bg-slate-800 border-sky-400/50 text-sky-200'
                               }`}
                             >
-                              🎛️ Chỉnh
+                              {t('vp.u.adjust')}
                             </button>
 
                             {/* Nút mở Giải câu hỏi SGK Hình 8.12 */}
@@ -13124,7 +15816,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                   : 'bg-indigo-950/80 hover:bg-indigo-900 border-indigo-400/50 text-indigo-200'
                               }`}
                             >
-                              📖 SGK
+                              {t('vp.u.sgkBtn')}
                             </button>
                           </div>
 
@@ -13136,10 +15828,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               <div className="flex items-center justify-between border-b border-white/10 pb-1 text-[11px] font-mono">
                                 <span className="font-bold text-sky-300">
                                   {isOpticsLensDrawerOpen
-                                    ? '📦 HỘP 6 THẤU KÍNH QUANG HỌC'
+                                    ? t('vp.u.lensDrawer')
                                     : isOpticsAdjustDrawerOpen
-                                      ? '🎛️ BẢNG ĐIỀU CHỈNH THÍ NGHIỆM'
-                                      : '📖 HƯỚNG DẪN & CÂU HỎI SGK HÌNH 8.12'}
+                                      ? t('vp.u.adjustDrawer')
+                                      : t('vp.u.guideDrawer')}
                                 </span>
                                 <button
                                   type="button"
@@ -13181,7 +15873,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                           lensProfileId: pid,
                                           focalLengthCm: sp.focalLengthCm,
                                         },
-                                        `Hộp thấu kính (7): Đã lắp ${sp.nameVi} (${sp.diopterLabel}) vào Giá đỡ thấu kính (3)`,
+                                        t('vp.n2.lensInstalled', { name: sp.nameVi, diopter: sp.diopterLabel }),
                                       );
                                     }}
                                     className={`flex items-center gap-1.5 px-1.5 py-1 rounded-[5px] border text-left cursor-pointer transition-all ${
@@ -13245,7 +15937,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               <div className="flex items-center gap-1.5 bg-slate-900/80 px-2 py-1 rounded border border-white/10">
                                 <span className="text-[10px] font-mono text-amber-300 font-bold whitespace-nowrap">
                                   {curExpMode === 'f_object' ? 'd:' : 'x₁:'}{' '}
-                                  {curDCm.toFixed(1)}cm
+                                  {formatLocalizedNumber(curDCm, 1, lang)}cm
                                 </span>
                                 <input
                                   type="range"
@@ -13286,7 +15978,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               {/* 2. Vị trí Màn chắn (4) x₄ */}
                               <div className="flex items-center gap-1.5 bg-slate-900/80 px-2 py-1 rounded border border-white/10">
                                 <span className="text-[10px] font-mono text-emerald-300 font-bold whitespace-nowrap">
-                                  x₄: {curScreenCm.toFixed(1)}cm
+                                  x₄: {formatLocalizedNumber(curScreenCm, 1, lang)}cm
                                 </span>
                                 <input
                                   type="range"
@@ -13323,7 +16015,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 <>
                                   <div className="flex items-center gap-1 bg-slate-900/80 px-2 py-1 rounded border border-white/10">
                                     <span className="text-[10px] font-mono text-sky-300 font-bold whitespace-nowrap">
-                                      y:{curRayOffsetYCm.toFixed(1)}
+                                      y:{formatLocalizedNumber(curRayOffsetYCm, 1, lang)}
                                     </span>
                                     <input
                                       type="range"
@@ -13346,7 +16038,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                   </div>
                                   <div className="flex items-center gap-1 bg-slate-900/80 px-2 py-1 rounded border border-white/10">
                                     <span className="text-[10px] font-mono text-pink-300 font-bold whitespace-nowrap">
-                                      α:{curRayAngleDeg.toFixed(1)}°
+                                      α:{formatLocalizedNumber(curRayAngleDeg, 1, lang)}°
                                     </span>
                                     <input
                                       type="range"
@@ -13371,7 +16063,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               ) : (
                                 <div className="flex items-center gap-1.5 bg-slate-900/80 px-2 py-1 rounded border border-white/10">
                                   <span className="text-[10px] font-mono text-amber-300 font-bold whitespace-nowrap">
-                                    U: {curVoltageV.toFixed(1)}V
+                                    U: {formatLocalizedNumber(curVoltageV, 1, lang)}V
                                   </span>
                                   <input
                                     type="range"
@@ -13430,12 +16122,12 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                       : 'bg-slate-900 border-white/15 text-slate-400'
                                   }`}
                                 >
-                                  ┄ Tia ảo
+                                  {t('vp.u.virtualRays')}
                                 </button>
                                 {[
-                                  { lvl: 8, label: '🌑 Tối' },
-                                  { lvl: 45, label: '🌗 Chuẩn' },
-                                  { lvl: 90, label: '☀️ Sáng' },
+                                  { lvl: 8, labelKey: 'vp.u.brightDark' },
+                                  { lvl: 45, labelKey: 'vp.u.brightStd' },
+                                  { lvl: 90, labelKey: 'vp.u.brightHigh' },
                                 ].map((lt) => (
                                   <button
                                     key={lt.lvl}
@@ -13452,15 +16144,15 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                         : 'bg-slate-900 border-white/15 text-slate-300'
                                     }`}
                                   >
-                                    {lt.label}
+                                    {t(lt.labelKey)}
                                   </button>
                                 ))}
                                 {[
-                                  { id: 'overview', label: '🎥 Chung' },
-                                  { id: 'lens', label: '🔍 TK' },
-                                  { id: 'virtual_eye', label: '👁️ Ảnh ảo' },
-                                  { id: 'screen', label: '🖥️ Màn' },
-                                  { id: 'top_down', label: '📐 Trên' },
+                                  { id: 'overview', labelKey: 'vp.u.camOverview' },
+                                  { id: 'lens', labelKey: 'vp.u.camLens' },
+                                  { id: 'virtual_eye', labelKey: 'vp.u.camVirtualEye' },
+                                  { id: 'screen', labelKey: 'vp.u.camScreen' },
+                                  { id: 'top_down', labelKey: 'vp.u.camTop' },
                                 ].map((cam) => (
                                   <button
                                     key={cam.id}
@@ -13477,7 +16169,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                     }
                                     className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-white/15 text-[10px] font-mono font-bold text-slate-200 cursor-pointer"
                                   >
-                                    {cam.label}
+                                    {t(cam.labelKey)}
                                   </button>
                                 ))}
                               </div>
@@ -13489,7 +16181,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             <div className="px-2.5 py-1.5 rounded-[7px] bg-slate-950/95 border border-indigo-400/60 text-slate-100 max-h-[86px] overflow-y-auto space-y-1">
                               <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono">
                                 <span className="font-extrabold text-amber-300">
-                                  📘 SGK KHTN 9 (Hình 8.12): 1/f = 1/d + 1/d&apos; · k = -d&apos;/d (f = {curSpec.codeLabel}, d = {curDCm.toFixed(1)}cm, d&apos; = {Math.abs(curDPrimeCm) > 900 ? '∞' : `${curDPrimeCm.toFixed(1)}cm`})
+                                  {t('vp.u.sgkFormula', { f: curSpec.codeLabel, d: formatLocalizedNumber(curDCm, 1, lang), dp: Math.abs(curDPrimeCm) > 900 ? '∞' : `${formatLocalizedNumber(curDPrimeCm, 1, lang)}cm` })}
                                 </span>
                                 <button
                                   type="button"
@@ -13592,7 +16284,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             style={{ fontSize: `${Math.round(13.5 * readoutFontScale)}px` }}
                             className="font-mono font-black text-[#67E8F9] tabular-nums"
                           >
-                            {curVal.toFixed(decimals)} {ctrl.unit}
+                            {formatLocalizedNumber(curVal, decimals, lang)} {ctrl.unit}
                           </span>
                         </div>
 
@@ -13623,13 +16315,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         onClick={() =>
                           onUpdateInstanceState?.(
                             activeInstance.instanceId,
-                            { sampleKind: 'hcl', samplePh: 2.9 },
-                            `${activeAsset.name.vi}: Chọn mẫu Axit HCl (pH 2,90)`,
+                            { sampleKind: 'ch3cooh', samplePh: 2.9 },
+                            t('vp.n2.phSample', { name: activeAsset.name[lang], sample: t('vp.u.phCh3cooh') }),
                           )
                         }
                         className="px-2.5 py-1 rounded-[7px] bg-[#1E6BFF]/70 hover:bg-[#1E6BFF]/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
                       >
-                        Axit HCl (pH 2,90)
+                        {t('vp.u.phCh3cooh')}
                       </button>
                       <button
                         type="button"
@@ -13637,12 +16329,12 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           onUpdateInstanceState?.(
                             activeInstance.instanceId,
                             { sampleKind: 'water', samplePh: 7.0 },
-                            `${activeAsset.name.vi}: Chọn mẫu Nước cất (pH 7,00)`,
+                            t('vp.n2.phSample', { name: activeAsset.name[lang], sample: t('vp.u.phWater') }),
                           )
                         }
                         className="px-2.5 py-1 rounded-[7px] bg-emerald-600/70 hover:bg-emerald-600/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
                       >
-                        Nước cất (pH 7,00)
+                        {t('vp.u.phWater')}
                       </button>
                       <button
                         type="button"
@@ -13650,40 +16342,19 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           onUpdateInstanceState?.(
                             activeInstance.instanceId,
                             { sampleKind: 'naoh', samplePh: 11.5 },
-                            `${activeAsset.name.vi}: Chọn mẫu Kiềm NaOH (pH 11,50)`,
+                            t('vp.n2.phSample', { name: activeAsset.name[lang], sample: t('vp.u.phNaoh') }),
                           )
                         }
                         className="px-2.5 py-1 rounded-[7px] bg-violet-600/70 hover:bg-violet-600/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
                       >
-                        Kiềm NaOH (pH 11,50)
+                        {t('vp.u.phNaoh')}
                       </button>
                     </>
                   )}
 
-                  {/* C-18/C-19 (Vòng 4): nguồn PSU chưa có module HTML — nút chuyển cách
-                      mắc 2 bóng đèn cho WF-13 (mặc định Nối tiếp). */}
-                  {activeAsset.geometry.proceduralArchetype ===
-                    'optical-power-supply' && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateInstanceState?.(
-                          activeInstance.instanceId,
-                          {
-                            circuitTopology:
-                              (activeInstance.instanceState.circuitTopology ??
-                                'series') === 'series'
-                                ? 'parallel'
-                                : 'series',
-                          },
-                          `Cách mắc 2 bóng đèn: ${(activeInstance.instanceState.circuitTopology ?? 'series') === 'series' ? 'Song song' : 'Nối tiếp'}`,
-                        )
-                      }
-                      className="px-2.5 py-1 rounded-[7px] bg-amber-600/70 hover:bg-amber-600/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
-                    >
-                      Cách mắc: {(activeInstance.instanceState.circuitTopology ?? 'series') === 'series' ? 'Nối tiếp → Song song' : 'Song song → Nối tiếp'}
-                    </button>
-                  )}
+                  {/* Vòng 14 (1e): nút chuyển cách mắc 2 bóng đèn đã XOÁ — người học
+                      nối dây tường minh để chọn mạch nối tiếp (3 dây) hay
+                      song song (4 dây); không còn nút chuyển cách mắc. */}
 
                   {!htmlEquipmentModuleRegistry.getModule(
                     activeAsset.assetId,
@@ -13695,7 +16366,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             còn nhãn cứng "U = 12.00 V / I = 0.75 A / R = 16.0 Ω" bịa sẵn);
                             3 nút chỉ đổi thang đo, giá trị đo do reconcile tính lại. */}
                         <span className="px-2.5 py-1 rounded-[7px] bg-slate-950/55 border border-emerald-400/60 font-mono text-[12px] font-bold text-[#67E8F9]">
-                          {`Thang đo: ${activeInstance.instanceState.multimeterMode ?? 'V'} — Số đọc: ${(typeof activeInstance.instanceState.multimeterValue === 'number' ? activeInstance.instanceState.multimeterValue : 0).toFixed(2)}`}
+                          {t('vp.u.mmReadout', { mode: activeInstance.instanceState.multimeterMode ?? 'V', v: formatLocalizedNumber(typeof activeInstance.instanceState.multimeterValue === 'number' ? activeInstance.instanceState.multimeterValue : 0, 2, lang) })}
                         </span>
                         <button
                           type="button"
@@ -13707,7 +16378,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           }
                           className="px-2.5 py-1 rounded-[7px] bg-[#1E6BFF]/70 hover:bg-[#1E6BFF]/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
                         >
-                          Đo U (V)
+                          {t('vp.u.mmU')}
                         </button>
                         <button
                           type="button"
@@ -13719,7 +16390,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           }
                           className="px-2.5 py-1 rounded-[7px] bg-sky-600/70 hover:bg-sky-600/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
                         >
-                          Đo I (A)
+                          {t('vp.u.mmI')}
                         </button>
                         <button
                           type="button"
@@ -13731,7 +16402,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           }
                           className="px-2.5 py-1 rounded-[7px] bg-slate-900/45 hover:bg-slate-900/70 border border-emerald-400/60 text-[#5EEAD4] font-mono text-[12px] font-bold cursor-pointer transition-colors"
                         >
-                          Đo R (Ω)
+                          {t('vp.u.mmR')}
                         </button>
                       </>
                     )}
@@ -13752,11 +16423,32 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     >
                       {isDetailedGuideOn
                         ? activeInstance.instanceState.isHeating === false
-                          ? 'Châm lửa đốt cồn / Đun sôi'
-                          : 'Đậy nắp dập tắt ngọn lửa'
+                          ? t('vp.u.burnOn')
+                          : t('vp.u.burnOff')
                         : activeInstance.instanceState.isHeating === false
                           ? '🔥 ON (°C)'
                           : '🔥 OFF'}
+                    </button>
+                  )}
+
+                  {/* Vòng 35 (S4): quick-action đóng/mở khóa K cho công tắc
+                      OL3D-EQP-SWT-0001 — ghi instanceState.isClosed (trường
+                      khóa K), không chạm wiredCircuit.isClosed của PSU. */}
+                  {activeAsset.geometry.proceduralArchetype ===
+                    'switch-spst' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onQuickLabAction(
+                          'toggle-switch',
+                          activeInstance.instanceId,
+                        )
+                      }
+                      className="px-2.5 py-1 rounded-[7px] bg-amber-600/75 hover:bg-amber-600 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
+                    >
+                      {activeInstance.instanceState.isClosed === true
+                        ? t('vp.u.switchOpen')
+                        : t('vp.u.switchClose')}
                     </button>
                   )}
 
@@ -13772,10 +16464,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           )
                         }
                         className="px-3 py-1 rounded-[7px] bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-black text-[12px] flex items-center gap-1.5 cursor-pointer transition-all shadow-md border border-sky-300/40"
-                        title="Mở cửa sổ quan sát qua thị kính & thư viện tiêu bản KHTN"
+                        title={t('vp.t.microscope')}
                       >
                         <Eye className="w-3.5 h-3.5 text-amber-300" />
-                        <span>Soi thị kính</span>
+                        <span>{t('vp.u.eyepiece')}</span>
                       </button>
                       <button
                         type="button"
@@ -13786,7 +16478,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           )
                         }
                         className="px-2 py-1 rounded-[7px] bg-red-950/60 hover:bg-red-900/80 border border-red-500/50 text-red-200 font-mono text-[12px] font-semibold cursor-pointer transition-colors"
-                        title="Vật kính 4× (Đỏ)"
+                        title={t('vp.t.obj4')}
                       >
                         🔴 4×
                       </button>
@@ -13799,7 +16491,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           )
                         }
                         className="px-2 py-1 rounded-[7px] bg-amber-950/60 hover:bg-amber-900/80 border border-amber-500/50 text-amber-200 font-mono text-[12px] font-semibold cursor-pointer transition-colors"
-                        title="Vật kính 10× (Vàng)"
+                        title={t('vp.t.obj10')}
                       >
                         🟡 10×
                       </button>
@@ -13812,7 +16504,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           )
                         }
                         className="px-2 py-1 rounded-[7px] bg-sky-950/60 hover:bg-sky-900/80 border border-sky-500/50 text-sky-200 font-mono text-[12px] font-bold cursor-pointer transition-colors"
-                        title="Vật kính 40× (Xanh lam)"
+                        title={t('vp.t.obj40')}
                       >
                         🔵 40×
                       </button>
@@ -13825,7 +16517,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           )
                         }
                         className="px-2 py-1 rounded-[7px] bg-slate-800/80 hover:bg-slate-700 border border-white/50 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
-                        title="Vật kính 100× (Trắng soi dầu)"
+                        title={t('vp.t.obj100')}
                       >
                         ⚪ 100×
                       </button>
@@ -13887,7 +16579,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         }
                         className="px-2.5 py-1 rounded-[7px] bg-[#1E6BFF]/70 hover:bg-[#1E6BFF]/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
                       >
-                        {isDetailedGuideOn ? 'Móc vật đo trọng lượng P' : '🪝 +P (N)'}
+                        {isDetailedGuideOn ? t('vp.u.hook') : '🪝 +P (N)'}
                       </button>
                       <button
                         type="button"
@@ -13930,11 +16622,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               )
                             }
                             className="px-2.5 py-1 rounded-[7px] bg-[#1E6BFF]/85 hover:bg-[#1E6BFF] border border-white/30 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors shadow-sm"
-                            title="Tự động đưa mẫu vật trên bàn vào hàm kẹp ngoài để đo đường kính/chiều rộng (Nhấn tiếp để đổi mẫu vật)"
+                            title={t('vp.t.caliperAuto')}
                           >
                             {isDetailedGuideOn
-                              ? '📏 Kẹp đo mẫu vật trên bàn'
-                              : '📏 Kẹp mẫu vật'}
+                              ? t('vp.u.caliperAutoLbl')
+                              : t('vp.u.caliperShortLbl')}
                           </button>
                           <button
                             type="button"
@@ -13945,16 +16637,16 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               )
                             }
                             className="px-2.5 py-1 rounded-[7px] bg-slate-900/55 hover:bg-slate-900/80 border border-emerald-400/60 text-[#5EEAD4] font-mono text-[12px] font-bold cursor-pointer transition-colors"
-                            title="Đóng kín hai mỏ đo kiểm tra vạch 0.00 mm"
+                            title={t('vp.t.caliperZero')}
                           >
                             0.00 mm
                           </button>
 
                           {[
-                            { label: '24.00 mm', val: 24, hint: 'Quả cân chuẩn' },
-                            { label: '26.00 mm', val: 26, hint: 'Trụ nhôm' },
-                            { label: '30.00 mm', val: 30, hint: 'Bi thép' },
-                            { label: '40.00 mm', val: 40, hint: 'Khối đồng' },
+                            { label: '24.00 mm', val: 24, hintKey: 'vp.u.calStd' },
+                            { label: '26.00 mm', val: 26, hintKey: 'vp.u.calAl' },
+                            { label: '30.00 mm', val: 30, hintKey: 'vp.u.calSteel' },
+                            { label: '40.00 mm', val: 40, hintKey: 'vp.u.calCu' },
                           ].map((preset) => (
                             <button
                               key={preset.val}
@@ -13963,7 +16655,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 onUpdateInstanceState?.(
                                   activeInstance.instanceId,
                                   { jawOpeningMm: preset.val },
-                                  `Thước cặp du xích: Mở hàm kẹp d = ${preset.val.toFixed(2)} mm (${preset.hint})`,
+                                  t('vp.n2.caliperOpen', { v: formatLocalizedNumber(preset.val, 2, lang), hint: t(preset.hintKey) }),
                                 )
                               }
                               className={`px-2 py-1 rounded-[7px] border font-mono text-[11px] font-bold cursor-pointer transition-colors ${
@@ -13971,7 +16663,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                   ? 'bg-emerald-600/80 border-emerald-300 text-white'
                                   : 'bg-slate-900/45 hover:bg-slate-800/75 border-white/20 text-slate-200'
                               }`}
-                              title={`Đặt độ mở hàm kẹp d = ${preset.val.toFixed(2)} mm (${preset.hint})`}
+                              title={t('vp.n2.caliperSet', { v: formatLocalizedNumber(preset.val, 2, lang), hint: t(preset.hintKey) })}
                             >
                               {preset.label}
                             </button>
@@ -13991,7 +16683,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 );
                               }}
                               className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-cyan-200 font-mono text-[11px] font-bold cursor-pointer"
-                              title="Lùi 1 vạch du xích (-0.02 mm)"
+                              title={t('vp.t.calBack')}
                             >
                               -0.02
                             </button>
@@ -14011,7 +16703,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 );
                               }}
                               className="w-28 accent-[#00BCEB] cursor-pointer"
-                              title="Trượt con lăn thước cặp (ĐCNN 0.02 mm)"
+                              title={t('vp.t.calSlide')}
                             />
                             <button
                               type="button"
@@ -14026,7 +16718,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 );
                               }}
                               className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-cyan-200 font-mono text-[11px] font-bold cursor-pointer"
-                              title="Tiến 1 vạch du xích (+0.02 mm)"
+                              title={t('vp.t.calFwd')}
                             >
                               +0.02
                             </button>
@@ -14034,13 +16726,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               style={{ fontSize: `${Math.round(14 * readoutFontScale)}px` }}
                               className="font-mono font-black text-[#67E8F9] tabular-nums"
                             >
-                              d = {curMm.toFixed(2)} mm
+                              d = {formatLocalizedNumber(curMm, 2, lang)} mm
                             </span>
                             <span
                               style={{ fontSize: `${Math.round(12 * readoutFontScale)}px` }}
                               className="hidden sm:inline font-mono font-bold text-emerald-300 tabular-nums"
                             >
-                              (Chính {mainScaleMm} + {vernierK}×0.02)
+                              {t('vp.u.calFormula', { m: formatLocalizedNumber(mainScaleMm, 0, lang), k: formatLocalizedNumber(vernierK, 0, lang) })}
                             </span>
                           </div>
                         </>
@@ -14061,7 +16753,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         className="px-2.5 py-1 rounded-[7px] bg-[#1E6BFF]/70 hover:bg-[#1E6BFF]/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
                       >
                         {isDetailedGuideOn
-                          ? 'Mở khóa chiết lớp dưới (-30 ml)'
+                          ? t('vp.u.drainLow')
                           : '🫗 -30 ml'}
                       </button>
                       <button
@@ -14074,7 +16766,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         }
                         className="px-2.5 py-1 rounded-[7px] bg-slate-900/45 hover:bg-slate-900/70 border border-white/25 text-slate-100 font-mono text-[12px] font-semibold cursor-pointer transition-colors"
                       >
-                        {isDetailedGuideOn ? 'Thêm hỗn hợp nước - dầu' : '+H₂O / Oil'}
+                        {isDetailedGuideOn ? t('vp.u.addMix') : '+H₂O / Oil'}
                       </button>
                     </>
                   )}
@@ -14125,7 +16817,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       return (
                         <>
                           <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900/60 border border-amber-400/40 text-[11.5px]">
-                            <span className="text-amber-300 font-extrabold">Trái:</span>
+                            <span className="text-amber-300 font-extrabold">{t('vp.u.left')}</span>
                             <button
                               type="button"
                               onClick={() =>
@@ -14134,7 +16826,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 })
                               }
                               className="px-1 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-mono text-[10.5px] font-bold"
-                              title="Bớt 50g móc trái"
+                              title={t('vp.t.lessLeft')}
                             >
                               -50g
                             </button>
@@ -14149,7 +16841,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 })
                               }
                               className="px-1 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-mono text-[10.5px] font-bold"
-                              title="Thêm 50g móc trái"
+                              title={t('vp.t.addLeft')}
                             >
                               +50g
                             </button>
@@ -14161,18 +16853,18 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 })
                               }
                               className="bg-slate-800 text-cyan-200 text-[10.5px] rounded px-1 py-0.5 border border-slate-700 font-mono"
-                              title="Vị trí lỗ treo móc trái"
+                              title={t('vp.t.holeLeft')}
                             >
                               {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((h) => (
                                 <option key={h} value={h}>
-                                  Lỗ -{h} ({h * 2} cm)
+                                  {t('vp.u.holeNeg', { h, cm: formatLocalizedNumber(h * 2, 0, lang) })}
                                 </option>
                               ))}
                             </select>
                           </div>
 
                           <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900/60 border border-sky-400/40 text-[11.5px]">
-                            <span className="text-sky-300 font-extrabold">Phải:</span>
+                            <span className="text-sky-300 font-extrabold">{t('vp.u.right')}</span>
                             <button
                               type="button"
                               onClick={() =>
@@ -14181,7 +16873,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 })
                               }
                               className="px-1 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-mono text-[10.5px] font-bold"
-                              title="Bớt 50g móc phải"
+                              title={t('vp.t.lessRight')}
                             >
                               -50g
                             </button>
@@ -14196,7 +16888,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 })
                               }
                               className="px-1 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-mono text-[10.5px] font-bold"
-                              title="Thêm 50g móc phải"
+                              title={t('vp.t.addRight')}
                             >
                               +50g
                             </button>
@@ -14208,11 +16900,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 })
                               }
                               className="bg-slate-800 text-cyan-200 text-[10.5px] rounded px-1 py-0.5 border border-slate-700 font-mono"
-                              title="Vị trí lỗ treo móc phải"
+                              title={t('vp.t.holeRight')}
                             >
                               {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((h) => (
                                 <option key={h} value={h}>
-                                  Lỗ +{h} ({h * 2} cm)
+                                  {t('vp.u.holePos', { h, cm: formatLocalizedNumber(h * 2, 0, lang) })}
                                 </option>
                               ))}
                             </select>
@@ -14231,9 +16923,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               })
                             }
                             className="px-2 py-1 rounded-[7px] bg-emerald-600/80 hover:bg-emerald-500 text-white font-mono text-[11px] font-bold cursor-pointer"
-                            title="Thiết lập mẫu thăng bằng: 50g × 8cm = 100g × 4cm"
+                            title={t('vp.t.balanceSample')}
                           >
-                            ⚖️ Cân bằng mẫu (50g×8cm = 100g×4cm)
+                            {t('vp.u.balanceSampleLbl')}
                           </button>
 
                           <button
@@ -14247,9 +16939,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               })
                             }
                             className="px-1.5 py-1 rounded-[7px] bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono text-[10.5px] font-bold cursor-pointer"
-                            title="Tháo hết quả cân trên 2 móc"
+                            title={t('vp.t.removeWeightsT')}
                           >
-                            Tháo quả cân
+                            {t('vp.u.removeWeights')}
                           </button>
                         </>
                       );
@@ -14283,12 +16975,12 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       return (
                         <>
                           <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-900/60 border border-sky-400/40 text-[11.5px]">
-                            <span className="text-sky-300 font-extrabold">Mức nước:</span>
+                            <span className="text-sky-300 font-extrabold">{t('vp.u.waterLevel')}</span>
                             <button
                               type="button"
                               onClick={() => updateVessels(curMl - 25)}
                               className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-mono text-[10.5px] font-bold"
-                              title="Rút bớt 25 ml"
+                              title={t('vp.t.drain25')}
                             >
                               -25 ml
                             </button>
@@ -14299,7 +16991,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               type="button"
                               onClick={() => updateVessels(curMl + 25)}
                               className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-mono text-[10.5px] font-bold"
-                              title="Thêm 25 ml"
+                              title={t('vp.t.add25')}
                             >
                               +25 ml
                             </button>
@@ -14321,7 +17013,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           ))}
 
                           <div className="flex items-center gap-1 px-2 py-1 rounded bg-slate-950/70 border border-cyan-400/40 text-cyan-300 text-[11px] font-mono font-bold">
-                            <span>Mặt thoáng: h₁ = h₂ = h₃ = {(curMl / 1.5).toFixed(1)} mm</span>
+                            <span>{t('vp.u.surface', { v: formatLocalizedNumber(curMl / 1.5, 1, lang) })}</span>
                           </div>
                         </>
                       );
@@ -14332,10 +17024,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     type="button"
                     onClick={() => setShowDeviceControlModal(true)}
                     className="px-2.5 py-1 rounded-[7px] bg-gradient-to-r from-amber-500/85 to-orange-500/85 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-[11.5px] flex items-center gap-1.5 cursor-pointer shadow-sm border border-amber-300/50"
-                    title="Mở bảng điều khiển chi tiết từng bộ phận kỹ thuật số của thiết bị này (36 Profile chuẩn hóa)"
+                    title={t('vp.t.openControl')}
                   >
                     <Sliders className="w-3.5 h-3.5 text-slate-950 shrink-0" />
-                    <span>Điều khiển bộ phận</span>
+                    <span>{t('vp.u.controlParts')}</span>
                   </button>
 
                   {isDetailedGuideOn && (
@@ -14362,7 +17054,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       {(activeAsset.scientificProperties.capacity ||
                         activeAsset.measurementMetadata?.rangeMax) && (
                         <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-white/20 font-mono font-bold text-[#7DD3FC]">
-                          GHĐ:{' '}
+                          {t('vp.u.rangeLbl')}{' '}
                           {
                             (
                               activeAsset.scientificProperties.capacity ||
@@ -14379,7 +17071,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       )}
                       {activeAsset.measurementMetadata?.leastCount && (
                         <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-white/20 font-mono font-bold text-amber-300">
-                          ĐCNN: {activeAsset.measurementMetadata.leastCount.value}{' '}
+                          {t('vp.u.lcLbl')} {activeAsset.measurementMetadata.leastCount.value}{' '}
                           {activeAsset.measurementMetadata.leastCount.unit}
                         </span>
                       )}
@@ -14401,7 +17093,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         className="px-2 py-0.5 rounded-[5px] bg-amber-500/25 hover:bg-amber-500/45 border border-amber-300 text-white text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
                       >
                         <Eye className="w-3 h-3 text-amber-200" />
-                        <span>Ảnh thật</span>
+                        <span>{t('prev.realPhoto')}</span>
                       </button>
                       <button
                         type="button"
@@ -14414,7 +17106,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         className="px-2 py-0.5 rounded-[5px] bg-[#1E6BFF]/70 hover:bg-[#1E6BFF] border border-white/35 text-white text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
                       >
                         <Camera className="w-3 h-3 text-amber-200" />
-                        <span>Hồ sơ SGK</span>
+                        <span>{t('vp.u.sgkProfile')}</span>
                       </button>
                       <button
                         type="button"
@@ -14440,7 +17132,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         className="px-2 py-0.5 rounded-[5px] bg-slate-900 hover:bg-slate-800 border border-[#38BDF8]/60 text-[#7DD3FC] text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
                       >
                         <Sliders className="w-3 h-3 text-[#38BDF8]" />
-                        <span>Sửa TS</span>
+                        <span>{t('vp.u.editSpecsShort')}</span>
                       </button>
                       <button
                         type="button"
@@ -14454,8 +17146,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         <Layers className="w-3 h-3 text-sky-300" />
                         <span>
                           {activeInstance.instanceState.attachmentSlot === 'shelf'
-                            ? 'Xuống bàn'
-                            : 'Cất lên kệ'}
+                            ? t('vp.u.downToBench')
+                            : t('vp.u.upToShelf')}
                         </span>
                       </button>
                     </div>
@@ -14471,11 +17163,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             type="button"
             onClick={() => setIsRightToolbarCollapsed(false)}
             className="absolute right-1.5 top-1/2 -translate-y-1/2 hidden md:flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 rounded-[7px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[11px] font-extrabold z-20 shadow-md cursor-pointer transition-colors"
-            title="Mở thanh công cụ điều khiển 3D"
-            aria-label="Mở thanh công cụ điều khiển 3D"
+            title={t('vp.a.openToolbar')}
+            aria-label={t('vp.a.openToolbar')}
           >
             <Sliders className="w-3.5 h-3.5 text-white" />
-            <span>Mở</span>
+            <span>{t('bot.dockOpenShort')}</span>
           </button>
         ) : (
           <div
@@ -14484,17 +17176,54 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 ? 'bg-[#081528]/18 border-white/30'
                 : 'bg-white/20 border-white/55'
             }`}
-            aria-label="Thanh công cụ điều khiển 3D"
+            aria-label={t('vp.a.toolbar')}
           >
             {/* Nút Ẩn thanh công cụ 3D màu đỏ thu gọn */}
             <button
               type="button"
               onClick={() => setIsRightToolbarCollapsed(true)}
               className="w-8 h-6 rounded-[6px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[10.5px] font-extrabold flex items-center justify-center transition-colors cursor-pointer shadow-xs"
-              title="Ẩn thanh công cụ điều khiển 3D"
-              aria-label="Ẩn thanh công cụ điều khiển 3D"
+              title={t('vp.a.hideToolbar')}
+              aria-label={t('vp.a.hideToolbar')}
             >
-              <span>Ẩn</span>
+              <span>{t('side.hide')}</span>
+            </button>
+
+            {/* Vòng 19 (1): Ẩn/hiện tất cả chú thích — thẻ hướng dẫn, nhãn số
+                đọc, tia neural (phím tắt H; lựa chọn ghi vào localStorage). */}
+            <button
+              type="button"
+              onClick={() =>
+                setAnnotationPrefs(
+                  updateAnnotationPrefs({
+                    annotationsHidden: !loadAnnotationPrefs().annotationsHidden,
+                  }),
+                )
+              }
+              className={`w-8 h-8 rounded-[7px] flex items-center justify-center transition-colors cursor-pointer ${
+                annotationPrefs.annotationsHidden
+                  ? 'bg-[#1E6BFF]/75 text-white shadow-xs'
+                  : isDarkMode
+                    ? 'text-slate-100 hover:bg-white/15'
+                    : 'text-[#051630] hover:bg-white/35'
+              }`}
+              title={
+                annotationPrefs.annotationsHidden
+                  ? t('layout.showAnnotations')
+                  : t('layout.hideAnnotations')
+              }
+              aria-label={
+                annotationPrefs.annotationsHidden
+                  ? t('layout.showAnnotations')
+                  : t('layout.hideAnnotations')
+              }
+              aria-pressed={annotationPrefs.annotationsHidden}
+            >
+              {annotationPrefs.annotationsHidden ? (
+                <EyeOff className="w-4 h-4" />
+              ) : (
+                <Eye className="w-4 h-4" />
+              )}
             </button>
 
             {/* 1. Di chuyển trên mặt bàn */}
@@ -14510,8 +17239,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     ? 'text-slate-100 hover:bg-white/15'
                     : 'text-[#051630] hover:bg-white/35'
               }`}
-              title="Di chuyển thiết bị trên toàn bộ mặt bàn (Cách mép 1 ô)"
-              aria-label="Di chuyển thiết bị"
+              title={t('vp.t.moveBench')}
+              aria-label={t('vp.a.moveDevice')}
             >
               <Move
                 className={`w-4 h-4 ${
@@ -14537,8 +17266,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     ? 'text-slate-100 hover:bg-white/15'
                     : 'text-[#051630] hover:bg-white/35'
               }`}
-              title="Xoay góc nhìn hoặc xoay vật thể"
-              aria-label="Xoay"
+              title={t('vp.t.rotateView')}
+              aria-label={t('vp.u.rotate')}
             >
               <RotateCw
                 className={`w-4 h-4 ${
@@ -14560,8 +17289,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   ? 'text-slate-100 hover:bg-white/15'
                   : 'text-[#051630] hover:bg-white/35'
               }`}
-              title="Phóng to góc nhìn"
-              aria-label="Phóng to"
+              title={t('vp.t.zoomInView')}
+              aria-label={t('vp.a.zoomIn')}
             >
               <ZoomIn
                 className={`w-4 h-4 ${
@@ -14581,8 +17310,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   ? 'text-slate-100 hover:bg-white/15'
                   : 'text-[#051630] hover:bg-white/35'
               }`}
-              title="Thu nhỏ góc nhìn"
-              aria-label="Thu nhỏ"
+              title={t('vp.t.zoomOutView')}
+              aria-label={t('vp.a.zoomOut')}
             >
               <ZoomOut
                 className={`w-4 h-4 ${
@@ -14604,8 +17333,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     ? 'text-slate-100 hover:bg-white/15'
                     : 'text-[#051630] hover:bg-white/35'
               }`}
-              title="Chuyển góc nhìn từ trên xuống hoặc góc chuẩn"
-              aria-label="Nhìn từ trên xuống"
+              title={t('vp.t.topOrStd')}
+              aria-label={t('vp.a.topView')}
             >
               <Eye
                 className={`w-4 h-4 ${
@@ -14627,8 +17356,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   ? 'text-slate-100 hover:bg-white/15'
                   : 'text-[#051630] hover:bg-white/35'
               }`}
-              title="Đặt lại góc nhìn chuẩn bàn thí nghiệm"
-              aria-label="Đặt lại góc nhìn chuẩn"
+              title={t('vp.t.resetViewStd')}
+              aria-label={t('vp.a.resetView')}
             >
               <RotateCcw
                 className={`w-4 h-4 ${
@@ -14647,14 +17376,14 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             <div className="absolute top-14 left-3 bg-white/60 backdrop-blur-xl border-[1.5px] border-white/80 rounded-xl px-3 py-2 text-[11.5px] font-mono font-bold text-[#051630] pointer-events-none z-10 space-y-1 shadow-md">
               <div className="flex items-center gap-2 text-[#0B3A7D] font-extrabold">
                 <Compass className="w-3.5 h-3.5 text-[#1D63E8]" />
-                <span>HỆ QUY CHIẾU: Y-UP · ĐƠN VỊ: MÉT (m)</span>
+                <span>{t('vp.u.frame')}</span>
               </div>
               <div className="flex items-center gap-3 tabular-nums text-[#051630] font-extrabold">
-                <span>Góc: {cameraReadout.azimuthDeg}°</span>
+                <span>{t('vp.u.azimuth', { v: formatLocalizedNumber(cameraReadout.azimuthDeg, 1, lang) })}</span>
                 <span>·</span>
-                <span>Cao: {cameraReadout.elevationDeg}°</span>
+                <span>{t('vp.u.elevation', { v: formatLocalizedNumber(cameraReadout.elevationDeg, 1, lang) })}</span>
                 <span>·</span>
-                <span>Cự ly: {cameraReadout.distanceM} m</span>
+                <span>{t('vp.u.distance', { v: formatLocalizedNumber(cameraReadout.distanceM, 2, lang) })}</span>
               </div>
             </div>
 
@@ -14667,7 +17396,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 }`}
               >
                 <Grid className="w-3.5 h-3.5" />
-                <span>Lưới</span>
+                <span>{t('vp.u.grid')}</span>
               </button>
               <button
                 type="button"
@@ -14677,7 +17406,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 }`}
               >
                 <Layers className="w-3.5 h-3.5" />
-                <span>Trục XYZ</span>
+                <span>{t('vp.u.axesLbl')}</span>
               </button>
               <button
                 type="button"
@@ -14687,7 +17416,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 }`}
               >
                 <Tag className="w-3.5 h-3.5" />
-                <span>Nhãn</span>
+                <span>{t('vp.u.labelsLbl')}</span>
               </button>
               <button
                 type="button"
@@ -14697,7 +17426,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 }`}
               >
                 <Ruler className="w-3.5 h-3.5" />
-                <span>Kích thước</span>
+                <span>{t('vp.u.dimsLbl')}</span>
               </button>
               <button
                 type="button"
@@ -14705,7 +17434,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 className="px-2.5 py-1 text-xs font-extrabold text-[#051630] hover:bg-white/60 rounded flex items-center gap-1"
               >
                 <Camera className="w-3.5 h-3.5 text-[#1D63E8]" />
-                <span>Chụp ảnh</span>
+                <span>{t('vp.u.snapshot')}</span>
               </button>
             </div>
           </>
@@ -14721,14 +17450,14 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             <div className="flex items-center gap-2">
               <span className="text-base text-cyan-400">🔍</span>
               <span className="font-extrabold text-[12.5px] text-cyan-200 uppercase tracking-wide">
-                Kính lúp soi mặt khum (100 ml)
+                {t('vp.u.magTitle')}
               </span>
             </div>
             <button
               type="button"
               onClick={() => setShowCylinderMagnifier(false)}
               className="w-6 h-6 rounded-full bg-slate-800 hover:bg-rose-900 text-slate-300 hover:text-white flex items-center justify-center text-xs font-bold transition-colors cursor-pointer"
-              title="Đóng kính lúp"
+              title={t('vp.t.magClose')}
             >
               ✕
             </button>
@@ -14737,7 +17466,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           {/* Vertical Tilt Control Bar (Xoay đứng / Chỉnh góc nhìn) */}
           <div className="bg-slate-900/90 rounded-xl border border-cyan-500/30 p-2.5 flex flex-col gap-2">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-slate-300">Góc nhìn xoay đứng (Tilt):</span>
+              <span className="text-[11px] font-bold text-slate-300">{t('vp.u.tiltLbl' )}</span>
               <div className="flex items-center gap-1.5">
                 <span
                   className={`font-mono text-xs font-black px-2 py-0.5 rounded border ${
@@ -14748,21 +17477,21 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       : 'bg-rose-950/90 text-rose-300 border-rose-500'
                   }`}
                 >
-                  {magnifierTiltDeg > 0 ? `+${magnifierTiltDeg}` : magnifierTiltDeg}°
+                  {(magnifierTiltDeg > 0 ? '+' : '') + formatLocalizedNumber(magnifierTiltDeg, 0, lang)}°
                   {Math.abs(magnifierTiltDeg) <= 1.5
-                    ? ' (Ngang đáy)'
+                    ? t('vp.u.tiltBottom')
                     : magnifierTiltDeg > 1.5
-                    ? ' (Nhìn trên)'
-                    : ' (Nhìn dưới)'}
+                    ? t('vp.u.tiltTop')
+                    : t('vp.u.tiltUnder')}
                 </span>
                 {magnifierTiltDeg !== 0 && (
                   <button
                     type="button"
                     onClick={() => setMagnifierTiltDeg(0)}
                     className="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10.5px] font-extrabold cursor-pointer transition-colors shadow-xs"
-                    title="Đưa về góc nhìn ngang tầm mắt chuẩn 0°"
+                    title={t('vp.t.tiltZero')}
                   >
-                    🎯 Về 0°
+                    {t('vp.u.toZero')}
                   </button>
                 )}
               </div>
@@ -14779,7 +17508,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 value={magnifierTiltDeg}
                 onChange={(e) => setMagnifierTiltDeg(Number(e.target.value))}
                 className="flex-1 h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-cyan-400"
-                title={`Kéo để xoay đứng góc nhìn: ${magnifierTiltDeg}°`}
+                title={t('vp.t.tiltDrag', { v: formatLocalizedNumber(magnifierTiltDeg, 0, lang) })}
               />
               <span className="text-[10px] font-mono text-slate-400">+20°</span>
             </div>
@@ -14794,9 +17523,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     ? 'bg-amber-600 text-white border-amber-300'
                     : 'bg-slate-800/80 hover:bg-slate-800 text-amber-200 border-amber-500/40'
                 }`}
-                title="Góc nhìn từ trên xuống xiên +15° (minh họa đọc thừa thể tích)"
+                title={t('vp.t.tiltAbove')}
               >
-                ▲ Trên (+15°)
+                {t('vp.u.above15')}
               </button>
               <button
                 type="button"
@@ -14806,9 +17535,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     ? 'bg-emerald-600 text-white border-emerald-300'
                     : 'bg-slate-800/80 hover:bg-slate-800 text-emerald-200 border-emerald-500/40'
                 }`}
-                title="Góc nhìn ngang tầm mắt chuẩn 0° (đúng đáy mặt khum, SGK KHTN 8)"
+                title={t('vp.t.tiltEye')}
               >
-                🎯 Chuẩn 0°
+                {t('vp.u.std0')}
               </button>
               <button
                 type="button"
@@ -14818,9 +17547,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     ? 'bg-rose-600 text-white border-rose-300'
                     : 'bg-slate-800/80 hover:bg-slate-800 text-rose-200 border-rose-500/40'
                 }`}
-                title="Góc nhìn từ dưới lên xiên -15° (minh họa đọc thiếu thể tích)"
+                title={t('vp.t.tiltBelow')}
               >
-                ▼ Dưới (-15°)
+                {t('vp.u.below15')}
               </button>
             </div>
           </div>
@@ -14916,7 +17645,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           ? 'text-emerald-100 bg-emerald-950/95 border-emerald-400'
                           : 'text-rose-100 bg-rose-950/95 border-rose-500'
                       }`}>
-                        {isZeroAngle ? 'ĐÁY MẶT KHUM (0°)' : `TIA NGẮM (${magnifierTiltDeg > 0 ? `+${magnifierTiltDeg}` : magnifierTiltDeg}°)`}
+                        {isZeroAngle ? t('vp.u.meniscus0') : t('vp.u.aimRay', { v: (magnifierTiltDeg > 0 ? '+' : '') + formatLocalizedNumber(magnifierTiltDeg, 0, lang) })}
                       </div>
                       <div className={`flex-1 h-[2px] ${isZeroAngle ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,1)]' : 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,1)]'}`} />
                     </div>
@@ -14934,7 +17663,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           ? 'text-emerald-300 bg-emerald-950/90 border-emerald-500'
                           : 'text-amber-300 bg-amber-950/90 border-amber-500'
                       }`}>
-                        {isZeroAngle ? 'Ngang mắt' : `${magnifierTiltDeg > 0 ? `+${magnifierTiltDeg}` : magnifierTiltDeg}°`}
+                        {isZeroAngle ? t('vp.u.eyeLevel') : `${(magnifierTiltDeg > 0 ? '+' : '') + formatLocalizedNumber(magnifierTiltDeg, 0, lang)}°`}
                       </span>
                     </div>
                     {/* Angled Sightline Pointer */}
@@ -14953,21 +17682,21 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 <div className="flex flex-col gap-1.5 pt-0.5">
                   <div className="grid grid-cols-3 gap-1.5">
                     <div className="flex flex-col bg-slate-900/90 px-2 py-1 rounded-lg border border-cyan-500/30">
-                      <span className="text-[10px] text-slate-400 font-medium">V đọc được:</span>
+                      <span className="text-[10px] text-slate-400 font-medium">{t('vp.u.vRead')}</span>
                       <span className={`font-mono text-sm font-black ${
                         isZeroAngle ? 'text-emerald-400' : 'text-amber-300'
                       }`}>
-                        {apparentV.toFixed(1)} mL
+                        {formatLocalizedNumber(apparentV, 1, lang)} mL
                       </span>
                     </div>
                     <div className="flex flex-col bg-slate-900/90 px-2 py-1 rounded-lg border border-cyan-500/30">
-                      <span className="text-[10px] text-slate-400 font-medium">V thực tế:</span>
+                      <span className="text-[10px] text-slate-400 font-medium">{t('vp.u.vReal')}</span>
                       <span className="font-mono text-sm font-black text-cyan-300">
-                        {curV.toFixed(1)} mL
+                        {formatLocalizedNumber(curV, 1, lang)} mL
                       </span>
                     </div>
                     <div className="flex flex-col bg-slate-900/90 px-2 py-1 rounded-lg border border-cyan-500/30">
-                      <span className="text-[10px] text-slate-400 font-medium">Sai số Parallax:</span>
+                      <span className="text-[10px] text-slate-400 font-medium">{t('vp.u.parallax')}</span>
                       <span className={`font-mono text-sm font-black ${
                         isZeroAngle
                           ? 'text-emerald-400'
@@ -14975,7 +17704,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           ? 'text-amber-400'
                           : 'text-rose-400'
                       }`}>
-                        {parallaxErrorMl >= 0 ? `+${parallaxErrorMl.toFixed(1)}` : parallaxErrorMl.toFixed(1)} mL
+                        {(parallaxErrorMl >= 0 ? '+' : '') + formatLocalizedNumber(parallaxErrorMl, 1, lang)} mL
                       </span>
                     </div>
                   </div>
@@ -14990,15 +17719,15 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   }`}>
                     {isZeroAngle ? (
                       <div>
-                        <strong>✅ Chuẩn SGK KHTN 8:</strong> Đặt mắt nhìn <em>ngang bằng với đáy mặt khum lõm</em> (ĐCNN = 1 mL). Triệt tiêu hoàn toàn sai số thị giác (Parallax error = 0 mL)!
+                        <strong>{t('vp.u.parOk')}</strong> {t('vp.u.parOkPre')} <em>{t('vp.u.parOkEm')}</em> {t('vp.u.parOkRest')}
                       </div>
                     ) : magnifierTiltDeg > 1.5 ? (
                       <div>
-                        <strong>⚠️ Sai số đọc thừa:</strong> Mắt đặt cao hơn đáy mặt khum (+{magnifierTiltDeg}°). Tia nhìn xiên từ trên xuống cắt thành chia ở sau cao hơn, làm thể tích đọc bị <strong>THỪA (+{parallaxErrorMl.toFixed(1)} mL)</strong>. Hãy bấm <em>"🎯 Về 0°"</em>!
+                        <strong>{t('vp.u.parHigh')}</strong> {t('vp.u.parHighPre', { deg: formatLocalizedNumber(magnifierTiltDeg, 0, lang) })}<strong>{t('vp.u.parHighOver', { err: formatLocalizedNumber(parallaxErrorMl, 1, lang) })}</strong>{t('vp.u.parPost')}
                       </div>
                     ) : (
                       <div>
-                        <strong>⚠️ Sai số đọc thiếu:</strong> Mắt đặt thấp hơn đáy mặt khum ({magnifierTiltDeg}°). Tia nhìn xiên từ dưới lên cắt thành chia ở sau thấp hơn, làm thể tích đọc bị <strong>THIẾU ({parallaxErrorMl.toFixed(1)} mL)</strong>. Hãy bấm <em>"🎯 Về 0°"</em>!
+                        <strong>{t('vp.u.parLow')}</strong> {t('vp.u.parLowPre', { deg: formatLocalizedNumber(magnifierTiltDeg, 0, lang) })}<strong>{t('vp.u.parLowUnder', { err: formatLocalizedNumber(parallaxErrorMl, 1, lang) })}</strong>{t('vp.u.parPost')}
                       </div>
                     )}
                   </div>
@@ -15013,6 +17742,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       {showEnvSpecModal && (
         <LabEnvironmentSpecModal
           onClose={() => setShowEnvSpecModal(false)}
+          isStudentMode={isStudentMode}
+          isTeacherCameraDisabled={isTeacherCameraDisabled}
+          onTeacherCameraDisabledChange={onTeacherCameraDisabledChange}
           roomConfig={DEFAULT_LAB_ROOM_CONFIG}
           coordSettings={coordSettings}
           onUpdateCoordSettings={handleUpdateCoordSettings}
@@ -15066,7 +17798,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     ],
                   }
                 : {
-                    label: 'Gốc O (0, 0, 0) — Tâm sàn phòng',
+                    label: t('vp.u.coordOrigin'),
                     worldM: [0, 0, 0],
                     localBenchM: [0, -BENCH_SURFACE_Y, 0],
                   }
@@ -15146,14 +17878,14 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               <div className="flex items-center gap-2 min-w-0">
                 <Sliders className="w-4 h-4 text-[#38BDF8] shrink-0" />
                 <h3 className="text-[14px] font-black text-white truncate">
-                  Điều Khiển: {activeAsset.name.vi}
+                  {t('vp.u.controlTitle', { name: activeAsset.name[lang] })}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setShowDeviceControlModal(false)}
                 className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-300 hover:text-white font-bold transition-colors cursor-pointer shrink-0 border border-white/10 text-xs"
-                title="Đóng bảng điều khiển"
+                title={t('vp.t.closePanel')}
               >
                 ✕
               </button>
@@ -15187,13 +17919,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 <span className="text-xl">🌀</span>
                 <div>
                   <h3 className="text-base font-bold text-white flex items-center gap-2">
-                    Kho Chứa Tạm Thời
+                    {t('vp.u.warehouse')}
                     <span className="px-2 py-0.5 rounded-full text-xs font-mono font-semibold bg-sky-500/20 border border-sky-400/40 text-sky-200">
-                      {warehouseItems.length} thiết bị
+                      {t('vp.u.warehouseCount', { n: warehouseItems.length })}
                     </span>
                   </h3>
                   <p className="text-[11.5px] text-sky-200/70">
-                    Khu vực tiếp nhận thiết bị gửi qua Cổng chuyển sát gốc bàn O(0,0,0)
+                    {t('vp.u.warehouseDesc')}
                   </p>
                 </div>
               </div>
@@ -15201,7 +17933,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 type="button"
                 onClick={() => setIsWarehouseModalOpen(false)}
                 className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-300 hover:text-white font-bold transition-colors cursor-pointer border border-white/10 text-sm"
-                title="Đóng (Esc)"
+                title={t('vp.t.closeEsc')}
               >
                 ✕
               </button>
@@ -15211,7 +17943,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             {activeInstance && activeAsset && (
               <div className="mt-3 p-2.5 rounded-xl bg-sky-950/40 border border-sky-400/30 flex items-center justify-between gap-2">
                 <div className="min-w-0 flex-1">
-                  <div className="text-[11px] text-sky-300 font-medium">Đang chọn trên bàn:</div>
+                  <div className="text-[11px] text-sky-300 font-medium">{t('vp.u.selecting' )}</div>
                   <div className="text-xs font-bold text-white truncate">
                     {activeInstance.customLabel || activeAsset.name.vi}
                   </div>
@@ -15219,7 +17951,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    const label = activeInstance.customLabel || activeAsset.name.vi;
+                    const label = activeInstance.customLabel || activeAsset.name[lang];
                     const storedItem: WarehouseStoredItem = {
                       id: `wh_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
                       instanceId: activeInstance.instanceId,
@@ -15228,7 +17960,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       categoryVi: activeAsset.category || 'Dụng cụ',
                       thumbnailUrl: (activeAsset as any)?.catalogThumbnail || (activeAsset as any)?.thumbnailUrl,
                       customLabel: activeInstance.customLabel,
-                      storedTime: new Date().toLocaleTimeString('vi-VN', {
+                      storedTime: new Date().toLocaleTimeString(lang === 'vi' ? 'vi-VN' : 'en-US', {
                         hour: '2-digit',
                         minute: '2-digit',
                         second: '2-digit',
@@ -15247,12 +17979,12 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       transporterPortalRef.current.userData.warpPulse = 1.0;
                     }
                     if (onNotifyRef.current) {
-                      onNotifyRef.current(`🌀 Đã chuyển "${label}" vào Kho chứa!`, 'success');
+                      onNotifyRef.current(t('vp.n2.toWarehouse', { label }), 'success');
                     }
                   }}
                   className="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1 border border-sky-400/40 cursor-pointer shadow-sm transition-colors shrink-0"
                 >
-                  📥 Cất vào kho
+                  {t('vp.u.toWarehouseBtn')}
                 </button>
               </div>
             )}
@@ -15264,9 +17996,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   <div className="w-14 h-14 rounded-full bg-sky-500/10 border border-sky-400/20 flex items-center justify-center text-2xl mb-1">
                     📦
                   </div>
-                  <div className="text-sm font-semibold text-white">Kho chứa tạm thời đang trống</div>
+                  <div className="text-sm font-semibold text-white">{t('vp.u.warehouseEmpty' )}</div>
                   <p className="text-xs text-sky-200/60 max-w-xs leading-relaxed">
-                    Kéo thả bất kỳ dụng cụ hoặc thiết bị nào trên bàn vào Cổng chuyển (<span className="text-sky-300 font-semibold">Kho chứa</span>) để cất tạm vào đây.
+{t('vp.u.whHintPre')}<span className="text-sky-300 font-semibold">{t('vp.u.whHintMid')}</span>{t('vp.u.whHintPost')}
                   </p>
                 </div>
               ) : (
@@ -15313,16 +18045,16 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             labSoundEngine.play('dock-hover-snap', 1.0);
                             if (onNotifyRef.current) {
                               onNotifyRef.current(
-                                `↩ Đã đưa "${item.nameVi}" từ Kho chứa trở lại bàn thực hành!`,
+                                t('vp.n2.backToBenchMsg', { name: item.nameVi }),
                                 'success',
                               );
                             }
                             requestRenderRef.current?.();
                           }}
                           className="px-2.5 py-1.5 rounded-lg bg-emerald-600/80 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1 border border-emerald-400/40 cursor-pointer shadow-sm transition-colors"
-                          title="Đưa thiết bị này trở lại bàn thực hành"
+                          title={t('vp.t.backToBenchT')}
                         >
-                          ↩ Lấy lại bàn
+                          {t('vp.u.backToBench')}
                         </button>
 
                         {/* Nút Xóa vĩnh viễn khỏi danh sách */}
@@ -15333,15 +18065,15 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             labSoundEngine.play('ui-toggle', 0.85);
                             if (onNotifyRef.current) {
                               onNotifyRef.current(
-                                `🗑 Đã xóa "${item.nameVi}" khỏi Kho chứa!`,
+                                t('vp.n2.deletedFromWh', { name: item.nameVi }),
                                 'info',
                               );
                             }
                           }}
                           className="px-2 py-1.5 rounded-lg bg-red-600/75 hover:bg-red-500 text-white text-xs font-semibold flex items-center gap-1 border border-red-400/40 cursor-pointer shadow-sm transition-colors"
-                          title="Xóa thiết bị này khỏi Kho chứa"
+                          title={t('vp.t.deleteFromWh')}
                         >
-                          🗑 Xóa
+                          {t('vp.u.delete')}
                         </button>
                       </div>
                     </div>
@@ -15361,14 +18093,14 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     labSoundEngine.play('ui-toggle', 0.85);
                     if (onNotifyRef.current) {
                       onNotifyRef.current(
-                        `🗑 Đã dọn sạch toàn bộ ${count} thiết bị trong Kho chứa!`,
+                        t('vp.n2.clearedWh', { n: count }),
                         'info',
                       );
                     }
                   }}
                   className="px-3 py-1.5 rounded-xl bg-red-950/60 hover:bg-red-900 border border-red-500/40 text-red-200 hover:text-white text-xs font-medium cursor-pointer transition-colors flex items-center gap-1"
                 >
-                  🗑 Xóa tất cả ({warehouseItems.length})
+                  {t('vp.u.clearAll', { n: warehouseItems.length })}
                 </button>
               ) : (
                 <div />
@@ -15379,7 +18111,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 onClick={() => setIsWarehouseModalOpen(false)}
                 className="px-4 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer border border-sky-400/50 shadow-sm transition-colors ml-auto"
               >
-                Đóng
+                {t('vp.u.close')}
               </button>
             </div>
           </div>
