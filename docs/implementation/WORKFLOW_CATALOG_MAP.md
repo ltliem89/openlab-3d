@@ -2,8 +2,7 @@
 
 > **Repo:** `ltliem89/openlab-3d` — React 19 + Vite + Three.js, phiên bản **2.4.0**, nhánh `main`,
 > commit `d64c8f1` (2026-11-20).
-> **Ngày lập bảng:** 2026-11-25. **Phát hành trong:** v2.5.0 (nhánh `release/v2.5.0`).
-> **Tính chất:** TÀI LIỆU (C-10 trong
+> **Ngày lập bảng:** 2026-11-25. **Tính chất:** TÀI LIỆU (C-10 trong
 > `Ke_hoach_cai_tien_OpenLab3D.md`) — không sửa code repo.
 > **Nguồn đọc trực tiếp:** `src/experiments/ExperimentWorkflows.ts` (960 dòng, toàn bộ),
 > `src/data/mockCatalog.ts` (4.050 dòng — 40 asset đọc qua `assetId`/`slug`/`proceduralArchetype`),
@@ -57,7 +56,8 @@ bấm giây, ống nghiệm, đèn cồn sẽ hiển thị thành đồng hồ �
 | — Mẫu không khớp asset nào | **22** / 40 |
 | Bước guard trả về `true` vô điều kiện (không đọc `instanceState`) | **25** / 47 bước (WF-07, 08, 09, 10, 12, 13, 14, 15 toàn bộ + WF-11 bước 1) |
 | Bước guard có kiểm tra thật (kể cả kiểm tra yếu) | **22** / 47 bước |
-| Bước **không bao giờ pass được** với catalog hiện tại | **5** bước: WF-04 bước 1–3, WF-05 bước 2–3 |
+| Bước **không bao giờ pass được** với catalog hiện tại | **1** bước: WF-04 bước 1 |
+| *Ghi chú (V40):* | Đã lỗi thời từ V34/V35: b.2/b.3 WF-04 và b.2/b.3 WF-05 nay pass được — xem doc V34/V35 |
 | Asset trong catalog | **40** (36 cũ + 4 mới v2.4.0) |
 | Asset có trong `CANONICAL_ARCHETYPE_MAP` | **36** / 40 |
 
