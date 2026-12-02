@@ -62,10 +62,23 @@ export const projectStorage = {
     };
 
     const updated = [newProject, ...projects];
+    // Vòng 6 (D): ước lượng kích thước trước khi ghi — nếu > 4 MB thì báo lỗi
+    // rõ thay vì trả về như đã lưu (localStorage sẽ ném QuotaExceededError).
+    const payload = JSON.stringify(updated);
+    const payloadBytes =
+      typeof Blob !== 'undefined' ? new Blob([payload]).size : payload.length;
+    if (payloadBytes > 4 * 1024 * 1024) {
+      throw new Error(
+        'Bộ nhớ trình duyệt đầy — hãy xuất file ra ngoài thay vì lưu trong trình duyệt',
+      );
+    }
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      localStorage.setItem(STORAGE_KEY, payload);
     } catch (e) {
       console.error('Không thể lưu dự án vào localStorage:', e);
+      throw new Error(
+        'Bộ nhớ trình duyệt đầy — hãy xuất file ra ngoài thay vì lưu trong trình duyệt',
+      );
     }
 
     return newProject;

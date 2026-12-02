@@ -18,6 +18,16 @@ export class EpistemicHologramRenderer {
   private _group: THREE.Group;
   private _billboardsMap: Map<string, THREE.Sprite> = new Map();
   private _selectedTagId: string | null = null;
+  // Vòng 9 (2e): ngôn ngữ vẽ canvas (hologram + vương miện EUREKA).
+  // LabViewport3D gọi setLanguage(lang) trong effect đồng bộ (deps có lang)
+  // nên đổi ngôn ngữ vẽ lại canvas ở lần EUREKA / billboard tiếp theo.
+  // Lưu ý: billboard thẻ biến số hiện đã gỡ (chỉ còn flux ring vẽ symbol) —
+  // _createHologramCanvas là code chờ, vẫn dịch đúng để khi mở lại không sai.
+  private _lang: 'vi' | 'en' = 'vi';
+
+  public setLanguage(lang: 'vi' | 'en'): void {
+    this._lang = lang;
+  }
   private _eurekaParticles: Array<{
     mesh: THREE.Mesh;
     velocity: THREE.Vector3;
@@ -96,16 +106,16 @@ export class EpistemicHologramRenderer {
     ctx.textBaseline = 'middle';
     ctx.fillText(tag.symbol, 80, 92);
 
-    // 2. Tên biến số khoa học
+    // 2. Tên biến số khoa học (Vòng 9 (2e): song ngữ theo _lang)
     ctx.fillStyle = '#94a3b8';
     ctx.font = 'bold 22px sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(tag.nameVi.toUpperCase(), 145, 62);
+    ctx.fillText((this._lang === 'en' ? tag.nameEn : tag.nameVi).toUpperCase(), 145, 62);
 
     // 3. Giá trị đo thời gian thực
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 48px monospace';
-    ctx.fillText(`${tag.formattedValue} ${tag.unitVi}`, 145, 114);
+    ctx.fillText(`${tag.formattedValue} ${this._lang === 'en' ? tag.unitEn : tag.unitVi}`, 145, 114);
 
     // 4. Thanh phân định
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
@@ -120,17 +130,27 @@ export class EpistemicHologramRenderer {
     ctx.font = 'bold 20px monospace';
     ctx.fillText(`ISO GUM: ${tag.isoGumText} (k=2)`, 45, 192);
 
-    // 6. Nhãn trạng thái hợp nhất
+    // 6. Nhãn trạng thái hợp nhất (Vòng 9 (2e): song ngữ theo _lang)
     if (tag.isFused) {
       ctx.fillStyle = '#facc15';
       ctx.font = 'bold 18px sans-serif';
       ctx.textAlign = 'right';
-      ctx.fillText('⚡ ĐÃ HỢP NHẤT EUREKA', 475, 192);
+      ctx.fillText(this._lang === 'en' ? '⚡ FUSED — EUREKA' : '⚡ ĐÃ HỢP NHẤT EUREKA', 475, 192);
     } else {
       ctx.fillStyle = isSelected ? '#ffffff' : '#64748b';
       ctx.font = '16px sans-serif';
       ctx.textAlign = 'right';
-      ctx.fillText(isSelected ? 'ĐANG CHỌN (Nhấp thẻ khác để hợp nhất)' : 'Nhấp để hợp nhất nơ-ron', 475, 192);
+      ctx.fillText(
+        isSelected
+          ? this._lang === 'en'
+            ? 'SELECTED (Tap another tag to fuse)'
+            : 'ĐANG CHỌN (Nhấp thẻ khác để hợp nhất)'
+          : this._lang === 'en'
+            ? 'Tap to fuse neurons'
+            : 'Nhấp để hợp nhất nơ-ron',
+        475,
+        192,
+      );
     }
 
     return canvas;
@@ -362,7 +382,13 @@ export class EpistemicHologramRenderer {
       ctx.fillStyle = '#facc15';
       ctx.font = 'bold 26px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('✨ KHOẢNH KHẮC EUREKA! BỪNG SÁNG ĐỊNH LUẬT ✨', 256, 50);
+      ctx.fillText(
+        this._lang === 'en'
+          ? '✨ EUREKA MOMENT! A LAW LIGHTS UP ✨'
+          : '✨ KHOẢNH KHẮC EUREKA! BỪNG SÁNG ĐỊNH LUẬT ✨',
+        256,
+        50,
+      );
 
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 36px monospace';
@@ -370,7 +396,11 @@ export class EpistemicHologramRenderer {
 
       ctx.fillStyle = '#38bdf8';
       ctx.font = 'bold 26px monospace';
-      ctx.fillText(`Kết quả: ${detail.resultValue} ${detail.resultUnit}`, 256, 150);
+      ctx.fillText(
+        `${this._lang === 'en' ? 'Result' : 'Kết quả'}: ${detail.resultValue} ${detail.resultUnit}`,
+        256,
+        150,
+      );
     }
 
     const tex = new THREE.CanvasTexture(canvas);

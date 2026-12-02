@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- QTI 2.1 assessmentItem — sinh từ SOCRATIC_MISCONCEPTIONS_PRESET (MISCONCEPTION_HEATER_NO_PROTECTION).
+     triggerCondition trong app: "heater_no_protection" — KHÔNG có tương đương
+     trong QTI; điều kiện kích hoạt giữ lại trong app, file này chỉ là ngân hàng item. -->
+<assessmentItem xmlns="http://www.imsglobal.org/xsd/imsqti_v2p1"
+                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                xsi:schemaLocation="http://www.imsglobal.org/xsd/imsqti_v2p1 http://www.imsglobal.org/xsd/imsqti_v2p1.xsd"
+                identifier="MISCONCEPTION_HEATER_NO_PROTECTION"
+                title="CẢNH BÁO NGUY HIỂM: Đun cốc thủy tinh không có lưới tản nhiệt!"
+                adaptive="false" timeDependent="false">
+  <responseDeclaration identifier="RESPONSE" cardinality="single" baseType="identifier">
+    <correctResponse>
+      <value>h_opt2</value>
+    </correctResponse>
+  </responseDeclaration>
+  <outcomeDeclaration identifier="SCORE" cardinality="single" baseType="float">
+    <defaultValue>
+      <value>0</value>
+    </defaultValue>
+  </outcomeDeclaration>
+  <outcomeDeclaration identifier="FEEDBACK" cardinality="single" baseType="identifier" />
+  <itemBody>
+    <p>Cốc thủy tinh chứa nước đang được đặt trực tiếp lên ngọn lửa đèn cồn mà không có lưới amiăng tản nhiệt. Hiện tượng vật lý gì nguy hiểm có thể xảy ra?</p>
+    <choiceInteraction responseIdentifier="RESPONSE" shuffle="true" maxChoices="1">
+      <prompt>Chọn một đáp án:</prompt>
+      <simpleChoice identifier="h_opt1">Không có vấn đề gì vì thủy tinh chịu nhiệt Borosilicate không bao giờ vỡ.</simpleChoice>
+      <simpleChoice identifier="h_opt2">Nhiệt độ tập trung quá mức tại đáy gây sốc nhiệt và dãn nở không đồng đều, làm nứt vỡ cốc thủy tinh và tràn nước sôi.</simpleChoice>
+    </choiceInteraction>
+  </itemBody>
+  <responseProcessing>
+    <responseCondition>
+      <responseIf>
+        <match>
+          <variable identifier="RESPONSE" />
+          <correct identifier="RESPONSE" />
+        </match>
+        <setOutcomeValue identifier="SCORE">
+          <baseValue baseType="float">1</baseValue>
+        </setOutcomeValue>
+      </responseIf>
+      <responseElse>
+        <setOutcomeValue identifier="SCORE">
+          <baseValue baseType="float">0</baseValue>
+        </setOutcomeValue>
+      </responseElse>
+    </responseCondition>
+    <setOutcomeValue identifier="FEEDBACK">
+      <variable identifier="RESPONSE" />
+    </setOutcomeValue>
+  </responseProcessing>
+  <modalFeedback outcomeIdentifier="FEEDBACK" identifier="h_opt1" showHide="show">
+    <p>Nguy hiểm! Dù là thủy tinh Borosilicate chịu nhiệt, việc đốt tập trung vào một điểm nhỏ vẫn gây ứng suất nhiệt cục bộ cực lớn! Luôn luôn lót tấm lưới amiăng lên trên kiềng sắt trước khi đặt cốc đun.</p>
+  </modalFeedback>
+  <modalFeedback outcomeIdentifier="FEEDBACK" identifier="h_opt2" showHide="show">
+    <p>Rất chính xác! Lưới amiăng có vai trò phân tán dòng nhiệt đối lưu đều khắp đáy cốc, triệt tiêu gradient nhiệt độ cục bộ. Đặt lưới kim loại / amiăng tản nhiệt lên kiềng sắt trước khi bật ngọn lửa đèn cồn. Nhiệt học &amp; Gradient nhiệt: Thủy tinh dẫn nhiệt kém ($k \approx 1.2\text{ W/(m}\cdot\text{K)}$). Ngọn lửa điểm tạo chênh lệch nhiệt độ lớn $\nabla T &gt; 200\text{ K/cm}$, sinh ứng suất kéo nhiệt $\sigma = \frac{E \alpha \Delta T}{1 - \nu}$ vượt quá giới hạn bền uốn gây nứt giòn.</p>
+  </modalFeedback>
+</assessmentItem>

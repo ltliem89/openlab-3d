@@ -3,6 +3,10 @@
  * Tuân thủ chuẩn kiến thức Sinh học & KHTN Bộ GD&ĐT (Chương trình GDPT 2018)
  */
 
+// Vòng 16 §5 (3): type Lang cho helper specimenDisplayName (import type —
+// không kéo runtime).
+import type { Lang } from '../i18n/LanguageContext';
+
 export type SpecimenCategory =
   | 'protozoa' // Động vật đơn bào
   | 'plant_cells' // Tế bào thực vật
@@ -23,6 +27,10 @@ export interface StructureAnnotation {
 export interface SpecimenDefinition {
   id: string;
   nameVi: string;
+  // Vòng 16 §5 (3): tên tiếng Anh dịch tay — modal hiển thị theo lang
+  // (nameEn khi lang === 'en', nameVi còn lại). Tên chú thích annotation
+  // nameVi ĐỂ LẠI Vòng 17 (chưa dịch).
+  nameEn: string;
   scientificName: string;
   category: SpecimenCategory;
   categoryNameVi: string;
@@ -65,11 +73,22 @@ export interface SpecimenDefinition {
     | 'lactobacillus';
 }
 
+/**
+ * Vòng 16 §5 (3) — Tên hiển thị của tiêu bản theo ngôn ngữ hiện tại.
+ * Dùng trong MicroscopeSimulationModal (tên tiêu bản ở danh sách, tiêu đề,
+ * tooltip, toast chụp ảnh). Các trường mô tả dài (descriptionVi,
+ * morphologyVi, ...) vẫn tiếng Việt — ngoài phạm vi vòng này.
+ */
+export function specimenDisplayName(spc: SpecimenDefinition, lang: Lang): string {
+  return lang === 'en' ? spc.nameEn : spc.nameVi;
+}
+
 export const MICROSCOPE_SPECIMENS: SpecimenDefinition[] = [
   // 1. ĐỘNG VẬT ĐƠN BÀO: TRÙNG GIÀY
   {
     id: 'spc-paramecium',
     nameVi: 'Trùng giày',
+    nameEn: 'Paramecium',
     scientificName: 'Paramecium caudatum',
     category: 'protozoa',
     categoryNameVi: 'Động vật đơn bào',
@@ -164,6 +183,7 @@ export const MICROSCOPE_SPECIMENS: SpecimenDefinition[] = [
   {
     id: 'spc-amoeba',
     nameVi: 'Trùng biến hình (Amip)',
+    nameEn: 'Amoeba',
     scientificName: 'Amoeba proteus',
     category: 'protozoa',
     categoryNameVi: 'Động vật đơn bào',
@@ -248,6 +268,7 @@ export const MICROSCOPE_SPECIMENS: SpecimenDefinition[] = [
   {
     id: 'spc-euglena',
     nameVi: 'Trùng roi xanh',
+    nameEn: 'Euglena',
     scientificName: 'Euglena viridis',
     category: 'protozoa',
     categoryNameVi: 'Động vật đơn bào',
@@ -325,6 +346,7 @@ export const MICROSCOPE_SPECIMENS: SpecimenDefinition[] = [
   {
     id: 'spc-onion-epidermis',
     nameVi: 'Tế bào biểu bì vảy hành',
+    nameEn: 'Onion epidermis cells',
     scientificName: 'Allium cepa epidermis',
     category: 'plant_cells',
     categoryNameVi: 'Tế bào thực vật',
@@ -410,6 +432,7 @@ export const MICROSCOPE_SPECIMENS: SpecimenDefinition[] = [
   {
     id: 'spc-leaf-stomata',
     nameVi: 'Khí khổng và Lục lạp lá cây',
+    nameEn: 'Leaf stomata and chloroplasts',
     scientificName: 'Tradescantia leaf stomata & chloroplasts',
     category: 'plant_cells',
     categoryNameVi: 'Tế bào thực vật',
@@ -488,6 +511,7 @@ export const MICROSCOPE_SPECIMENS: SpecimenDefinition[] = [
   {
     id: 'spc-cheek-epithelium',
     nameVi: 'Tế bào niêm mạc miệng người',
+    nameEn: 'Human cheek epithelial cells',
     scientificName: 'Human buccal epithelial cells',
     category: 'animal_cells',
     categoryNameVi: 'Tế bào động vật',
@@ -558,6 +582,7 @@ export const MICROSCOPE_SPECIMENS: SpecimenDefinition[] = [
   {
     id: 'spc-spirogyra',
     nameVi: 'Tảo xoắn',
+    nameEn: 'Spirogyra',
     scientificName: 'Spirogyra crassa',
     category: 'algae',
     categoryNameVi: 'Tảo nước ngọt',
@@ -636,6 +661,7 @@ export const MICROSCOPE_SPECIMENS: SpecimenDefinition[] = [
   {
     id: 'spc-lactobacillus',
     nameVi: 'Vi khuẩn lên men Lactic',
+    nameEn: 'Lactic acid bacteria',
     scientificName: 'Lactobacillus bulgaricus',
     category: 'microorganisms',
     categoryNameVi: 'Vi sinh vật (Vi khuẩn)',

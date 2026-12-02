@@ -11,10 +11,51 @@ import {
 import {
   INITIAL_DEMO_SCENE,
   MOCK_EQUIPMENT_ASSETS,
-  MOCK_EQUIPMENT_KITS,
-  MOCK_EXPERIMENTS,
   MOCK_LAB_ENVIRONMENTS,
 } from '../data/mockCatalog';
+// Vòng 9 (3): đo thời gian tải catalogMeta ở lần sơn đầu.
+import { recordLoadTiming } from '../three-runtime/perfStats';
+
+// Vòng 8 (A7 phương án 1): metadata kit + thí nghiệm (~34 KB) KHÔNG import tĩnh
+// nữa — chỉ tải bằng dynamic import sau khi App đã render xong bench, để chunk
+// chính nhẹ hơn. Trước khi meta nạp xong, kit/experiment repository trả về
+// danh sách rỗng / null; App dùng FALLBACK_EXPERIMENT cho tới lúc đó.
+interface CatalogMeta {
+  MOCK_EQUIPMENT_KITS: EquipmentKit[];
+  MOCK_EXPERIMENTS: ExperimentDefinition[];
+}
+
+let catalogMetaCache: CatalogMeta | null = null;
+let catalogMetaPromise: Promise<CatalogMeta> | null = null;
+
+export function loadCatalogMeta(): Promise<CatalogMeta> {
+  if (catalogMetaCache) return Promise.resolve(catalogMetaCache);
+  if (!catalogMetaPromise) {
+    const start = performance.now();
+    catalogMetaPromise = import('../data/catalogMeta').then((m) => {
+      catalogMetaCache = {
+        MOCK_EQUIPMENT_KITS: m.MOCK_EQUIPMENT_KITS,
+        MOCK_EXPERIMENTS: m.MOCK_EXPERIMENTS,
+      };
+      // Vòng 9 (3): đo thời gian tải thật (hiện trong PerfHud ?perf=1).
+      recordLoadTiming('catalogMeta', performance.now() - start);
+      return catalogMetaCache;
+    });
+  }
+  return catalogMetaPromise;
+}
+
+/**
+ * Vòng 9 (3): reset promise để thử lại sau khi dynamic import lỗi (cache vẫn
+ * null vì chưa tải thành công lần nào).
+ */
+export function resetCatalogMetaForRetry(): void {
+  catalogMetaPromise = null;
+}
+
+export function isCatalogMetaLoaded(): boolean {
+  return catalogMetaCache !== null;
+}
 import { htmlEquipmentModuleRegistry } from '../three-runtime/HtmlEquipmentModuleRegistry';
 
 export interface EquipmentQuery {
@@ -27,7 +68,14 @@ export interface EquipmentQuery {
 
 export interface CategoryMeta {
   id: EquipmentCategoryId | 'all';
-  label: string;
+  /**
+   * Vòng 9 (2b): nhãn danh mục KHÔNG hard-code trong repo nữa — key i18n
+   * side.cat.* (cùng 1 nguồn với REFERENCE_CATEGORIES của sidebar, Vòng 8).
+   * UI dịch lúc hiển thị: t(cat.key). Nhãn dài cũ ("Quang học — Khúc xạ &
+   * Thấu kính (Chương II)") được rút gọn về nhãn ngắn side.cat.* — thông tin
+   * chương vẫn có trong tên kit/bài thí nghiệm.
+   */
+  key: string;
 }
 
 export interface EquipmentRepository {
@@ -57,20 +105,20 @@ export interface SceneRepository {
 }
 
 const CATEGORIES: CategoryMeta[] = [
-  { id: 'all', label: 'Tất cả danh mục (28+)' },
-  { id: 'optical-equipment', label: 'Quang học — Khúc xạ & Thấu kính (Chương II)' },
-  { id: 'electrical-equipment', label: 'Điện & Cảm ứng điện từ (Chương III–IV)' },
-  { id: 'chemical-apparatus', label: 'Hoá học — Đun nóng, Chiết & Chưng cất (Chương VI–IX)' },
-  { id: 'biology-microscopy', label: 'Sinh học — Kính hiển vi NST & DNA (Chương XI–XII)' },
-  { id: 'mass-measurement', label: 'Đo khối lượng (Cân điện tử & Quả cân)' },
-  { id: 'volume-measurement', label: 'Đo thể tích chất lỏng & Vật rắn' },
-  { id: 'force-measurement', label: 'Đo lực & Trọng lượng' },
-  { id: 'length-measurement', label: 'Đo kích thước hình học' },
-  { id: 'laboratory-glassware', label: 'Dụng cụ thủy tinh thí nghiệm' },
-  { id: 'thermal-equipment', label: 'Thiết bị nhiệt học' },
-  { id: 'solid-specimens', label: 'Vật mẫu đặc' },
-  { id: 'hollow-specimens', label: 'Vật rắn rỗng (Khoang)' },
-  { id: 'support-hardware', label: 'Giá đỡ & Phụ kiện' },
+  { id: 'all', key: 'side.cat.allCategories' },
+  { id: 'optical-equipment', key: 'side.cat.optical' },
+  { id: 'electrical-equipment', key: 'side.cat.electrical' },
+  { id: 'chemical-apparatus', key: 'side.cat.chemical' },
+  { id: 'biology-microscopy', key: 'side.cat.biology' },
+  { id: 'mass-measurement', key: 'side.cat.mass' },
+  { id: 'volume-measurement', key: 'side.cat.volume' },
+  { id: 'force-measurement', key: 'side.cat.force' },
+  { id: 'length-measurement', key: 'side.cat.length' },
+  { id: 'laboratory-glassware', key: 'side.cat.glassware' },
+  { id: 'thermal-equipment', key: 'side.cat.thermal' },
+  { id: 'solid-specimens', key: 'side.cat.solid' },
+  { id: 'hollow-specimens', key: 'side.cat.hollow' },
+  { id: 'support-hardware', key: 'side.cat.support' },
 ];
 
 class MockEquipmentRepositoryImpl implements EquipmentRepository {
@@ -147,10 +195,13 @@ class MockEquipmentRepositoryImpl implements EquipmentRepository {
 
 class MockKitRepositoryImpl implements KitRepository {
   list(): EquipmentKit[] {
-    return [...MOCK_EQUIPMENT_KITS];
+    return catalogMetaCache ? [...catalogMetaCache.MOCK_EQUIPMENT_KITS] : [];
   }
   getById(kitId: string): EquipmentKit | null {
-    return MOCK_EQUIPMENT_KITS.find((k) => k.kitId === kitId) ?? null;
+    return (
+      catalogMetaCache?.MOCK_EQUIPMENT_KITS.find((k) => k.kitId === kitId) ??
+      null
+    );
   }
 }
 
@@ -165,10 +216,14 @@ class MockEnvironmentRepositoryImpl implements EnvironmentRepository {
 
 class MockExperimentRepositoryImpl implements ExperimentRepository {
   list(): ExperimentDefinition[] {
-    return [...MOCK_EXPERIMENTS];
+    return catalogMetaCache ? [...catalogMetaCache.MOCK_EXPERIMENTS] : [];
   }
   getById(experimentId: string): ExperimentDefinition | null {
-    return MOCK_EXPERIMENTS.find((e) => e.experimentId === experimentId) ?? null;
+    return (
+      catalogMetaCache?.MOCK_EXPERIMENTS.find(
+        (e) => e.experimentId === experimentId,
+      ) ?? null
+    );
   }
 }
 

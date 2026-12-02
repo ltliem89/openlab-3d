@@ -11,7 +11,12 @@
 
 import React, { useMemo } from 'react';
 import katex from 'katex';
-import 'katex/dist/katex.min.css';
+// KHÔNG import 'katex/dist/katex.min.css' ở đây (V37): CSS KaTeX đã được
+// nạp toàn cục ở src/main.tsx:4 (entry duy nhất của app) nên import này là
+// thừa cho trình duyệt — và nó làm crash mọi script verify chạy bằng tsx
+// (Node không nạp được .css), vì mọi component dùng RichMathText — kể cả
+// GuideNextActionCard — đều kéo theo chuỗi import này. Bỏ dòng này thì
+// card + LabViewport3D + modal đều import được trong tsx trở lại.
 
 export interface MathFormulaProps {
   math: string | null | undefined;

@@ -32,6 +32,30 @@
   --pc-glow-violet: 0 0 18px rgba(155, 131, 255, 0.28);
 }
 
+/* WCAG 2.2 AA (Vòng 6, việc 2): chỉ báo focus nhìn thấy trên mọi phần tử. */
+:focus-visible {
+  outline: 3px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+/* WCAG 2.2 AA (Vòng 6, việc 3): skip link — chỉ hiện khi focus bằng phím. */
+.ol-skip-link {
+  position: fixed;
+  left: 12px;
+  top: -60px;
+  z-index: 100;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: #0b1930;
+  color: #e8f2ff;
+  font-weight: 700;
+  font-size: 14px;
+  transition: top 150ms ease;
+}
+.ol-skip-link:focus-visible {
+  top: 12px;
+}
+
 @layer base {
   body {
     font-family: 'Inter', 'Segoe UI', Roboto, system-ui, -apple-system, sans-serif;

@@ -134,10 +134,12 @@ export type ProceduralArchetype =
   | 'chemical-sample'
   | 'resistor-sample'
   | 'rheostat'
+  | 'switch-spst'
   | 'incandescent-lamp-socket'
   | 'plant-twig-leafy'
   | 'plant-twig-bare'
-  | 'ph-indicator-strip';
+  | 'ph-indicator-strip'
+  | 'wire-gauze';
 
 export interface QuantityValue {
   value: number;
@@ -363,7 +365,23 @@ export interface SceneInstance {
     jawOpeningMm?: number;
     springExtensionN?: number;
     isPoweredOn?: boolean;
+    /**
+     * Vòng 35 (Đ1) — Trạng thái khóa K của công tắc OL3D-EQP-SWT-0001:
+     * true = khóa ĐÓNG, false/missing = khóa MỞ. Do toggle quick-action
+     * 'toggle-switch' ghi trực tiếp; khởi tạo false khi đặt lên bàn.
+     * KHÁC `wiredCircuit.isClosed` trên PSU (trạng thái mạch nối dây do
+     * solveWiredCircuit tính — guard WF-12 đọc); hai trường không liên
+     * quan nhau, không được nối nhầm: mạch WF-05 không có RHE/RES nên
+     * wiredCircuit.isClosed luôn false, dùng nó để chấm khóa K thì b.4
+     * vẫn chết.
+     */
+    isClosed?: boolean; // SWT-0001: khóa K đang đóng hay mở
     incidentAngleDeg?: number;
+    // Vòng 16 (c.1): góc khúc xạ r DO HỌC SINH ĐỌC trên đĩa chia độ rồi
+    // nhập tay (độ) — KHÁC refractedAngleDeg trong bảng điều khiển (số
+    // tính sẵn từ i theo Snell). undefined/null = chưa nhập → guard
+    // WF-07 s3 fail (key s3e). Không dùng làm đầu vào cho tính toán khác.
+    readRefractedAngleDeg?: number;
     galvanometerDeflection?: number; // -1..+1 (-50..+50 uA)
     multimeterMode?: 'DCV' | 'DCA' | 'OHM' | 'V' | 'A' | 'Ω' | 'pH';
     multimeterValue?: number;
@@ -379,11 +397,12 @@ export interface SceneInstance {
     bulbResistanceOhms?: number; // SOC-0001: điện trở bóng đèn (Ω), 12 = giả định mô phỏng
     branchVoltageV?: number; // SOC-0001: hiệu điện thế trên nhánh bóng đèn (V, tính ra)
     branchCurrentA?: number; // SOC-0001: cường độ dòng qua nhánh bóng đèn (A, tính ra)
-    circuitTopology?: 'series' | 'parallel'; // PSU-0001: cách mắc 2 bóng (mặc định 'series')
+    /** Vòng 14 (1b): topology của nhánh bóng do solveWiredCircuit phân loại (bridge test). */
+    branchTopology?: 'series' | 'parallel' | 'incomplete' | 'invalid';
     lightExposureMin?: number; // FLK-0001: thời gian chiếu sáng mô phỏng tích lũy (phút mô phỏng)
     initialLiquidLevelMl?: number; // FLK-0001: mực nước lúc bắt đầu thí nghiệm thoát hơi (ml)
     samplePh?: number; // TUB-0001: pH của mẫu trong ống (absent = chưa chọn mẫu)
-    sampleKind?: 'hcl' | 'water' | 'naoh'; // TUB-0001: loại mẫu đã chọn
+    sampleKind?: 'hcl' | 'water' | 'naoh' | 'ch3cooh'; // TUB-0001: loại mẫu đã chọn
     indicatorColorHex?: string; // LIT-0001: màu giấy chỉ thị theo pH mẫu (từ ChemicalSolutionSolver)
     isValveOpen?: boolean;
     overflowingVolumeMl?: number;
@@ -400,9 +419,51 @@ export interface SceneInstance {
     supplyVoltageV?: number;
     voltageSetting?: number; // Configured nominal DC output voltage on power supply (3.0 .. 12.0 V)
     isLampLit?: boolean; // Causal physical state: true only when circuit is closed + PSU on + lamp switch on + voltage >= 2.5V
-    isCablesConnected?: boolean; // Electrical circuit topology: true when cables are firmly connected between terminals
-    wirePosConnected?: boolean; // Positive terminal (+ Red) cable connection status
-    wireNegConnected?: boolean; // Negative terminal (- Black) cable connection status
+    /**
+     * Vòng 13 (1d) — Kết quả phân loại topology của đồng hồ đo (AMP/VOL) do
+     * solveWiredCircuit tính trong reconcile và ghi vào instanceState.
+     * Guard WF-12 và detect ammeter_parallel / voltmeter_series chỉ ĐỌC
+     * trường này, không tự tính lại.
+     */
+    meterWiring?: {
+      topology: 'series' | 'parallel' | 'incomplete' | 'invalid';
+      /** Khi topology === 'parallel': instanceId của linh kiện mà đồng hồ đang bắc cầu qua (RES/RHE/PSU). */
+      parallelAcrossInstanceId?: string | null;
+      reasonKey: string;
+      reasonParams: Record<string, string>;
+    };
+    /**
+     * Vòng 13 (1d) — Tóm tắt mạch nối dây ghi trên PSU do solveWiredCircuit
+     * tính trong reconcile. Guard WF-12 s1 đọc backboneClosed/isShortCircuit
+     * từ đây thay vì suy từ vị trí thiết bị.
+     * Vòng 14 (1b): thêm wiredTopology (guard WF-13 đọc) + các số hiển thị
+     * (supplyVoltageV/resistanceTotalOhms/currentA/voltageAtResistorV) để
+     * guard WF-12 s1/s2 lấy số từ trạng thái đã reconcile thay vì gọi
+     * solveResistiveCircuit (đã xoá, xem §1f).
+     */
+    wiredCircuit?: {
+      isClosed: boolean;
+      backboneClosed: boolean;
+      isShortCircuit: boolean;
+      wiredTopology?: 'series' | 'parallel' | 'mixed' | 'open' | 'none';
+      supplyVoltageV?: number;
+      resistanceTotalOhms?: number;
+      currentA?: number;
+      voltageAtResistorV?: number;
+      /** Vòng 14 (1g): điện áp trên đèn OLP + trạng thái nối dây của đèn. */
+      lampVoltageV?: number;
+      lampConnected?: boolean;
+      /** Vòng 42 (WF-05 bước 2): vòng đèn kín / K bị nối tắt / đoạn thiếu
+       * đầu tiên — guard b.4 đọc 3 trường này từ trạng thái đã reconcile. */
+      lampLoopClosed?: boolean;
+      lampLoopSwitchBypassed?: boolean;
+      lampLoopMissingSegment?: string;
+      /** Vòng 14 (1f): reasonVi dựng từ template vi qua reasonKey — guard
+       * WF-12/WF-13 đọc lý do tổng thể từ đây (như meterWiring). */
+      reasonVi?: string;
+      reasonKey: string;
+      reasonParams: Record<string, string>;
+    };
     isLaserHit?: boolean; // Optical causal state: true when a real laser beam hits the passive optic element
     isFlameLit?: boolean; // Thermodynamic causal state: true when alcohol burner flame is actively burning
     railCoordCm?: number;
@@ -421,7 +482,8 @@ export interface SceneInstance {
       | 'caliper-jaws'
       | 'retort-clamp'
       | 'dispenser-outlet'
-      | 'optical-bench-rail';
+      | 'optical-bench-rail'
+      | 'on-gauze';
     [key: string]: any;
   };
 }
@@ -437,7 +499,7 @@ export interface EquipmentKit {
     en: string;
   };
   subject: ScienceSubject;
-  purpose: string;
+  purpose: LocalizedString;
   categoryIds: EquipmentCategoryId[];
   publicationStatus: PublicationStatus;
   verificationStatus: VerificationStatus;
@@ -461,7 +523,9 @@ export interface LabEnvironment {
     en: string;
   };
   subject: ScienceSubject;
-  description: string;
+  // Vòng 9 (2c): mô tả môi trường hiển thị ở AssetExplorer + BottomWorkspaceTray.
+  // anchors[].label KHÔNG đổi — chỉ là metadata nội bộ, không nơi nào render (P2).
+  description: LocalizedString;
   publicationStatus: PublicationStatus;
   visualPreset: {
     skyColorHex: string;
@@ -475,11 +539,11 @@ export interface LabEnvironment {
     hemisphereGroundHex: string;
     accentColorHex: string;
   };
-  benchDimensionsM: {
-    width: number;
-    depth: number;
-    surfaceHeight: number;
-  };
+  // Vòng 9 (1) bước 0: benchDimensionsM đã XÓA — kích thước bàn chỉ còn một
+  // nguồn sự thật duy nhất là DEFAULT_LAB_ROOM_CONFIG.bench (2,4 × 0,975 m,
+  // topY 0,82). Giá trị cũ 1,4 × 0,75 m mâu thuẫn với mesh/config. Trường
+  // surfaceHeight cũ = 0,0 (cao tương đối so với mặt bàn, không phải cao tuyệt
+  // đối) và không nơi nào dùng ngoài hiển thị — bỏ luôn, không thay bằng 0,82.
   anchors: Array<{
     anchorId: string;
     label: string;
@@ -488,45 +552,82 @@ export interface LabEnvironment {
 }
 
 /**
+ * Chuỗi song ngữ vi/en (Vòng 9 (2)): mọi dữ liệu hiển thị cho học sinh đều
+ * mang cả hai ngôn ngữ; UI đọc [lang] lúc hiển thị, không dịch lúc chạy.
+ * Dùng chung cho title/objective/safetyNotes/formulas/steps/rows/purpose.
+ */
+export interface LocalizedString {
+  vi: string;
+  en: string;
+}
+
+/**
  * BÀI THÍ NGHIỆM (Experiment Definition)
  */
 export interface ExperimentStep {
   stepNumber: number;
   id: string;
-  title: string;
-  description: string;
-  instructionDetail: string;
+  title: LocalizedString;
+  description: LocalizedString;
+  instructionDetail: LocalizedString;
   requiredAssetIds: string[];
   highlightCapability?: EquipmentCapability['id'];
 }
 
 export interface ExperimentMeasurementRow {
   id: string;
-  quantityName: string;
+  quantityName: LocalizedString;
   symbol: string;
   value: number | string;
   unit: string;
-  formulaNote?: string;
+  formulaNote?: LocalizedString;
   status: DataProvenanceStatus;
 }
 
 export interface ExperimentDefinition {
   experimentId: string;
   experimentVersion: string;
-  title: string;
+  title: LocalizedString;
   subject: ScienceSubject;
-  gradeLevel: string;
-  objective: string;
+  gradeLevel: LocalizedString;
+  objective: LocalizedString;
   recommendedKitId: string;
   recommendedEnvironmentId: string;
   simulationFidelity: 'illustrative' | 'interactive-demo' | 'validated';
-  safetyNotes: string[];
+  safetyNotes: LocalizedString[];
   formulas: Array<{
     expression: string;
-    description: string;
+    description: LocalizedString;
   }>;
   steps: ExperimentStep[];
   sampleResults: ExperimentMeasurementRow[];
+}
+
+/**
+ * Vòng 13 (1a) — Mô hình dây nối mạch điện tường minh (explicit backbone).
+ * Một node trong mạch được định danh bằng { instanceId, terminalId }.
+ * Dây là một danh sách toàn cục duy nhất lưu trong LabScene.circuitWires
+ * (một nguồn sự thật duy nhất, cạnh scene.instances). Dây là một phần bài
+ * làm của học sinh nên phải lưu cùng scene; save cũ không có circuitWires
+ * thì mặc định [] (không crash, không tự sinh dây).
+ * Vòng 14 (1g): đèn quang học OLP đã migrate sang model dây mới —
+ * trạng thái nối đọc từ scene.circuitWires qua solveWiredCircuit
+ * (lampVoltageV/lampConnected); boolean cũ đã xoá.
+ */
+export interface CircuitTerminalRef {
+  instanceId: string;
+  terminalId: string;
+}
+
+export interface CircuitWire {
+  /** crypto.randomUUID() lúc tạo dây. */
+  id: string;
+  from: CircuitTerminalRef;
+  to: CircuitTerminalRef;
+  /** Suy từ cực nguồn: pos/v/10a → đỏ, com/neg → đen; 2 đầu không phân cực → đỏ. */
+  color: 'red' | 'black';
+  /** Để debug, không bắt buộc. */
+  createdAtRevision?: number;
 }
 
 /**
@@ -539,6 +640,8 @@ export interface LabScene {
   environmentId: string;
   experimentId: string;
   instances: SceneInstance[];
+  /** Vòng 13 (1a): danh sách dây nối mạch điện toàn cục. Vắng mặt ở save cũ = []. */
+  circuitWires?: CircuitWire[];
   cameraPreset: {
     position: [number, number, number];
     target: [number, number, number];
@@ -559,6 +662,7 @@ export type PhysicalDockTargetSlot =
   | 'retort-clamp'
   | 'dispenser-outlet'
   | 'optical-bench-rail'
+  | 'on-gauze'
   | 'pour-liquid';
 
 export type AssemblyStateCode =

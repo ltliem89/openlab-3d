@@ -16,8 +16,7 @@
     "features": [
       "ExtrudeGeometry with Bevel",
       "Torus Chamfered Edge Reflectors",
-      "State Sync via userData",
-      "Optical Ray Tracing & Refraction"
+      "State Sync via userData"
     ]
   },
   "graduated-cylinder": {
@@ -30,7 +29,8 @@
     ],
     "materials": [
       "MeshStandardMaterial",
-      "MeshBasicMaterial"
+      "MeshBasicMaterial",
+      "MeshPhysicalMaterial"
     ],
     "features": [
       "CanvasTexture Dynamic Readout",
@@ -44,14 +44,17 @@
       "pouring_lip",
       "scale_marks",
       "liquid_surface",
-      "liquid_body"
+      "liquid_body",
+      "boiling_fx"
     ],
     "materials": [
-      "MeshBasicMaterial"
+      "MeshBasicMaterial",
+      "MeshPhysicalMaterial"
     ],
     "features": [
       "CanvasTexture Dynamic Readout",
       "Torus Chamfered Edge Reflectors",
+      "State Sync via userData",
       "Dynamic Liquid Level & Meniscus"
     ]
   },
@@ -59,6 +62,7 @@
     "nodeNames": [
       "body",
       "scale_marks",
+      "pouring_lip",
       "spout_water",
       "liquid_surface",
       "liquid_body",
@@ -69,7 +73,8 @@
     ],
     "materials": [
       "MeshStandardMaterial",
-      "MeshBasicMaterial"
+      "MeshBasicMaterial",
+      "MeshPhysicalMaterial"
     ],
     "features": [
       "CanvasTexture Dynamic Readout",
@@ -87,7 +92,8 @@
     ],
     "materials": [
       "MeshStandardMaterial",
-      "MeshBasicMaterial"
+      "MeshBasicMaterial",
+      "MeshPhysicalMaterial"
     ],
     "features": [
       "CanvasTexture Dynamic Readout",
@@ -107,7 +113,8 @@
     ],
     "materials": [
       "MeshStandardMaterial",
-      "MeshBasicMaterial"
+      "MeshBasicMaterial",
+      "MeshPhysicalMaterial"
     ],
     "features": [
       "CanvasTexture Dynamic Readout",
@@ -143,7 +150,8 @@
       "body"
     ],
     "materials": [
-      "MeshStandardMaterial"
+      "MeshStandardMaterial",
+      "MeshPhysicalMaterial"
     ],
     "features": [
       "Torus Chamfered Edge Reflectors"
@@ -153,7 +161,9 @@
     "nodeNames": [
       "body"
     ],
-    "materials": [],
+    "materials": [
+      "MeshPhysicalMaterial"
+    ],
     "features": [
       "ExtrudeGeometry with Bevel"
     ]
@@ -174,7 +184,9 @@
       "liquid_surface",
       "liquid_body"
     ],
-    "materials": [],
+    "materials": [
+      "MeshPhysicalMaterial"
+    ],
     "features": [
       "Torus Chamfered Edge Reflectors",
       "Dynamic Liquid Level & Meniscus"
@@ -199,11 +211,13 @@
       "scale_display",
       "scale_display_rear",
       "lens_element",
-      "measurement_anchor"
+      "measurement_anchor",
+      "rider_saddle"
     ],
     "materials": [
       "MeshStandardMaterial",
-      "MeshBasicMaterial"
+      "MeshBasicMaterial",
+      "MeshPhysicalMaterial"
     ],
     "features": [
       "CanvasTexture Dynamic Readout",
@@ -234,7 +248,8 @@
     ],
     "materials": [
       "MeshStandardMaterial",
-      "MeshBasicMaterial"
+      "MeshBasicMaterial",
+      "MeshPhysicalMaterial"
     ],
     "features": [
       "ExtrudeGeometry with Bevel",
@@ -246,7 +261,8 @@
       "body"
     ],
     "materials": [
-      "MeshStandardMaterial"
+      "MeshStandardMaterial",
+      "MeshPhysicalMaterial"
     ],
     "features": []
   },
@@ -256,7 +272,8 @@
       "lens_element"
     ],
     "materials": [
-      "MeshStandardMaterial"
+      "MeshStandardMaterial",
+      "MeshPhysicalMaterial"
     ],
     "features": [
       "Torus Chamfered Edge Reflectors"
@@ -290,7 +307,8 @@
       "MeshBasicMaterial"
     ],
     "features": [
-      "State Sync via userData"
+      "State Sync via userData",
+      "Electrical Terminal / Wiring"
     ]
   },
   "induction-coil-led": {
@@ -333,7 +351,8 @@
     ],
     "materials": [
       "MeshStandardMaterial",
-      "MeshBasicMaterial"
+      "MeshBasicMaterial",
+      "MeshPhysicalMaterial"
     ],
     "features": [
       "Torus Chamfered Edge Reflectors",
@@ -347,8 +366,9 @@
       "liquid_surface"
     ],
     "materials": [
+      "MeshBasicMaterial",
       "MeshStandardMaterial",
-      "MeshBasicMaterial"
+      "MeshPhysicalMaterial"
     ],
     "features": [
       "Torus Chamfered Edge Reflectors",
@@ -363,7 +383,8 @@
     ],
     "materials": [
       "MeshStandardMaterial",
-      "MeshBasicMaterial"
+      "MeshBasicMaterial",
+      "MeshPhysicalMaterial"
     ],
     "features": [
       "Torus Chamfered Edge Reflectors"
@@ -387,7 +408,8 @@
     ],
     "materials": [
       "MeshStandardMaterial",
-      "MeshBasicMaterial"
+      "MeshBasicMaterial",
+      "MeshPhysicalMaterial"
     ],
     "features": [
       "CanvasTexture Dynamic Readout"
@@ -410,14 +432,14 @@
     ],
     "materials": [
       "MeshStandardMaterial",
-      "MeshBasicMaterial"
+      "MeshBasicMaterial",
+      "MeshPhysicalMaterial"
     ],
     "features": [
       "CanvasTexture Dynamic Readout",
       "Torus Chamfered Edge Reflectors",
       "State Sync via userData",
-      "Dynamic Liquid Level & Meniscus",
-      "Optical Ray Tracing & Refraction"
+      "Dynamic Liquid Level & Meniscus"
     ]
   },
   "optical-bench": {
@@ -444,7 +466,8 @@
       "knob_hitbox_3d",
       "scale_display",
       "lamp_point_light",
-      "measurement_anchor"
+      "measurement_anchor",
+      "rider_saddle"
     ],
     "materials": [
       "MeshStandardMaterial",
@@ -462,7 +485,8 @@
       "body",
       "scale_display",
       "scale_display_rear",
-      "measurement_anchor"
+      "measurement_anchor",
+      "rider_saddle"
     ],
     "materials": [
       "MeshStandardMaterial",
@@ -478,7 +502,8 @@
       "body",
       "scale_display",
       "scale_display_rear",
-      "measurement_anchor"
+      "measurement_anchor",
+      "rider_saddle"
     ],
     "materials": [
       "MeshStandardMaterial",
@@ -521,13 +546,13 @@
     ],
     "materials": [
       "MeshStandardMaterial",
-      "MeshBasicMaterial"
+      "MeshBasicMaterial",
+      "MeshPhysicalMaterial"
     ],
     "features": [
       "CanvasTexture Dynamic Readout",
       "Torus Chamfered Edge Reflectors",
-      "State Sync via userData",
-      "Optical Ray Tracing & Refraction"
+      "State Sync via userData"
     ]
   },
   "lever-balance-apparatus": {
@@ -552,11 +577,164 @@
       "measurement_anchor"
     ],
     "materials": [
+      "MeshStandardMaterial",
+      "MeshPhysicalMaterial"
+    ],
+    "features": [
+      "Torus Chamfered Edge Reflectors",
+      "Dynamic Liquid Level & Meniscus"
+    ]
+  },
+  "ruler-30": {
+    "nodeNames": [
+      "body"
+    ],
+    "materials": [
+      "MeshStandardMaterial",
+      "MeshBasicMaterial"
+    ],
+    "features": []
+  },
+  "digital-stopwatch": {
+    "nodeNames": [
+      "body",
+      "scale_display"
+    ],
+    "materials": [
+      "MeshStandardMaterial",
+      "MeshBasicMaterial"
+    ],
+    "features": []
+  },
+  "test-tube": {
+    "nodeNames": [
+      "body",
+      "liquid_surface"
+    ],
+    "materials": [
+      "MeshPhysicalMaterial"
+    ],
+    "features": [
+      "Torus Chamfered Edge Reflectors",
+      "Dynamic Liquid Level & Meniscus"
+    ]
+  },
+  "alcohol-burner": {
+    "nodeNames": [
+      "body",
+      "flame_group",
+      "burner_flame",
+      "burner_flame_light"
+    ],
+    "materials": [
+      "MeshPhysicalMaterial",
+      "MeshStandardMaterial",
+      "MeshBasicMaterial"
+    ],
+    "features": [
+      "Dynamic Liquid Level & Meniscus"
+    ]
+  },
+  "chemical-sample": {
+    "nodeNames": [
+      "body"
+    ],
+    "materials": [
+      "MeshStandardMaterial",
+      "MeshPhysicalMaterial"
+    ],
+    "features": []
+  },
+  "resistor-sample": {
+    "nodeNames": [
+      "body"
+    ],
+    "materials": [
+      "MeshStandardMaterial",
+      "MeshBasicMaterial"
+    ],
+    "features": [
+      "State Sync via userData",
+      "Electrical Terminal / Wiring"
+    ]
+  },
+  "rheostat": {
+    "nodeNames": [
+      "body",
+      "knob"
+    ],
+    "materials": [
+      "MeshStandardMaterial",
+      "MeshBasicMaterial"
+    ],
+    "features": [
+      "State Sync via userData",
+      "Electrical Terminal / Wiring"
+    ]
+  },
+  "wire-gauze": {
+    "nodeNames": [
+      "body"
+    ],
+    "materials": [
+      "MeshStandardMaterial"
+    ],
+    "features": [
+      "Torus Chamfered Edge Reflectors"
+    ]
+  },
+  "incandescent-lamp-socket": {
+    "nodeNames": [
+      "body"
+    ],
+    "materials": [
+      "MeshStandardMaterial",
+      "MeshBasicMaterial",
+      "MeshPhysicalMaterial"
+    ],
+    "features": [
+      "Torus Chamfered Edge Reflectors",
+      "State Sync via userData",
+      "Electrical Terminal / Wiring"
+    ]
+  },
+  "plant-twig-leafy": {
+    "nodeNames": [
+      "builtin-flask",
+      "liquid_body",
+      "body"
+    ],
+    "materials": [
       "MeshStandardMaterial"
     ],
     "features": [
       "Torus Chamfered Edge Reflectors",
       "Dynamic Liquid Level & Meniscus"
     ]
+  },
+  "plant-twig-bare": {
+    "nodeNames": [
+      "builtin-flask",
+      "liquid_body",
+      "body"
+    ],
+    "materials": [
+      "MeshStandardMaterial"
+    ],
+    "features": [
+      "Torus Chamfered Edge Reflectors",
+      "Dynamic Liquid Level & Meniscus"
+    ]
+  },
+  "ph-indicator-strip": {
+    "nodeNames": [
+      "body",
+      "indicator_strip",
+      "indicator_pad"
+    ],
+    "materials": [
+      "MeshStandardMaterial"
+    ],
+    "features": []
   }
 }

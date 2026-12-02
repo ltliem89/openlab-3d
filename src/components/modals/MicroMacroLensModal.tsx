@@ -11,15 +11,22 @@ import {
   Sparkles
 } from 'lucide-react';
 import { MathFormula } from '../common/MathFormula';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 interface MicroMacroLensModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /**
+   * Vòng 19 (§6.8): modal không chặn → nút thu nhỏ thành pill (Z3), bấm để
+   * mở lại. Không truyền = không có nút thu nhỏ (hành vi cũ).
+   */
+  onMinimize?: () => void;
 }
 
 type LensMode = 'water_boiling' | 'joule_lenz' | 'photon_refraction';
 
-export const MicroMacroLensModal: React.FC<MicroMacroLensModalProps> = ({ isOpen, onClose }) => {
+export const MicroMacroLensModal: React.FC<MicroMacroLensModalProps> = ({ isOpen, onClose, onMinimize }) => {
+  const { t } = useLanguage();
   const [mode, setMode] = useState<LensMode>('water_boiling');
   const [temperatureC, setTemperatureC] = useState<number>(25);
   const [currentA, setCurrentA] = useState<number>(0.5);
@@ -312,12 +319,25 @@ export const MicroMacroLensModal: React.FC<MicroMacroLensModalProps> = ({ isOpen
               </h2>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-slate-100 flex items-center justify-center transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onMinimize ? (
+              <button
+                type="button"
+                onClick={onMinimize}
+                className="w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-slate-100 flex items-center justify-center transition-colors"
+                aria-label={t('layout.minimize')}
+                title={t('layout.minimize')}
+              >
+                <span className="text-sm font-black leading-none">—</span>
+              </button>
+            ) : null}
+            <button
+              onClick={onClose}
+              className="w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-slate-100 flex items-center justify-center transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Mode Selector Tabs */}

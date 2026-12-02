@@ -1,8 +1,10 @@
-import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef, lazy, Suspense } from 'react';
 import {
   AssetDefinition,
+  CircuitWire,
   EquipmentCategoryId,
   EquipmentKit,
+  ExperimentDefinition,
   LabScene,
   SceneInstance,
   ScienceSubject,
@@ -14,6 +16,8 @@ import {
   environmentRepository,
   experimentRepository,
   sceneRepository,
+  loadCatalogMeta,
+  resetCatalogMetaForRetry,
 } from './repositories/CatalogRepository';
 import {
   TopNavBar,
@@ -22,53 +26,215 @@ import {
   StudentScreenId,
   HeaderProgressStep,
 } from './components/navigation/TopNavBar';
-import {
-  AssetExplorerPanel,
-  ExplorerTabId,
-} from './components/panels/AssetExplorerPanel';
+import type { ExplorerTabId } from './components/panels/AssetExplorerPanel';
 import { SceneHierarchyPanel } from './components/panels/SceneHierarchyPanel';
-import { InspectorPanel } from './components/panels/InspectorPanel';
-import { BottomWorkspaceTray } from './components/panels/BottomWorkspaceTray';
-import {
-  LabViewport3D,
+// Vòng 9 (2a): App đọc ngôn ngữ hiện tại để hiển thị dữ liệu song ngữ.
+import { useLanguage, translate } from './i18n/LanguageContext';
+// Vòng 6 (D): 3 panel lớn chỉ tải khi hiển thị, giảm tiếp chunk chính.
+const AssetExplorerPanel = lazy(() =>
+  import('./components/panels/AssetExplorerPanel').then((m) => ({
+    default: m.AssetExplorerPanel,
+  })),
+);
+const InspectorPanel = lazy(() =>
+  import('./components/panels/InspectorPanel').then((m) => ({
+    default: m.InspectorPanel,
+  })),
+);
+const BottomWorkspaceTray = lazy(() =>
+  import('./components/panels/BottomWorkspaceTray').then((m) => ({
+    default: m.BottomWorkspaceTray,
+  })),
+);
+import type {
   PhysicalDockTargetSlot,
   QuickLabActionType,
   TransformToolMode,
   ViewportDisplayMode,
 } from './three-runtime/LabViewport3D';
+// Vòng 6 (D): viewport 3D là chunk lớn nhất — chỉ tải khi vào phòng thí nghiệm.
+const LabViewport3D = lazy(() =>
+  import('./three-runtime/LabViewport3D').then((m) => ({
+    default: m.LabViewport3D,
+  })),
+);
 // Vòng 5 (B): g live từ kho môi trường cho các công thức P = m·g.
 import { getGravityMps2 } from './three-runtime/environmentStore';
-import { StudentHomeView } from './components/student/StudentHomeView';
-import { StudentEquipmentSidebar } from './components/student/StudentEquipmentSidebar';
+// Vòng 9 (1): clamp bàn theo MÉP bbox.
+import { clampToBench, rotatedHalfExtentM } from './three-runtime/benchMath';
+import type { BenchHalfExtentM } from './three-runtime/benchMath';
+import { invalidateGauzeAttachments } from './three-runtime/gauzeSnap';
+// Vòng 16 §1 (1b): verdict thả tay vào ống đong — chỉ import TYPE (bị xóa
+// lúc biên dịch) nên không kéo code vào chunk chính.
+import type { HandDropVerdictEventDetail } from './three-runtime/cylinderDropCheck';
+// Vòng 7 (A5): màn hình Home chỉ render khi studentScreen === 'home' — lazy.
+const StudentHomeView = lazy(() =>
+  import('./components/student/StudentHomeView').then((m) => ({
+    default: m.StudentHomeView,
+  })),
+);
+// Vòng 7 (A2): sidebar thư viện chỉ render ở lab-room — lazy để tách chunk chính.
+const StudentEquipmentSidebar = lazy(() =>
+  import('./components/student/StudentEquipmentSidebar').then((m) => ({
+    default: m.StudentEquipmentSidebar,
+  })),
+);
+import type { StudentGuidedStepNumber } from './components/student/StudentGuidedStepPanel';
+// Vòng 7 (A6): panel bước hướng dẫn chỉ render ở lab-room — lazy.
+const StudentGuidedStepPanel = lazy(() =>
+  import('./components/student/StudentGuidedStepPanel').then((m) => ({
+    default: m.StudentGuidedStepPanel,
+  })),
+);
+// Vòng 7 (A1): panel dưới chỉ render ở lab-room — lazy để tách chunk chính.
+const StudentBottomPanelsRow = lazy(() =>
+  import('./components/student/StudentBottomPanelsRow').then((m) => ({
+    default: m.StudentBottomPanelsRow,
+  })),
+);
+// Vòng 7 (A5): các màn hình/modal học sinh chỉ render theo điều kiện — lazy để
+// kéo EquipmentThumbnailSvg ra khỏi chunk chính.
+const StudentKitsView = lazy(() =>
+  import('./components/student/StudentModalsAndSubViews').then((m) => ({
+    default: m.StudentKitsView,
+  })),
+);
+const StudentHelpModal = lazy(() =>
+  import('./components/student/StudentModalsAndSubViews').then((m) => ({
+    default: m.StudentHelpModal,
+  })),
+);
+const StudentEquipmentDetailModal = lazy(() =>
+  import('./components/student/StudentModalsAndSubViews').then((m) => ({
+    default: m.StudentEquipmentDetailModal,
+  })),
+);
+// Vòng 6 (D): 3 modal nặng chỉ tải khi mở, để chunk chính < 1 MB.
+const MicroscopeSimulationModal = lazy(() =>
+  import('./components/microscope/MicroscopeSimulationModal').then((m) => ({
+    default: m.MicroscopeSimulationModal,
+  })),
+);
+const NeuralDeviceNetworkModal = lazy(() =>
+  import('./components/modals/NeuralDeviceNetworkModal').then((m) => ({
+    default: m.NeuralDeviceNetworkModal,
+  })),
+);
+const StudentVideoGuideModal = lazy(() =>
+  import('./components/student/StudentVideoGuideModal').then((m) => ({
+    default: m.StudentVideoGuideModal,
+  })),
+);
+// Vòng 7 (A): PerfHud / HandCameraPanel / XapiPanel chỉ render theo điều kiện
+// (?perf=1, camera bật, panel xAPI) — lazy để tách xapiEmitter +
+// ScormXapiPackageEngine + HandTrackingController ra khỏi chunk chính.
+const PerfHud = lazy(() =>
+  import('./components/panels/PerfHud').then((m) => ({ default: m.PerfHud })),
+);
+const HandCameraPanel = lazy(() =>
+  import('./components/hand-tracking/HandCameraPanel').then((m) => ({
+    default: m.HandCameraPanel,
+  })),
+);
+const XapiPanel = lazy(() =>
+  import('./packaging/XapiPanel').then((m) => ({ default: m.XapiPanel })),
+);
+// Vòng 15 (C): modal chính sách dữ liệu — lazy như các modal Vòng 7 (A).
+const PrivacyPolicyModal = lazy(() =>
+  import('./components/modals/PrivacyPolicyModal').then((m) => ({
+    default: m.PrivacyPolicyModal,
+  })),
+);
+// Vòng 16 §4 (INT-11): modal bảng đối chiếu chương trình — lazy để không
+// vào chunk chính (curriculumMap.ts + modal chỉ tải khi giáo viên mở).
+const CurriculumMapModal = lazy(() =>
+  import('./components/modals/CurriculumMapModal').then((m) => ({
+    default: m.CurriculumMapModal,
+  })),
+);
 import {
-  StudentGuidedStepPanel,
-  StudentGuidedStepNumber,
-} from './components/student/StudentGuidedStepPanel';
-import { StudentBottomPanelsRow } from './components/student/StudentBottomPanelsRow';
-import { RichMathText } from './components/common/MathFormula';
-import {
-  StudentKitsView,
-  StudentHelpModal,
-  StudentVideoGuideModal,
-  StudentEquipmentDetailModal,
-} from './components/student/StudentModalsAndSubViews';
-import { MicroscopeSimulationModal } from './components/microscope/MicroscopeSimulationModal';
-import { NeuralDeviceNetworkModal } from './components/modals/NeuralDeviceNetworkModal';
-import { HandCameraPanel } from './components/hand-tracking/HandCameraPanel';
+  hasCameraConsent,
+  recordCameraConsent, clearLegacyCameraConsent,
+  isTeacherCameraDisabled as isTeacherCameraDisabledFlag,
+  setTeacherCameraDisabled,
+} from './packaging/cameraConsent';
 import type { HandEvent } from './components/hand-tracking/HandCameraPanel';
-import { getLiveGravityMps2, stepDrop } from './hand-tracking/handMath';
+import { getLiveGravityMps2 } from './hand-tracking/handMath';
+// Vòng 32 (KT-01): shell tay chỉ hỏi verdict + áp effect; quyết định nằm
+// trong module thuần handSession.ts (reducer + hàm patch tách trường).
+// Chỉ giữ lại 2 thứ shell còn dùng trực tiếp: pullDistanceFromAnchor +
+// PULL_REATTACH_DISTANCE_M (hỏi verdict gắn lại trước khi gọi reducer).
+import { PULL_REATTACH_DISTANCE_M, pullDistanceFromAnchor } from './hand-tracking/handMath';
+import type { BenchPoint } from './hand-tracking/handMath';
 import {
-  SocraticTutorModal,
-  MicroMacroLensModal,
-  SaveProjectModal,
-  OpenProjectModal,
-} from './components/modals';
+  applyHandEvent,
+  applyIncidentAnglePatch,
+  applyPositionPatch,
+  applyRotationPatch,
+  applySlotPatch,
+  createHandSessionState,
+  stepHandDrop,
+} from './hand-tracking/handSession';
+import type {
+  HandSessionContext,
+  HandSessionEffect,
+  HandSessionState,
+} from './hand-tracking/handSession';
+// Vòng 30a (GĐ5a): verdict gắn lại tay — kiểu verdict viewport dispatch
+// (check chạy trong LabViewport3D, App chỉ đọc verdict qua ref).
+import type { HandRedockVerdict } from './hand-tracking/handRedockCheck';
+// Vòng 19 (2): toast thành hàng đợi (tối đa 2, tự tắt 4 s/8 s) + pill modal
+// thu nhỏ — logic thuần ở OverlayStack, App chỉ nối state.
+import {
+  MAX_VISIBLE_TOASTS,
+  toastTtlMs,
+  MinimizedModalPill,
+} from './components/layout/OverlayStack';
+// Vòng 7 (A3): modal Socratic chỉ mở khi có ngộ nhận — lazy để kéo
+// CognitiveNeuralEngine + cognitiveTopology ra khỏi chunk chính. Engine là
+// singleton nên lazy import không đổi ngữ nghĩa (module chỉ evaluate 1 lần).
+// Vòng 12 (P0): ý đồ này từng bị phá ở Vòng 11 (b.3) — App.tsx import
+// tĩnh engine để trigger CYLINDER_DROP_HEAVY tại điểm dock, kéo toàn bộ
+// engine + topology (~55–58 KB) trở lại chunk chính. Nay bỏ import tĩnh:
+// App phát sự kiện 'openlab:cylinder-drop-check', LabViewport3D (chunk
+// lazy, đã import engine) lắng nghe và trigger — dispatchEvent đồng bộ
+// nên ngữ nghĩa giữ nguyên, chunk chính không còn chứa engine/topology.
+const SocraticTutorModal = lazy(() =>
+  import('./components/modals/SocraticTutorModal').then((m) => ({
+    default: m.SocraticTutorModal,
+  })),
+);
+// Vòng 16 (Plan A — CK-A2): 3 modal chỉ App dùng, mở theo nhu cầu — lazy
+// thay cho import tĩnh qua barrel (barrel export * từng kéo cả
+// LabEnvironmentSpecModal 55 KB vào chunk chính). Mẫu SocraticTutorModal.
+const MicroMacroLensModal = lazy(() =>
+  import('./components/modals/MicroMacroLensModal').then((m) => ({
+    default: m.MicroMacroLensModal,
+  })),
+);
+const SaveProjectModal = lazy(() =>
+  import('./components/modals/ProjectStorageModals').then((m) => ({
+    default: m.SaveProjectModal,
+  })),
+);
+const OpenProjectModal = lazy(() =>
+  import('./components/modals/ProjectStorageModals').then((m) => ({
+    default: m.OpenProjectModal,
+  })),
+);
 import { projectStorage, SavedProject } from './domain/projectStorage';
 import { neuralConnectionEngine } from './domain/neuralConnectionEngine';
-import {
-  EquipmentPreviewPanel,
-  EquipmentRealPhotoUpdaterModal,
-} from './components/common/EquipmentPreviewPanel';
+// Vòng 7 (A6): panel xem trước thiết bị render có điều kiện — lazy.
+const EquipmentPreviewPanel = lazy(() =>
+  import('./components/common/EquipmentPreviewPanel').then((m) => ({
+    default: m.EquipmentPreviewPanel,
+  })),
+);
+const EquipmentRealPhotoUpdaterModal = lazy(() =>
+  import('./components/common/EquipmentPreviewPanel').then((m) => ({
+    default: m.EquipmentRealPhotoUpdaterModal,
+  })),
+);
 import { equipmentImagePreviewController } from './three-runtime/EquipmentImagePreviewController';
 import { htmlEquipmentModuleRegistry } from './three-runtime/HtmlEquipmentModuleRegistry';
 import { openLabAssetLoader } from './three-runtime/AssetLoader';
@@ -76,12 +242,22 @@ import { labSoundEngine } from './three-runtime/LabSoundEngine';
 import {
   assemblyGraph,
   AssemblyRelationType,
-  solveElectricalCircuit,
-  solveResistiveCircuit,
-  solveMultiBranchCircuit,
+  LAMP_IGNITION_THRESHOLD_VOLTAGE_V,
+  solveWiredCircuit,
 } from './three-runtime/AssemblySystem';
 import { ChemicalSolutionSolver } from './scientific-solvers/ChemicalSolutionSolver';
-import { ChevronRight, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
+// Vòng 7 (E): lan truyền GUM gián tiếp ρ = m/V cho toast kết quả mật độ.
+import { IsoGUMMetrologyEngine } from './core-physics/IsoGUMMetrologyEngine';
+// Vòng 10 (4): khôi phục phiên LTI sau tải lại — logic thuần, test được.
+import {
+  clearLtiSessionFlag,
+  createLtiSessionChecker,
+  decideLtiSessionAction,
+  readLtiSessionFlag,
+  writeLtiSessionFlag,
+  type LtiSessionLike,
+} from './packaging/ltiSessionRestore';
+import { ChevronRight } from 'lucide-react';
 
 interface ToastNotification {
   id: string;
@@ -89,7 +265,29 @@ interface ToastNotification {
   tone: 'info' | 'success' | 'warning' | 'error';
 }
 
+// Vòng 8 (A7 phương án 1): thí nghiệm giữ chỗ trong lúc metadata kit/thí nghiệm
+// chưa nạp xong (dynamic import sau mount). steps rỗng nên mọi nơi dùng
+// activeExperiment.steps / .experimentId đều an toàn; headerProgressStep chỉ
+// dùng studentGuidedStep nên không bị ảnh hưởng.
+const FALLBACK_EXPERIMENT: ExperimentDefinition = {
+  experimentId: '',
+  experimentVersion: '',
+  title: { vi: '', en: '' },
+  subject: 'physics',
+  gradeLevel: { vi: '', en: '' },
+  objective: { vi: '', en: '' },
+  recommendedKitId: '',
+  recommendedEnvironmentId: '',
+  simulationFidelity: 'illustrative',
+  safetyNotes: [],
+  formulas: [],
+  steps: [],
+  sampleResults: [],
+};
+
 export default function App() {
+  // Vòng 9 (2a): ngôn ngữ hiện tại để đọc dữ liệu song ngữ (title bước, ...).
+  const { lang, t } = useLanguage();
   // 0. User Role, Theme, Guide Visibility & Student Screen State
   const [userRole, setUserRole] = useState<UserRoleMode>('student');
   const [studentScreen, setStudentScreen] = useState<StudentScreenId>('lab-room');
@@ -116,12 +314,54 @@ export default function App() {
 
   // HAND-01 (Vòng 2) — Camera nhận diện bàn tay, mặc định TẮT.
   const [isHandCameraEnabled, setIsHandCameraEnabled] = useState<boolean>(false);
-  const handGrabRef = useRef<{
-    instanceId: string;
-    lastCommitMs: number;
-  } | null>(null);
+  // Vòng 15 (C) — Cổng đồng ý camera (Nghị định 13/2023 Điều 20) + công
+  // tắc giáo viên tắt camera. Modal chính sách dữ liệu dùng chung cho cả
+  // link trong XapiPanel (variant 'policy') và cổng đồng ý ('consent').
+  const [showPrivacyModal, setShowPrivacyModal] = useState<boolean>(false);
+  const [privacyModalVariant, setPrivacyModalVariant] = useState<'policy' | 'consent'>('policy');
+  // Vòng 16 §4 (INT-11): bảng đối chiếu chương trình mở từ link trong XapiPanel.
+  const [showCurriculumMap, setShowCurriculumMap] = useState<boolean>(false);
+  const [isTeacherCameraDisabled, setIsTeacherCameraDisabled] = useState<boolean>(() =>
+    typeof window === 'undefined' ? false : isTeacherCameraDisabledFlag(window.localStorage),
+  );
+  // Vòng 32 (KT-01): MỘT state phiên tay duy nhất thay 3 ref rời
+  // (handGrabRef / handRotateRef / handLastReleasedRef) — trạng thái sống
+  // trong module thuần handSession.ts, App chỉ giữ ref tới nó. Lý do:
+  // 3 ref rời + closure đọc snapshot là gốc của race xoay/cầm (nhánh move
+  // commit yaw cũ ghi đè yaw mới của nhánh rotate). Xem thiết kế
+  // INTL_VONG32_ROTATE_RACE_DESIGN.md §2.2.
+  const handSessionRef = useRef<HandSessionState>(createHandSessionState());
   const handDropRafRef = useRef<number>(0);
+  // Vòng 32: vòng rơi chạy theo map drops (nhiều vật rơi đồng thời) nên
+  // vỏ rAF là MỘT vòng lặp duy nhất tick tất cả drop — cờ này tránh lên
+  // lịch 2 vòng lặp trùng nhau (2 vòng lặp sẽ step cùng drop 2 lần/khung).
+  const handDropLoopActiveRef = useRef<boolean>(false);
+  // Vòng 16 §1 (1b): verdict thả tay vào ống đong — LabViewport3D dispatch
+  // 'openlab:hand-drop-verdict' đồng bộ trong lúc App dispatch check; App
+  // đọc ngay sau dispatch để cho vật rơi đúng tâm ống. Dùng ref (không
+  // state) vì verdict chỉ sống trong vòng lặp rơi của nhánh 'release'.
+  const handCylinderVerdictRef = useRef<HandDropVerdictEventDetail | null>(null);
+  // Vòng 30a (GĐ5a): verdict gắn lại tay — LabViewport3D dispatch
+  // 'openlab:hand-redock-verdict' đồng bộ trong lúc App dispatch
+  // 'openlab:hand-redock-check'; App đọc ngay sau dispatch (cùng mẫu
+  // verdict ống đong Vòng 16). Verdict gồm slot + target + tâm dock.
+  const handRedockVerdictRef = useRef<HandRedockVerdict | null>(null);
+  // Vòng 16 §1 (1b): handlePhysicalDockInteraction khai báo SAU handleHandEvent
+  // nên không đưa vào deps được (TDZ) — giữ qua ref, gán lại mỗi lần render
+  // (mẫu onPhysicalDockRef trong LabViewport3D).
+  const handlePhysicalDockInteractionRef = useRef<(
+    draggedInstanceId: string,
+    targetInstanceId: string | null,
+    slot: PhysicalDockTargetSlot,
+    finalPositionM: [number, number, number],
+    releaseHeightM?: number,
+  ) => void | null>(null);
   const [showMicroMacroModal, setShowMicroMacroModal] = useState<boolean>(false);
+  // Vòng 19 (§6.8): modal không chặn (chương trình, mạng neural, lăng kính)
+  // thu nhỏ thành pill neo góc phải-trên (Z3) thay vì che toàn màn hình.
+  const [curriculumMinimized, setCurriculumMinimized] = useState<boolean>(false);
+  const [neuralModalMinimized, setNeuralModalMinimized] = useState<boolean>(false);
+  const [lensMinimized, setLensMinimized] = useState<boolean>(false);
   const [showSaveProjectModal, setShowSaveProjectModal] = useState<boolean>(false);
   const [showOpenProjectModal, setShowOpenProjectModal] = useState<boolean>(false);
   const [savedProjectsCount, setSavedProjectsCount] = useState<number>(() => projectStorage.getCount());
@@ -311,10 +551,138 @@ export default function App() {
   const [scene, setScene] = useState<LabScene>(() =>
     sceneRepository.getInitialScene(),
   );
+  // Vòng 13 (1d): ref gương của scene.circuitWires để reconcile (dep chỉ
+  // [assetsMap]) và handler đổi thang luôn đọc danh sách dây mới nhất.
+  const circuitWiresRef = useRef<CircuitWire[]>([]);
+  circuitWiresRef.current = scene.circuitWires ?? [];
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(
     null,
   );
   const [currentStepIndex, setCurrentStepIndex] = useState<number>(0);
+
+  // Vòng 8 (A7 phương án 1): metadata kit + thí nghiệm tải sau mount (dynamic
+  // import) — bench và cảnh demo 6 vật render ngay lần sơn đầu, không chờ meta.
+  const [catalogMetaReady, setCatalogMetaReady] = useState(false);
+  // Vòng 9 (3): lỗi tải catalogMeta — hiện banner + nút thử lại trong header
+  // thí nghiệm thay vì để steps rỗng; bàn demo 6 vật vẫn dùng được.
+  const [catalogMetaError, setCatalogMetaError] = useState(false);
+  /**
+   * Vòng 9 (5): phiên LTI đã xác thực (chỉ khi URL có ?lti=1 và cookie
+   * session hợp lệ). Dùng để hiện badge "Đã kết nối LMS" ở TopNavBar và
+   * prefill actor xAPI (tên LTI; account khi không có email — không bịa).
+   * null = chưa kiểm tra / không có session (chế độ thử không xác thực).
+   */
+  const [ltiSession, setLtiSession] = useState<{
+    authenticated: boolean;
+    user: { name: string; roles: string[] } | null;
+    courseId: string | null;
+    hasGradePassback: boolean;
+    sub: string | null;
+    email: string | null;
+    platformIssuer: string | null;
+    expiresAt?: string | null;
+  } | null>(null);
+  const handleRetryCatalogMeta = useCallback(() => {
+    resetCatalogMetaForRetry();
+    setCatalogMetaError(false);
+    loadCatalogMeta()
+      .then(() => setCatalogMetaReady(true))
+      .catch(() => setCatalogMetaError(true));
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    loadCatalogMeta()
+      .then(() => {
+        if (alive) setCatalogMetaReady(true);
+      })
+      .catch(() => {
+        if (alive) setCatalogMetaError(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Vòng 9 (5) + Vòng 10 (4): launch LTI redirect về /?lti=1 — kiểm tra cookie
+  // session (GET /api/lti/session). Chỉ khi authenticated mới set state (badge
+  // LMS + prefill actor xAPI); session lỗi/hết hạn thì giữ null = chế độ thử
+  // không xác thực, panel LTI vẫn ghi rõ "(chưa xác thực)".
+  // Vòng 10 (4): sau launch thành công, ghi cờ localStorage
+  // ol3d_lti_session_v1 {v, expiresAt} — CHỈ chứa thời hạn, KHÔNG chứa
+  // tên/sub/email/PII. Khi tải lại trang (không có ?lti=1) mà cờ còn hạn
+  // (trừ 60 s đệm) thì tự GET lại session để hiện badge; cờ hết hạn thì xóa,
+  // không fetch; không có cờ thì không fetch. Mọi quyết định xác thực/chấm
+  // điểm vẫn dựa vào cookie HttpOnly verify ở server — cờ chỉ là gợi ý UI.
+  // Actor xAPI chỉ prefill từ response của /api/lti/session (đã verify
+  // server), không bao giờ từ cờ. Dynamic import xapiEmitter để không kéo
+  // nó vào chunk chính (Vòng 7 A). Logic thuần nằm ở
+  // src/packaging/ltiSessionRestore.ts (test được).
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const isLaunch = params.get('lti') === '1';
+    const storage = window.localStorage;
+    const flag = readLtiSessionFlag(storage);
+    const action = decideLtiSessionAction(isLaunch, flag, Date.now());
+    if (action === 'none') {
+      // Cờ hết hạn/không hợp lệ thì xóa, không fetch; không có cờ thì thôi.
+      if (flag) clearLtiSessionFlag(storage);
+      return;
+    }
+    const isRestore = action === 'restore';
+    let retryTimer: number | undefined;
+    const checker = createLtiSessionChecker({
+      fetchSession: () =>
+        fetch('/api/lti/session', { credentials: 'same-origin' }).then((res) =>
+          res.ok ? (res.json() as Promise<LtiSessionLike | null>) : null,
+        ),
+      onAuthenticated: (session) => {
+        setLtiSession(session);
+        writeLtiSessionFlag(
+          storage,
+          typeof session.expiresAt === 'string' ? session.expiresAt : null,
+        );
+        // Khôi phục sau tải lại: KHÔNG prefill lại actor (đã prefill ở lần
+        // launch đầu và đã lưu ol3d_xapi_actor_v1).
+        if (isRestore) return;
+        void (async () => {
+          try {
+            const { prefillActorFromLti } = await import('./packaging/xapiEmitter');
+            prefillActorFromLti({
+              name: session.user?.name ?? null,
+              sub: session.sub ?? null,
+              email: session.email ?? null,
+              platformIssuer: session.platformIssuer ?? null,
+            });
+          } catch {
+            // Prefill actor thất bại không chặn phiên LTI — panel xAPI vẫn
+            // cho nhập actor tay như trước.
+          }
+          notify(
+            session.user?.name
+              ? `Đã kết nối LMS — chào ${session.user.name}`
+              : 'Đã kết nối LMS',
+            'success',
+          );
+        })();
+      },
+      onExpired: () => {
+        // 401/hết hạn (cả nhánh launch lẫn nhánh khôi phục đều báo giống
+        // nhau): xóa cờ, ẩn badge, báo mở lại bài từ LMS.
+        clearLtiSessionFlag(storage);
+        setLtiSession(null);
+        notify(translate(lang, 'lti.sessionExpired'), 'error');
+      },
+      scheduleRetry: (fn, ms) => {
+        retryTimer = window.setTimeout(fn, ms);
+      },
+    });
+    checker.run();
+    return () => {
+      checker.stop();
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+    };
+  }, []);
 
   // 3. 3D Viewport Tool & Layer State
   const [toolMode, setToolMode] = useState<TransformToolMode>('translate');
@@ -396,7 +764,10 @@ export default function App() {
   }, []);
 
   // 4. Toast Feedback & Activity Logs State
-  const [toast, setToast] = useState<ToastNotification | null>(null);
+  // Vòng 19 (2): toast thành hàng đợi — tối đa 2 cái cùng lúc, cái mới đẩy
+  // cái cũ xuống; toast render trong hàng đợi Z2 của viewport (không còn
+  // đè panel camera ở góc dưới-phải).
+  const [toasts, setToasts] = useState<ToastNotification[]>([]);
   const [recentLogs, setRecentLogs] = useState<
     Array<{ id: string; text: string; time: string }>
   >([
@@ -410,7 +781,8 @@ export default function App() {
   const notify = useCallback(
     (message: string, tone: ToastNotification['tone'] = 'info') => {
       const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      setToast({ id, message, tone });
+      // Vòng 19 (2): tối đa 2 toast — cái mới nhất lên đầu, cái cũ nhất rơi ra.
+      setToasts((prev) => [{ id, message, tone }, ...prev].slice(0, MAX_VISIBLE_TOASTS));
       setRecentLogs((prev) => [
         {
           id,
@@ -427,14 +799,29 @@ export default function App() {
     [],
   );
 
-  // Tự động đóng thông báo sau 8 giây nếu người dùng không bấm Đóng
+  /**
+   * Vòng 10 (4): ngắt kết nối LMS — xóa cờ localStorage + ẩn badge.
+   * Đặt sau notify (dùng notify trong deps). Cookie HttpOnly không xóa
+   * được từ JS nên chỉ xóa cờ; cookie tự hết hạn sau 4 giờ, server vẫn
+   * từ chối khi hết hạn. Cờ chỉ chứa thời hạn, KHÔNG chứa PII.
+   */
+  const handleDisconnectLti = useCallback(() => {
+    clearLtiSessionFlag(window.localStorage);
+    setLtiSession(null);
+    notify(translate(lang, 'lti.disconnected'), 'info');
+  }, [notify, lang]);
+
+  // Vòng 19 (2): tự động đóng thông báo theo mức độ — thông tin/thành công/
+  // cảnh báo 4 s, lỗi 8 s. Mỗi toast có hẹn giờ riêng (xóa theo id).
   useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => {
-      setToast(null);
-    }, 8000);
-    return () => clearTimeout(timer);
-  }, [toast]);
+    if (toasts.length === 0) return;
+    const timers = toasts.map((toastItem) =>
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((x) => x.id !== toastItem.id));
+      }, toastTtlMs(toastItem.tone)),
+    );
+    return () => timers.forEach((timerId) => window.clearTimeout(timerId));
+  }, [toasts]);
 
   // Lắng nghe sự kiện Tua ngược thời gian ChronoCausal (Improvement #7)
   useEffect(() => {
@@ -445,6 +832,40 @@ export default function App() {
     };
     window.addEventListener('openlab:chrono-rewind', handleChronoRewind);
     return () => window.removeEventListener('openlab:chrono-rewind', handleChronoRewind);
+  }, [notify]);
+
+  // GĐ4 (thắng 7): camera tay bật → tự thu gọn modal mạng nơ-ron thành pill
+  // (tiền lệ Vòng 19: một cột chỉ một panel mở rộng); tắt camera không tự
+  // mở lại (người dùng mở lại khi cần). Chỉ thu khi modal đang mở — nếu
+  // modal đang đóng mà đặt minimized=true thì lần mở sau sẽ hiện pill thay
+  // vì modal, nên đọc trạng thái mở qua ref (tránh stale closure).
+  const showNeuralModalRef = useRef(false);
+  useEffect(() => {
+    showNeuralModalRef.current = showNeuralNetworkModal;
+  }, [showNeuralNetworkModal]);
+
+  // GĐ4: nhận toast từ panel tay ('openlab:toast' — nấc degrade cuối "máy
+  // yếu") và trạng thái camera tay; đẩy toast vào hàng đợi Z2 như mọi
+  // notify() khác (tối đa 2, tự tắt 4 s/8 s).
+  useEffect(() => {
+    const handleHandCameraState = (e: Event) => {
+      const d = (e as CustomEvent<{ on?: boolean }>).detail;
+      if (d?.on === true && showNeuralModalRef.current) {
+        setNeuralModalMinimized(true);
+      }
+    };
+    const handleHandToast = (e: Event) => {
+      const d = (e as CustomEvent<{ message?: string; tone?: ToastNotification['tone'] }>).detail;
+      if (typeof d?.message === 'string' && d.message !== '') {
+        notify(d.message, d.tone ?? 'info');
+      }
+    };
+    window.addEventListener('openlab:hand-camera-state', handleHandCameraState);
+    window.addEventListener('openlab:toast', handleHandToast);
+    return () => {
+      window.removeEventListener('openlab:hand-camera-state', handleHandCameraState);
+      window.removeEventListener('openlab:toast', handleHandToast);
+    };
   }, [notify]);
 
   // Lắng nghe các sự kiện Mạng nơ-ron nhận thức 3 tầng (Lăng kính Vi mô)
@@ -486,7 +907,16 @@ export default function App() {
   }, [notify]);
 
   const handleLoadSavedProject = useCallback((proj: SavedProject) => {
-    setScene(proj.scene);
+    // Vòng 13 (1a): save cũ không có circuitWires → mặc định [] (không
+    // crash, không tự sinh dây); dây là một phần bài làm nên phải lưu cùng scene.
+    const loadedScene: LabScene = {
+      ...proj.scene,
+      circuitWires: Array.isArray(proj.scene.circuitWires)
+        ? proj.scene.circuitWires
+        : [],
+    };
+    circuitWiresRef.current = loadedScene.circuitWires ?? [];
+    setScene(loadedScene);
     setSelectedInstanceId(null);
     if (proj.measurements) {
       if (proj.measurements.measuredMassG !== undefined) setMeasuredMassG(proj.measurements.measuredMassG);
@@ -648,9 +1078,15 @@ export default function App() {
   );
 
   const categories = useMemo(() => equipmentRepository.listCategories(), []);
-  const kits = useMemo(() => kitRepository.list(), []);
+  const kits = useMemo(
+    () => (catalogMetaReady ? kitRepository.list() : []),
+    [catalogMetaReady],
+  );
   const environments = useMemo(() => environmentRepository.list(), []);
-  const experiments = useMemo(() => experimentRepository.list(), []);
+  const experiments = useMemo(
+    () => (catalogMetaReady ? experimentRepository.list() : []),
+    [catalogMetaReady],
+  );
 
   const activeEnvironment = useMemo(
     () => environmentRepository.getById(scene.environmentId) ?? environments[0],
@@ -658,7 +1094,10 @@ export default function App() {
   );
 
   const activeExperiment = useMemo(
-    () => experimentRepository.getById(scene.experimentId) ?? experiments[0],
+    () =>
+      experimentRepository.getById(scene.experimentId) ??
+      experiments[0] ??
+      FALLBACK_EXPERIMENT,
     [scene.experimentId, experiments],
   );
 
@@ -745,8 +1184,11 @@ export default function App() {
         const rawPosZ = customPosM
           ? customPosM[2]
           : Number((Math.sin(angle) * radius * 0.65).toFixed(3));
-        const posX = Math.max(-1.15, Math.min(1.15, rawPosX));
-        const posZ = Math.max(-0.435, Math.min(0.435, rawPosZ));
+        // Vòng 9 (1): kẹp theo MÉP bbox asset mới thêm (chưa xoay).
+        const [posX, posZ] = clampToBench({
+          positionM: [rawPosX, 0, rawPosZ],
+          bboxM: asset.geometry.boundingBoxM,
+        });
 
         // Nếu thiết bị này đang nằm trên Khu trưng bày ('shelf'), lấy trực tiếp từ Khu trưng bày xuống mặt bàn!
         const storedOnShelf = prev.instances.find(
@@ -838,7 +1280,7 @@ export default function App() {
               assetInitState.rheostatAdjusted = false;
             }
             if (asset.assetId === 'OL3D-EQP-SOC-0001') assetInitState.bulbResistanceOhms = 12;
-            if (asset.assetId === 'OL3D-EQP-PSU-0001') assetInitState.circuitTopology = 'series';
+            if (asset.assetId === 'OL3D-EQP-SWT-0001') assetInitState.isClosed = false; // Vòng 35: khóa K mặc định MỞ khi đặt lên bàn (an toàn để cắm nối)
             if (asset.assetId === 'OL3D-EQP-AMP-0001') assetInitState.multimeterMode = 'DCA';
             if (asset.assetId === 'OL3D-EQP-VOL-0001') assetInitState.multimeterMode = 'DCV';
             if (customMod) {
@@ -1034,6 +1476,24 @@ export default function App() {
     [assetsMap, experiments, populateShelfWithSuggestedAssets],
   );
 
+  // Vòng 29 (R10): resolver chân đế từ catalog — DÙNG CHUNG cho reconcile
+  // (đường rơi lưới Vòng 25) và stepHandDrop (đường rơi tay, handSession.ts). Không viết
+  // resolver thứ hai: cùng một nguồn số (mockCatalog boundingBoxM + xoay
+  // theo vật qua rotatedHalfExtentM). Không có bbox → undefined → caller
+  // giữ hành vi cũ (Vòng 25: rơi thẳng đứng; Vòng 29: resolveHandDropLanding
+  // trả null), không đoán mò kích thước.
+  const resolveCatalogFootprint = useCallback(
+    (i: SceneInstance): BenchHalfExtentM | undefined => {
+      const bb = assetsMap.get(i.assetId)?.geometry.boundingBoxM;
+      if (!bb) return undefined;
+      return rotatedHalfExtentM(
+        { width: bb.width, depth: bb.depth },
+        i.transform.rotationRad[1] ?? 0,
+      );
+    },
+    [assetsMap],
+  );
+
   // Pure solver: Reconciles cumulative multi-object mass on Electronic Balance,
   // cumulative volume displacement in Graduated Cylinder / Beaker, cumulative force on Spring Dynamometer,
   // and real-time Thin-Lens Optical Bench assembly & ray-projection state (Hình 8.12 SGK KHTN 9)
@@ -1117,64 +1577,34 @@ export default function App() {
       const optPsu = activeBenchItem('optical-power-supply');
       const optBox = activeBenchItem('optical-lens-box');
 
-      // Giải mạch điện vật lý theo CIA v1.0 & định luật Ohm (P01, P02, P08)
-      const circuitState = solveElectricalCircuit(optPsu, optLamp);
+      // Vòng 14 (1g): đèn OLP migrate sang model dây — isLampLit đọc từ
+      // solveWiredCircuit (lampVoltageV), KHÔNG dùng solveElectricalCircuit
+      // nữa. Không có PSU trên bàn thì đèn sáng theo công tắc riêng (giữ
+      // nguyên hành vi cũ, Vòng 11 (b.2) dựa vào đó cho detectLampNoPower).
       const hasPsuOnBench = Boolean(optPsu);
       const isLampSwitchOn = optLamp?.instanceState.isPoweredOn !== false;
-      const isLampLit = hasPsuOnBench ? circuitState.isLampLit : isLampSwitchOn;
 
-      // C-18/C-19 (Vòng 4): mạch điện trở WF-12 (PSU–RES–RHE) và mạch 2 bóng WF-13.
-      // PSU dùng chung cho cả mạch quang học và mạch điện trở (cùng một nguồn trên bàn).
-      const dist3D = (a: SceneInstance, b: SceneInstance): number =>
-        Math.hypot(
-          a.transform.positionM[0] - b.transform.positionM[0],
-          a.transform.positionM[1] - b.transform.positionM[1],
-          a.transform.positionM[2] - b.transform.positionM[2],
-        );
-      const resistiveNodes = [
-        ...(optPsu
-          ? [{ instance: optPsu, role: 'psu' as const, resistanceOhms: 0 }]
-          : []),
-        ...(activeBenchItem('resistor-sample')
-          ? [
-              {
-                instance: activeBenchItem('resistor-sample')!,
-                role: 'resistor' as const,
-                resistanceOhms:
-                  activeBenchItem('resistor-sample')!.instanceState.resistanceOhms ?? 10,
-              },
-            ]
-          : []),
-        ...(activeBenchItem('rheostat')
-          ? [
-              {
-                instance: activeBenchItem('rheostat')!,
-                role: 'rheostat' as const,
-                resistanceOhms:
-                  activeBenchItem('rheostat')!.instanceState.rheostatOhms ?? 10,
-              },
-            ]
-          : []),
-      ];
-      const resistiveState = solveResistiveCircuit(resistiveNodes);
-      const socketInstances = rawInstances.filter(
-        (i) =>
-          i.visible &&
-          i.instanceState.attachmentSlot !== 'shelf' &&
-          assetsMap.get(i.assetId)?.geometry.proceduralArchetype ===
-            'incandescent-lamp-socket',
+      // Vòng 14 (1b–1c): mạch nối dây tường minh — MỘT solver duy nhất
+      // (solveWiredCircuit) cho cả WF-12 lẫn WF-13. Đồng hồ chưa nối dây
+      // thì KHÔNG ghi số đo (đóng lỗ hổng pass-giả của Vòng 4).
+      const wiredState = solveWiredCircuit(
+        rawInstances,
+        circuitWiresRef.current,
+        assetsMap,
       );
-      const multiBranchState = solveMultiBranchCircuit(
-        optPsu ?? null,
-        socketInstances,
-        optPsu?.instanceState.circuitTopology ?? 'series',
-      );
+      const isLampLit = hasPsuOnBench
+        ? wiredState.lampVoltageV >= LAMP_IGNITION_THRESHOLD_VOLTAGE_V && isLampSwitchOn
+        : isLampSwitchOn;
+      const psuVoltageSettingV =
+        typeof optPsu?.instanceState.voltageStepV === 'number' && optPsu.instanceState.voltageStepV > 0
+          ? optPsu.instanceState.voltageStepV
+          : typeof optPsu?.instanceState.voltageSetting === 'number' && optPsu.instanceState.voltageSetting > 0
+            ? optPsu.instanceState.voltageSetting
+            : typeof optPsu?.instanceState.supplyVoltageV === 'number' && optPsu.instanceState.supplyVoltageV > 0
+              ? optPsu.instanceState.supplyVoltageV
+              : 12.0;
       const activeSupplyVoltageV =
-        circuitState.voltageAtLampV > 0
-          ? circuitState.voltageAtLampV
-          : circuitState.voltageSettingV > 0
-            ? circuitState.voltageSettingV
-            : 12.0;
+        wiredState.lampVoltageV > 0 ? wiredState.lampVoltageV : psuVoltageSettingV;
 
       // Synchronize active lens profile & focal length between Lens Holder and Lens Box
       const selectedLensProfileId =
@@ -1295,7 +1725,7 @@ export default function App() {
         computedImgType = computedDPrimeCm > 0 ? 'real' : 'virtual';
       }
 
-      return rawInstances.map((inst) => {
+      const reconciled = rawInstances.map((inst) => {
         const instAsset = assetsMap.get(inst.assetId);
         const arch = instAsset?.geometry.proceduralArchetype;
 
@@ -1372,15 +1802,17 @@ export default function App() {
             targetX = Math.max(lensWorldX + 0.05, targetX);
           }
 
-          const clampedX = Number(
-            Math.max(
-              optBench.transform.positionM[0] - 0.435,
-              Math.min(
-                optBench.transform.positionM[0] + 0.435,
-                targetX,
-              ),
-            ).toFixed(3),
+          // Giữ ràng buộc ray quang học (±0,435 quanh tâm bench quang học),
+          // rồi kẹp thêm theo MÉP bbox để vật không thò ra ngoài mép bàn
+          // (Vòng 9 (1) — ray nằm trên bàn nên 2 ràng buộc không xung đột).
+          const railClampedX = Math.max(
+            optBench.transform.positionM[0] - 0.435,
+            Math.min(optBench.transform.positionM[0] + 0.435, targetX),
           );
+          const [clampedX] = clampToBench({
+            positionM: [railClampedX, 0, inst.transform.positionM[2]],
+            bboxM: assetsMap.get(inst.assetId)?.geometry.boundingBoxM,
+          });
           const alignedZ = Number(optBench.transform.positionM[2].toFixed(3));
           inst = {
             ...inst,
@@ -1422,7 +1854,6 @@ export default function App() {
               ...inst.instanceState,
               ...sharedOpticalState,
               isLampLit,
-              isCablesConnected: circuitState.isCablesConnected,
               supplyVoltageV: activeSupplyVoltageV,
               // P01: Giữ nguyên trạng thái công tắc riêng của đèn, không ghi đè chéo
               isPoweredOn: inst.instanceState.isPoweredOn !== false,
@@ -1485,7 +1916,28 @@ export default function App() {
                 ? inst.instanceState.voltageSetting
                 : typeof inst.instanceState.supplyVoltageV === 'number' && inst.instanceState.supplyVoltageV > 0
                   ? inst.instanceState.supplyVoltageV
-                  : (circuitState.voltageSettingV > 0 ? circuitState.voltageSettingV : 12.0);
+                  : 12.0;
+          // Vòng 13 (1d): ghi tóm tắt mạch nối dây lên PSU để guard WF-12
+          // s1 đọc backboneClosed / isShortCircuit (đã reconcile).
+          // Vòng 14 (1b): thêm wiredTopology (guard WF-13 đọc) + các số
+          // hiển thị để guard WF-12 s1/s2 lấy số từ trạng thái đã reconcile
+          // thay vì gọi solveResistiveCircuit (đã xoá, xem §1f).
+          const wiredSummary =
+            wiredState.psuInstanceId === inst.instanceId
+              ? {
+                  isClosed: wiredState.isCircuitClosed,
+                  backboneClosed: wiredState.backboneClosed,
+                  isShortCircuit: wiredState.isShortCircuit,
+                  wiredTopology: wiredState.wiredTopology,
+                  supplyVoltageV: wiredState.supplyVoltageV,
+                  resistanceTotalOhms: wiredState.resistanceTotalOhms,
+                  currentA: wiredState.currentA,
+                  voltageAtResistorV: wiredState.voltageAtResistorV,
+                  reasonVi: wiredState.reasonVi,
+                  reasonKey: wiredState.reasonKey,
+                  reasonParams: wiredState.reasonParams,
+                }
+              : undefined;
           return {
             ...inst,
             instanceState: {
@@ -1495,6 +1947,7 @@ export default function App() {
               supplyVoltageV: effectivePsuV,
               voltageStepV: effectivePsuV,
               voltageSetting: effectivePsuV,
+              wiredCircuit: wiredSummary,
             },
           };
         }
@@ -1678,7 +2131,12 @@ export default function App() {
               }
             }
           }
-          let isDirectlyHeated = false;
+          // Vòng 13 (2b): cờ này nghĩa là "ngọn lửa đang truyền nhiệt vào
+          // bình" — KHÔNG phải "đun trực tiếp không lưới". Cốc trên lưới
+          // (y = 0,093) vẫn nóng qua lưới; việc có lưới bảo vệ hay không do
+          // detector HEATER_NO_PROTECTION (CognitiveNeuralEngine) phán xét
+          // bằng stack kiềng + lưới, không phải cờ này.
+          let isFlameHeated = false;
           if (arch === 'beaker-250') {
             const activeBurner = rawInstances.find((b) => {
               if (!b.visible) return false;
@@ -1692,7 +2150,7 @@ export default function App() {
               const dx = activeBurner.transform.positionM[0] - inst.transform.positionM[0];
               const dz = activeBurner.transform.positionM[2] - inst.transform.positionM[2];
               const distHorizontalM = Math.sqrt(dx * dx + dz * dz);
-              isDirectlyHeated = distHorizontalM <= 0.35;
+              isFlameHeated = distHorizontalM <= 0.35;
             }
           }
           return {
@@ -1701,7 +2159,7 @@ export default function App() {
               ...inst.instanceState,
               baseLiquidLevelMl: baseMl,
               liquidLevelMl: Number((baseMl + displacedVolCm3).toFixed(1)),
-              isHeating: arch === 'beaker-250' ? isDirectlyHeated : inst.instanceState.isHeating,
+              isHeating: arch === 'beaker-250' ? isFlameHeated : inst.instanceState.isHeating,
             },
           };
         }
@@ -1860,60 +2318,54 @@ export default function App() {
           };
         }
 
-        // 8. Digital Multimeter Real Circuit Measurement (P07) — Vòng 4 (C-18/C-19):
-        // số đo do solver mạch điện trở ghi, không bấm preset đặt giá trị đo.
-        // V/DCV: chỉ khi mạch kín và đồng hồ trong 0,35 m của điện trở mẫu.
-        // A/DCA: chỉ khi mạch kín và đồng hồ trong 0,70 m của nguồn PSU.
-        // OHM: chỉ khi PSU TẮT (đo điện trở không cấp nguồn); PSU bật thì không ghi.
-        // Ngoài các trường hợp trên thì giữ nguyên giá trị cũ, không bịa số đo.
+        // 8. Digital Multimeter Real Circuit Measurement (P07) — Vòng 13 (1d):
+        // số đo do solver mạch NỐI DÂY ghi, không bấm preset đặt giá trị đo.
+        // V/DCV: chỉ khi đồng hồ có dây (measuredVoltageV từ wired solver).
+        // Vòng 14 (1c): đồng hồ chỉ đọc từ wired solver — ngoại lệ proximity
+        // VOL-gần-đui-đèn của Vòng 13 đã XOÁ (đui đèn đã có terminal, vôn kế
+        // nối dây qua 2 đầu bóng mới có số đo; không dây thì không số đo).
+        // A/DCA: chỉ khi đồng hồ có dây (measuredCurrentA từ wired solver).
+        // OHM: chỉ khi PSU TẮT và đồng hồ có dây — đọc R của linh kiện đang
+        // bắc qua (song song) hoặc R toàn mạch backbone (nối tiếp).
+        // Đồng hồ KHÔNG có dây → giữ nguyên giá trị cũ, không bịa số đo.
         if (arch === 'digital-multimeter') {
           const mode = inst.instanceState.multimeterMode ?? 'DCV';
           let val = inst.instanceState.multimeterValue ?? 0.0;
-          const resInst = rawInstances.find(
-            (i) =>
-              i.visible &&
-              assetsMap.get(i.assetId)?.geometry.proceduralArchetype ===
-                'resistor-sample',
-          );
-          // V/DCV gần bóng đèn (≤ 0,35 m) → đọc điện áp nhánh của bóng đó (WF-13).
-          const nearSocket = rawInstances.find(
-            (i) =>
-              i.visible &&
-              assetsMap.get(i.assetId)?.geometry.proceduralArchetype ===
-                'incandescent-lamp-socket' &&
-              dist3D(inst, i) <= 0.35,
-          );
-          const nearBranch = nearSocket
-            ? multiBranchState.branches.find(
-                (b) => b.instanceId === nearSocket.instanceId,
-              )
-            : undefined;
+          const wiredMeter = wiredState.meters[inst.instanceId];
           if (
             (mode === 'V' || mode === 'DCV') &&
-            nearBranch &&
-            multiBranchState.isCircuitClosed
+            wiredMeter?.measuredVoltageV !== undefined
           ) {
-            val = Number(nearBranch.voltageV.toFixed(2));
-          } else if (
-            (mode === 'V' || mode === 'DCV') &&
-            resistiveState.isCircuitClosed &&
-            resInst &&
-            dist3D(inst, resInst) <= 0.35
-          ) {
-            val = Number(resistiveState.voltageAtResistorV.toFixed(2));
+            val = Number(wiredMeter.measuredVoltageV.toFixed(2));
           } else if (
             (mode === 'A' || mode === 'DCA') &&
-            resistiveState.isCircuitClosed &&
-            optPsu &&
-            dist3D(inst, optPsu) <= 0.7
+            wiredMeter?.measuredCurrentA !== undefined
           ) {
-            val = Number(resistiveState.currentA.toFixed(2));
+            val = Number(wiredMeter.measuredCurrentA.toFixed(2));
           } else if (
             mode === 'OHM' &&
-            optPsu?.instanceState.isPoweredOn !== true &&
-            resistiveState.resistanceTotalOhms > 0
+            optPsu?.instanceState.isPoweredOn !== true
           ) {
-            val = Number(resistiveState.resistanceTotalOhms.toFixed(1));
+            const acrossId = wiredMeter?.parallelAcrossInstanceId;
+            const acrossInst = acrossId
+              ? rawInstances.find((i) => i.instanceId === acrossId)
+              : undefined;
+            const acrossR =
+              typeof acrossInst?.instanceState.resistanceOhms === 'number'
+                ? (acrossInst.instanceState.resistanceOhms as number)
+                : typeof acrossInst?.instanceState.rheostatOhms === 'number'
+                  ? (acrossInst.instanceState.rheostatOhms as number)
+                  : typeof acrossInst?.instanceState.bulbResistanceOhms === 'number'
+                    ? (acrossInst.instanceState.bulbResistanceOhms as number)
+                    : undefined;
+            if (typeof acrossR === 'number') {
+              val = Number(acrossR.toFixed(1));
+            } else if (
+              wiredMeter?.topology === 'series' &&
+              wiredState.resistanceTotalOhms > 0
+            ) {
+              val = Number(wiredState.resistanceTotalOhms.toFixed(1));
+            }
           }
           return {
             ...inst,
@@ -1921,16 +2373,24 @@ export default function App() {
               ...inst.instanceState,
               multimeterMode: mode,
               multimeterValue: val,
+              meterWiring: wiredMeter
+                ? {
+                    topology: wiredMeter.topology,
+                    parallelAcrossInstanceId:
+                      wiredMeter.parallelAcrossInstanceId ?? null,
+                    reasonKey: wiredMeter.reasonKey,
+                    reasonParams: wiredMeter.reasonParams,
+                  }
+                : undefined,
             },
           };
         }
 
-        // 8b. Vòng 4 (C-18/C-19): đui đèn WF-13 — ghi U/I từng nhánh + trạng thái sáng
-        // từ solver mạch 2 bóng. R bóng 12 Ω là giả định mô phỏng (xem AssemblySystem).
+        // 8b. Vòng 14 (1c): đui đèn WF-13 — ghi U/I từng nhánh + trạng thái sáng
+        // + topology nhánh từ solveWiredCircuit (một solver duy nhất cho cả
+        // WF-12 lẫn WF-13). R bóng 12 Ω là giả định mô phỏng (xem AssemblySystem).
         if (arch === 'incandescent-lamp-socket') {
-          const branch = multiBranchState.branches.find(
-            (b) => b.instanceId === inst.instanceId,
-          );
+          const branch = wiredState.branches[inst.instanceId];
           if (!branch) return inst;
           return {
             ...inst,
@@ -1939,6 +2399,7 @@ export default function App() {
               branchVoltageV: Number(branch.voltageV.toFixed(2)),
               branchCurrentA: Number(branch.currentA.toFixed(2)),
               isLampLit: branch.isLit,
+              branchTopology: branch.topology,
             },
           };
         }
@@ -1984,8 +2445,19 @@ export default function App() {
 
         return inst;
       });
+      // Vòng 14 (2b): cốc 'on-gauze' chỉ ở trên lưới khi lưới còn ở dưới
+      // nó — GRD dời/xoá/lên kệ thì hạ cốc về y=0 + slot 'bench' (cấm cốc
+      // lơ lửng ở y=0.093 khi không còn lưới đỡ). Xem gauzeSnap.ts.
+      // Vòng 25: truyền chân đế từ catalog boundingBoxM (đã xoay theo vật)
+      // để tìm chỗ đáp trống — cốc không đáp chồng lên đèn cồn/vật khác.
+      // Vòng 29: dùng chung resolver với đường rơi tay (không viết 2 lần).
+      return invalidateGauzeAttachments(
+        reconciled as SceneInstance[],
+        (i) => assetsMap.get(i.assetId)?.geometry.proceduralArchetype,
+        resolveCatalogFootprint,
+      );
     },
-    [assetsMap],
+    [assetsMap, resolveCatalogFootprint],
   );
 
   // Update Instance Transform (Preserves attached items on Electronic Balance pan when balance is rotated or moved)
@@ -2020,90 +2492,432 @@ export default function App() {
     [reconcileCumulativeLabMeasurements],
   );
 
-  // HAND-01 (Vòng 2) — Xử lý sự kiện tay từ camera.
-  // Trong lúc cầm: chỉ commit vị trí thưa (100 ms/lần) để tránh setScene mỗi
-  // frame; khi buông: tự tích phân rơi với g của phòng lab rồi commit y=0 một
-  // lần cuối. Không ghi thêm key lạ vào instanceState (xem khảo sát Vòng 2).
-  const handleHandEvent = useCallback(
-    (e: HandEvent) => {
-      const nearest = (x: number, z: number) => {
-        let best: SceneInstance | null = null;
-        let bestD = 0.2; // chỉ cầm/chạm vật trong bán kính 20 cm quanh con trỏ tay
-        for (const inst of scene.instances) {
-          const dx = inst.transform.positionM[0] - x;
-          const dz = inst.transform.positionM[2] - z;
-          const d = Math.hypot(dx, dz);
-          if (d < bestD) {
-            bestD = d;
-            best = inst;
-          }
-        }
-        return best;
-      };
-      if (e.type === 'grab') {
-        const target = nearest(e.point.x, e.point.z);
-        if (!target) {
-          notify('Tay chưa chạm thiết bị nào — đưa tay tới gần một thiết bị rồi chụm lại', 'info');
-          return;
-        }
-        handGrabRef.current = { instanceId: target.instanceId, lastCommitMs: 0 };
-        handleSelectSceneInstance(target.instanceId);
-        notify(`🤏 Đang cầm ${target.customLabel ?? target.assetId} — di chuyển tay để di chuyển thiết bị`, 'info');
-      } else if (e.type === 'move') {
-        const grab = handGrabRef.current;
-        if (!grab) return;
-        const now = performance.now();
-        if (now - grab.lastCommitMs < 100) return;
-        grab.lastCommitMs = now;
-        const inst = scene.instances.find((i) => i.instanceId === grab.instanceId);
-        if (!inst) {
-          handGrabRef.current = null;
-          return;
-        }
-        handleUpdateInstanceTransform(
-          grab.instanceId,
-          [e.point.x, e.point.heightM, e.point.z],
-          inst.transform.rotationRad,
-        );
-      } else if (e.type === 'release') {
-        const grab = handGrabRef.current;
-        handGrabRef.current = null;
-        if (!grab) return;
-        const inst = scene.instances.find((i) => i.instanceId === grab.instanceId);
-        if (!inst) return;
-        // Rơi tự do từ độ cao tay đang giữ, g lấy từ biến môi trường phòng lab.
-        let y = Math.max(0, e.point.heightM);
-        let vy = 0;
-        let lastT = performance.now();
-        const dropStep = () => {
-          const now = performance.now();
-          const dt = Math.min(0.05, (now - lastT) / 1000);
-          lastT = now;
-          const res = stepDrop(y, vy, dt, getLiveGravityMps2());
-          y = res.y;
-          vy = res.vy;
-          handleUpdateInstanceTransform(grab.instanceId, [e.point.x, y, e.point.z], inst.transform.rotationRad);
-          if (!res.landed) {
-            handDropRafRef.current = requestAnimationFrame(dropStep);
-          }
-        };
-        handDropRafRef.current = requestAnimationFrame(dropStep);
-      } else if (e.type === 'tap') {
-        const target = nearest(e.point.x, e.point.z);
-        if (!target) return;
-        if (selectedInstanceId === target.instanceId) {
-          // Đã chọn rồi thì chạm lần nữa = mở mạng lưới chỉ dẫn (như double-click chuột).
+  // HAND-01 (Vòng 2) + Vòng 32 (KT-01) — Xử lý sự kiện tay từ camera.
+  // Vỏ mỏng: hỏi verdict TRƯỚC khi gọi reducer (ống đong → gắn lại cho
+  // release/place/tracking-lost; gắn lại cho kéo rời khi cần), gọi reducer
+  // thuần applyHandEvent, áp effects, chạy vỏ rAF khi có drop session.
+  // Mọi quyết định nằm trong src/hand-tracking/handSession.ts — App không
+  // còn đọc snapshot để ghi transform (đó chính là gốc race KT-01:
+  // nhánh move commit yaw cũ ghi đè yaw mới của nhánh rotate trong cùng
+  // tick, và dropStep ghi yaw cũ suốt vòng rơi).
+
+  // Vòng 32: mirror instances tươi nhất cho ctx tay — handleHandEvent mới
+  // KHÔNG còn deps scene.instances (đó là một phần của race: closure giữ
+  // snapshot cũ); ctx lấy instances từ mirror ref này, cập nhật sau mọi
+  // render. Chỉ dùng để QUYẾT ĐỊNH — mọi ghi đều tách trường qua prev.
+  const sceneInstancesRef = useRef<SceneInstance[]>([]);
+  useEffect(() => {
+    sceneInstancesRef.current = scene.instances;
+  });
+
+  // Vòng 32 (KT-01): 3 wrapper commit TÁCH TRƯỜNG — mỗi wrapper chỉ viết
+  // đúng một trường, đọc trường còn lại từ prev của functional setScene
+  // (nguồn sự thật duy nhất lúc commit). Đường tay sau refactor CHỈ dùng
+  // 3 wrapper này, không gọi handleUpdateInstanceTransform nữa (khóa tĩnh
+  // §5 §7). Chuột vẫn dùng handleUpdateInstanceTransform (commit một lần
+  // từ Object3D sống nên full-replace là an toàn — xem thiết kế §1.4).
+  const commitHandPosition = useCallback(
+    (instanceId: string, positionM: [number, number, number]) =>
+      setScene((prev) => ({
+        ...prev,
+        sceneRevision: prev.sceneRevision + 1,
+        updatedAt: new Date().toISOString(),
+        instances: reconcileCumulativeLabMeasurements(
+          applyPositionPatch(prev.instances, instanceId, positionM),
+        ),
+      })),
+    [reconcileCumulativeLabMeasurements],
+  );
+  const commitHandYaw = useCallback(
+    (instanceId: string, yawRad: number) =>
+      setScene((prev) => ({
+        ...prev,
+        sceneRevision: prev.sceneRevision + 1,
+        updatedAt: new Date().toISOString(),
+        instances: reconcileCumulativeLabMeasurements(
+          applyRotationPatch(prev.instances, instanceId, yawRad),
+        ),
+      })),
+    [reconcileCumulativeLabMeasurements],
+  );
+  // Wrapper góc tới giữ nguyên hành vi commitHandRotation hôm nay: chỉ đổi
+  // instanceState, KHÔNG reconcile (reconcile có thể ghi đè yaw con).
+  const commitHandIncidentAngle = useCallback(
+    (instanceId: string, angleDeg: number) =>
+      setScene((prev) => ({
+        ...prev,
+        sceneRevision: prev.sceneRevision + 1,
+        instances: applyIncidentAnglePatch(prev.instances, instanceId, angleDeg),
+      })),
+    [],
+  );
+  // Vòng 33 (A2): đổi attachmentSlot (kệ → bàn) khi vật rơi xuống bàn mà
+  // không có verdict nào. Chỉ đổi instanceState, KHÔNG reconcile — như
+  // commitHandIncidentAngle: commit-position ngay sau đó trong cùng tick
+  // chạy reconcile và khôi phục displayScale về 1:1 (khối scale-restore
+  // App.tsx:1758); reconcile ở đây là thừa và có thể ghi đè vị trí trước
+  // khi commit-position kịp chạy.
+  const commitHandSlot = useCallback(
+    (instanceId: string, slot: 'bench' | 'shelf') =>
+      setScene((prev) => ({
+        ...prev,
+        sceneRevision: prev.sceneRevision + 1,
+        instances: applySlotPatch(prev.instances, instanceId, slot),
+      })),
+    [],
+  );
+
+  // Vòng 30a (GĐ5a): hỏi viewport xem điểm tay có phải dock hợp lệ không
+  // ('openlab:hand-redock-check' → viewport dispatch 'openlab:hand-redock-
+  // verdict' đồng bộ trong cùng tick — cùng mẫu verdict ống đong Vòng 16).
+  // Trả về verdict hoặc null; xóa verdict cũ trước khi hỏi để không dùng
+  // nhầm verdict lần trước. (Vòng 32: đưa ra khỏi handleHandEvent để shell
+  // hỏi TRƯỚC khi gọi reducer — reducer thuần không chạm window.)
+  const requestHandRedockVerdict = useCallback(
+    (
+      heldId: string,
+      dropX: number,
+      dropZ: number,
+      heightM: number,
+    ): HandRedockVerdict | null => {
+      handRedockVerdictRef.current = null;
+      window.dispatchEvent(
+        new CustomEvent('openlab:hand-redock-check', {
+          detail: { instanceId: heldId, dropX, dropZ, heightM },
+        }),
+      );
+      // Bẫy narrowing của TS (như verdict ống đong ở dưới): gán
+      // .current = null thu hẹp kiểu lần đọc này thành null; dùng
+      // assertion để lấy lại kiểu khai báo (listener đã ghi verdict
+      // trong dispatch nên .current lúc này có thể là verdict thật).
+      const v = handRedockVerdictRef.current as HandRedockVerdict | null;
+      handRedockVerdictRef.current = null;
+      return v && v.instanceId === heldId ? v : null;
+    },
+    [],
+  );
+
+  // Vòng 32: hỏi verdict ống đong + gắn lại TRƯỚC khi gọi reducer cho
+  // release/place/tracking-lost (đúng thứ tự hôm nay trong stepHandDrop:
+  // ống đong > gắn lại). Chỉ hỏi ống đong khi vật là specimen có
+  // referenceMass thật (không dùng fallback 66.25 g bịa — Vòng 16 §1 (1c)).
+  const queryDropVerdicts = useCallback(
+    (
+      instanceId: string,
+      point: BenchPoint,
+    ): NonNullable<HandSessionContext['dropVerdicts']> => {
+      let cylinder: HandDropVerdictEventDetail | null = null;
+      const inst = sceneInstancesRef.current.find((i) => i.instanceId === instanceId);
+      const heldAsset = inst ? assetsMap.get(inst.assetId) : undefined;
+      if (heldAsset?.kind === 'specimen') {
+        const dryMassG = heldAsset.scientificProperties.referenceMass?.value;
+        if (typeof dryMassG === 'number' && Number.isFinite(dryMassG)) {
+          handCylinderVerdictRef.current = null;
           window.dispatchEvent(
-            new CustomEvent('openlab:open-neural-modal', { detail: { deviceId: target.assetId } }),
+            new CustomEvent('openlab:cylinder-drop-check', {
+              detail: {
+                source: 'hand',
+                dryMassG,
+                releaseHeightM: Math.max(0, point.heightM),
+                releaseX: point.x,
+                releaseZ: point.z,
+                kind: 'specimen',
+                instanceId,
+              },
+            }),
           );
-        } else {
-          handleSelectSceneInstance(target.instanceId);
+          // Bẫy narrowing của TS (như verdict gắn lại ở trên).
+          const v = handCylinderVerdictRef.current as
+            | HandDropVerdictEventDetail
+            | null;
+          if (v && v.instanceId === instanceId) cylinder = v;
+        }
+      }
+      const redock = cylinder
+        ? null
+        : requestHandRedockVerdict(instanceId, point.x, point.z, Math.max(0, point.heightM));
+      return { cylinder, redock };
+    },
+    [assetsMap, requestHandRedockVerdict],
+  );
+
+  // Vòng 32: hỏi verdict gắn lại cho kéo rời khi cần (pullState 'pulled'
+  // + về gần neo < 1 cm) — reducer chỉ đọc ctx.pullRedockVerdict. Hỏi
+  // thừa (move bị throttle chặn sau đó) là vô hại: viewport chỉ tính
+  // verdict thuần, không đổi state.
+  const queryPullRedockIfNeeded = useCallback(
+    (e: HandEvent): HandRedockVerdict | null => {
+      if (
+        e.type !== 'move' &&
+        e.type !== 'release' &&
+        e.type !== 'place' &&
+        e.type !== 'tracking-lost'
+      ) {
+        return null;
+      }
+      const grab = handSessionRef.current.grab;
+      if (!grab || !grab.pullAnchor || grab.pullState !== 'pulled') return null;
+      const distM = pullDistanceFromAnchor(e.point, grab.pullAnchor);
+      if (distM >= PULL_REATTACH_DISTANCE_M) return null;
+      return requestHandRedockVerdict(grab.instanceId, e.point.x, e.point.z, e.point.heightM);
+    },
+    [requestHandRedockVerdict],
+  );
+
+  // Vòng 32: dựng ctx cho reducer — instances từ mirror ref (tươi nhất sau
+  // mọi render), mọi thứ còn lại là lookup thuần. Ctx mới mỗi lần gọi.
+  const buildCtx = useCallback((): HandSessionContext => {
+    return {
+      instances: sceneInstancesRef.current,
+      workflowAssetIds: requiredExperimentAssetIdsSet,
+      getAsset: (assetId: string) => assetsMap.get(assetId),
+      gravityMps2: getLiveGravityMps2(),
+      nowMs: performance.now(),
+      resolveArchetype: (inst: SceneInstance) =>
+        assetsMap.get(inst.assetId)?.geometry.proceduralArchetype,
+      resolveFootprint: resolveCatalogFootprint,
+      selectedInstanceId,
+      translateFn: (key: string, params?: Record<string, string | number>) =>
+        translate(lang, key, params),
+      // Tên hiển thị (customLabel → tên vi → assetId) — cùng mẫu toast
+      // của dock handler; đọc instances từ mirror ref (tươi nhất).
+      displayNameOf: (instanceId: string | null): string => {
+        if (!instanceId) return '';
+        const found = sceneInstancesRef.current.find((x) => x.instanceId === instanceId);
+        if (!found) return instanceId;
+        return found.customLabel || assetsMap.get(found.assetId)?.name.vi || found.assetId;
+      },
+    };
+  }, [requiredExperimentAssetIdsSet, assetsMap, resolveCatalogFootprint, selectedInstanceId, lang]);
+
+  // Vòng 32: áp effects reducer trả về — switch duy nhất nối quyết định
+  // thuần với side effect App (setScene qua 3 wrapper / dock / notify /
+  // dispatch). Thứ tự effects được giữ nguyên như reducer phát.
+  const applyHandSessionEffects = useCallback(
+    (effects: HandSessionEffect[]) => {
+      for (const fx of effects) {
+        switch (fx.kind) {
+          case 'commit-position':
+            commitHandPosition(fx.instanceId, fx.positionM);
+            break;
+          case 'commit-rotation':
+            commitHandYaw(fx.instanceId, fx.yawRad);
+            break;
+          case 'commit-incident-angle':
+            commitHandIncidentAngle(fx.instanceId, fx.angleDeg);
+            break;
+          case 'commit-slot':
+            commitHandSlot(fx.instanceId, fx.slot);
+            break;
+          case 'select-instance':
+            handleSelectSceneInstance(fx.instanceId);
+            break;
+          case 'dispatch-grab-state':
+            window.dispatchEvent(
+              new CustomEvent('openlab:hand-grab-state', {
+                detail: { heldInstanceId: fx.heldInstanceId, grabAnchor: fx.grabAnchor ?? null, drop: fx.drop ?? null },
+              }),
+            );
+            break;
+          case 'dispatch-rotate-target':
+            window.dispatchEvent(
+              new CustomEvent('openlab:hand-rotate-target', {
+                detail: { instanceId: fx.instanceId },
+              }),
+            );
+            break;
+          case 'dispatch-neural-modal':
+            window.dispatchEvent(
+              new CustomEvent('openlab:open-neural-modal', { detail: { deviceId: fx.deviceId } }),
+            );
+            break;
+          case 'undock':
+            handlePhysicalDockInteractionRef.current?.(
+              fx.instanceId,
+              null,
+              'bench',
+              [fx.point.x, 0, fx.point.z],
+            );
+            break;
+          case 'dock':
+            handlePhysicalDockInteractionRef.current?.(
+              fx.instanceId,
+              fx.targetInstanceId,
+              fx.slot,
+              fx.positionM,
+              fx.releaseHeightM,
+            );
+            break;
+          case 'notify':
+            notify(fx.message, fx.level);
+            break;
         }
       }
     },
-    [scene.instances, selectedInstanceId, handleSelectSceneInstance, handleUpdateInstanceTransform],
+    [commitHandPosition, commitHandYaw, commitHandIncidentAngle, commitHandSlot, handleSelectSceneInstance, notify],
   );
 
+  // Vòng 32: vỏ rAF cho vòng rơi — thay dropStep closure. MỘT vòng lặp duy
+  // nhất tick TẤT CẢ drop đang chạy (mỗi drop có session riêng trong
+  // state.drops); mỗi tick gọi reducer thuần stepHandDrop với ctx tươi
+  // (instances từ mirror ref). Drop nào landed/xóa thì reducer gỡ khỏi
+  // map; hết drop thì vòng lặp dừng. Không hủy rAF giữa chừng (Vòng 36
+  // sửa KT-02: grab xóa drop, stepHandDrop bỏ qua drop đang cầm — vòng
+  // rAF tự dừng khi map rỗng).
+  const tickHandDrop = useCallback(() => {
+    const s = handSessionRef.current;
+    if (Object.keys(s.drops).length === 0) {
+      handDropLoopActiveRef.current = false;
+      return;
+    }
+    const { state, effects } = stepHandDrop(s, buildCtx());
+    handSessionRef.current = state;
+    applyHandSessionEffects(effects);
+    if (Object.keys(state.drops).length > 0) {
+      handDropRafRef.current = requestAnimationFrame(tickHandDrop);
+    } else {
+      handDropLoopActiveRef.current = false;
+    }
+  }, [buildCtx, applyHandSessionEffects]);
+
+  // Vỏ mỏng — chỉ hỏi verdict, gọi reducer, áp effects, lên lịch vòng rơi.
+  const handleHandEvent = useCallback(
+    (e: HandEvent) => {
+      const ctx = buildCtx();
+      // Hỏi verdict TRƯỚC khi gọi reducer, chỉ cho release/place/
+      // tracking-lost (đúng thứ tự hôm nay: ống đong > gắn lại).
+      if (e.type === 'release' || e.type === 'place' || e.type === 'tracking-lost') {
+        const grab = handSessionRef.current.grab;
+        if (grab) {
+          ctx.dropVerdicts = queryDropVerdicts(grab.instanceId, e.point);
+        }
+      }
+      // Hỏi verdict gắn lại cho kéo rời khi cần (pullState 'pulled' + về
+      // gần neo < 1 cm) — reducer chỉ đọc ctx.pullRedockVerdict.
+      if (
+        e.type === 'move' ||
+        e.type === 'release' ||
+        e.type === 'place' ||
+        e.type === 'tracking-lost'
+      ) {
+        ctx.pullRedockVerdict = queryPullRedockIfNeeded(e);
+      }
+      const { state, effects } = applyHandEvent(handSessionRef.current, e, ctx);
+      handSessionRef.current = state;
+      applyHandSessionEffects(effects);
+      // Có drop session mới mà vòng rAF chưa chạy thì lên lịch vòng lặp
+      // duy nhất tick tất cả drop (xem tickHandDrop).
+      if (Object.keys(state.drops).length > 0 && !handDropLoopActiveRef.current) {
+        handDropLoopActiveRef.current = true;
+        handDropRafRef.current = requestAnimationFrame(tickHandDrop);
+      }
+    },
+    [buildCtx, queryDropVerdicts, queryPullRedockIfNeeded, applyHandSessionEffects, tickHandDrop],
+  );
+
+  // Vòng 16 §1 (1b): nhận verdict thả tay vào ống đong từ LabViewport3D
+  // ('openlab:hand-drop-verdict'). Ghi vào ref (không state) vì verdict
+  // chỉ dùng trong vòng lặp rơi của nhánh 'release' — dispatch đồng bộ
+  // nên App đọc được ngay sau khi dispatch check. Chỉ nhận verdict có
+  // đủ instanceId + targetInstanceId.
+  useEffect(() => {
+    const handleHandDropVerdict = (e: Event) => {
+      const d = (e as CustomEvent<HandDropVerdictEventDetail>).detail;
+      if (
+        d &&
+        typeof d.instanceId === 'string' &&
+        typeof d.targetInstanceId === 'string' &&
+        typeof d.centreX === 'number' &&
+        typeof d.centreZ === 'number' &&
+        typeof d.dropHeightM === 'number'
+      ) {
+        handCylinderVerdictRef.current = d;
+      }
+    };
+    window.addEventListener('openlab:hand-drop-verdict', handleHandDropVerdict);
+    return () =>
+      window.removeEventListener(
+        'openlab:hand-drop-verdict',
+        handleHandDropVerdict,
+      );
+  }, []);
+
+  // Vòng 30a (GĐ5a): nhận verdict gắn lại tay từ LabViewport3D
+  // ('openlab:hand-redock-verdict') — cùng mẫu verdict ống đong Vòng 16:
+  // ghi vào ref, App đọc ngay sau khi dispatch 'openlab:hand-redock-check'
+  // (đồng bộ, cùng tick). Chỉ nhận verdict có đủ instanceId + slot hợp lệ
+  // + targetInstanceId + tâm dock + dropHeightM.
+  useEffect(() => {
+    const handleHandRedockVerdict = (e: Event) => {
+      const d = (e as CustomEvent<HandRedockVerdict>).detail;
+      if (
+        d &&
+        typeof d.instanceId === 'string' &&
+        (d.slot === 'inside-vessel' ||
+          d.slot === 'balance-pan' ||
+          d.slot === 'dynamometer-hook') &&
+        typeof d.targetInstanceId === 'string' &&
+        typeof d.centreX === 'number' &&
+        typeof d.centreZ === 'number' &&
+        typeof d.dropHeightM === 'number'
+      ) {
+        handRedockVerdictRef.current = d;
+      }
+    };
+    window.addEventListener('openlab:hand-redock-verdict', handleHandRedockVerdict);
+    return () =>
+      window.removeEventListener(
+        'openlab:hand-redock-verdict',
+        handleHandRedockVerdict,
+      );
+  }, []);
+
+  // WCAG 2.2 AA (Vòng 6, việc 1 — tiêu chí 2.5.7): di chuyển vật đang chọn bằng
+  // phím. Mũi tên = 1 cm (Shift = 10 cm), PageUp/PageDown = nâng/hạ 1 cm,
+  // Enter = đặt xuống bàn. Vòng 32: dùng commitHandPosition tách trường
+  // (cùng reconcile như kéo chuột, không ghi đè yaw của phiên xoay tay
+  // đang chạy — xem thiết kế §1.5). Phím tắt cũ Alt+N / Ctrl+S / Ctrl+O giữ nguyên.
+  useEffect(() => {
+    const handleKeyMove = (e: KeyboardEvent) => {
+      if (!selectedInstanceId) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      const inst = scene.instances.find((i) => i.instanceId === selectedInstanceId);
+      if (!inst) return;
+      const step = e.shiftKey ? 0.1 : 0.01;
+      const [x, y, z] = inst.transform.positionM;
+      let nx = x;
+      let ny = y;
+      let nz = z;
+      let handled = true;
+      switch (e.key) {
+        case 'ArrowLeft': nx = x - step; break;
+        case 'ArrowRight': nx = x + step; break;
+        case 'ArrowUp': nz = z - step; break;
+        case 'ArrowDown': nz = z + step; break;
+        case 'PageUp': ny = y + 0.01; break;
+        case 'PageDown': ny = y - 0.01; break;
+        case 'Enter': ny = 0; break;
+        default: handled = false;
+      }
+      if (!handled) return;
+      e.preventDefault();
+      // Vòng 9 (1): di chuyển bằng phím — kẹp theo MÉP bbox vật đang chọn.
+      [nx, nz] = clampToBench({
+        positionM: [nx, ny, nz],
+        bboxM: assetsMap.get(inst.assetId)?.geometry.boundingBoxM,
+        rotationRadY: inst.transform.rotationRad[1] ?? 0,
+      });
+      ny = Math.max(0, Math.min(0.35, ny));
+      // Vòng 32 (KT-01): phím dùng commit vị trí tách trường — commit cũ
+      // full-replace với yaw từ snapshot có thể ghi đè yaw mới của phiên
+      // xoay tay đang chạy (cùng mẫu lỗi cơ chế 1, §1.5 thiết kế).
+      commitHandPosition(selectedInstanceId, [nx, ny, nz]);
+    };
+    window.addEventListener('keydown', handleKeyMove);
+    return () => window.removeEventListener('keydown', handleKeyMove);
+  }, [selectedInstanceId, scene.instances, commitHandPosition]);
 
   // Real-Life Physical Lab Docking Handler (Cumulative Multi-Object Balance Weighing, Liquid Pouring, Submersion, Dynamometer & Caliper)
   const handlePhysicalDockInteraction = useCallback(
@@ -2112,14 +2926,24 @@ export default function App() {
       targetInstanceId: string | null,
       slot: PhysicalDockTargetSlot,
       finalPositionM: [number, number, number],
+      // Vòng 11 (b.3): chiều cao kéo vật lúc thả chuột (viewport truyền,
+      // 0,21 m khi lơ lửng trên miệng bình). Không có → undefined.
+      releaseHeightM?: number,
     ) => {
       const draggedInst = scene.instances.find(
         (i) => i.instanceId === draggedInstanceId,
       );
       if (!draggedInst) return;
       const draggedAsset = assetsMap.get(draggedInst.assetId);
+      // Vòng 16 §1 (1c): BỎ fallback ?? 66.25 g. 66,25 g là khối lượng của
+      // MỘT vật mẫu chuẩn hình trụ đặc trong catalog (status illustrative),
+      // gán cho mọi vật không có referenceMass là bịa số đo. dryMassG giờ
+      // có thể undefined: hai đường dispatch CYLINDER_DROP_HEAVY (chuột +
+      // tay) đều yêu cầu typeof dryMassG === 'number' mới dispatch; cân
+      // điện tử chỉ cộng phần nước khi không biết khối lượng khô (không
+      // bịa). Thực tế cả 52 asset trong catalog đều có referenceMass số.
       const dryMassG =
-        draggedAsset?.scientificProperties.referenceMass?.value ?? 66.25;
+        draggedAsset?.scientificProperties.referenceMass?.value;
       const draggedArch = draggedAsset?.geometry.proceduralArchetype;
       const isLiquidVessel =
         draggedArch === 'beaker-250' ||
@@ -2131,7 +2955,10 @@ export default function App() {
           draggedInst.instanceState.liquidLevelMl ??
           0
         : 0;
-      const singleItemMassG = Number((dryMassG + waterMassG).toFixed(2));
+      const singleItemMassG =
+        typeof dryMassG === 'number'
+          ? Number((dryMassG + waterMassG).toFixed(2))
+          : waterMassG;
       const specimenVolumeCm3 =
         draggedArch === 'thermometer'
           ? 0
@@ -2591,14 +3418,16 @@ export default function App() {
             (curBeakerBase + actualSpillMl).toFixed(1),
           );
           // Automatically position beaker right under the overflow spout (+X side of overflow can)
+          // Vòng 9 (1): vị trí cốc hứng — kẹp theo MÉP bbox cốc (cả 2 phía).
+          const [spillBeakerX, spillBeakerZ] = clampToBench({
+            positionM: [ovfPos[0] + 0.122, 0, ovfPos[2]],
+            bboxM: assetsMap.get(inst.assetId)?.geometry.boundingBoxM,
+            rotationRadY: inst.transform.rotationRad[1] ?? 0,
+          });
           const nextBeakerPos: [number, number, number] =
             inst.instanceState.attachmentSlot === 'balance-pan'
               ? inst.transform.positionM
-              : [
-                  Number(Math.min(1.15, ovfPos[0] + 0.122).toFixed(3)),
-                  0,
-                  Number(ovfPos[2].toFixed(3)),
-                ];
+              : [spillBeakerX, 0, spillBeakerZ];
           return {
             ...inst,
             transform: {
@@ -2711,6 +3540,52 @@ export default function App() {
         updatedAt: new Date().toISOString(),
         instances: reconciledInstances,
       }));
+
+      // Vòng 11 (b.3) / Vòng 12 (P0): thả rơi vật nặng vào ống đong —
+      // phát hiện ngộ nhận CYLINDER_DROP_HEAVY. Quãng rơi = độ cao lúc
+      // thả − cao độ đáy bình (finalPositionM[1] = 0,016 m với slot
+      // inside-vessel). App KHÔNG import engine nữa (import tĩnh từng
+      // kéo engine + topology vào chunk chính): phát sự kiện đồng bộ,
+      // LabViewport3D (chunk lazy, đã import engine) lắng nghe và
+      // trigger. Dispatch đồng bộ trong cùng tick nên ngữ nghĩa giữ
+      // nguyên. LỆCH THIẾT KẾ (ghi rõ, từ Vòng 11): thiết kế tính
+      // dropHeightM = draggedY − rimY (cao trên miệng ống), nhưng app
+      // kéo vật ở độ cao cố định 0,21 m — THẤP HƠN miệng ống 0,255 m —
+      // nên công thức đó không bao giờ kích hoạt; dùng quãng rơi tới
+      // đáy bình thay thế (thả chuột ở 0,21 m → rơi 0,194 m, vượt
+      // ngưỡng 0,10 m). Vòng 16 §1 (1b): thả bằng tay camera GIỜ ĐÃ đi
+      // qua dock này — nhánh 'release' của handleHandEvent gọi lại
+      // handlePhysicalDockInteraction khi có verdict, nên lần dispatch
+      // này cũng là lần dispatch lại sau trigger tay (vô hại nhờ
+      // tryTriggerMisconceptionOnce 1 lần/mount).
+      // Vòng 16 §1 (1c): chỉ dispatch khi có referenceMass thật —
+      // không bịa 66,25 g cho vật không có khối lượng.
+      if (
+        slot === 'inside-vessel' &&
+        targetArch === 'graduated-cylinder' &&
+        draggedAsset?.kind === 'specimen' &&
+        draggedInst.instanceState.attachedToInstanceId !== targetInstanceId &&
+        typeof releaseHeightM === 'number' &&
+        Number.isFinite(releaseHeightM) &&
+        typeof dryMassG === 'number' &&
+        Number.isFinite(dryMassG)
+      ) {
+        const dropHeightM = releaseHeightM - finalPositionM[1];
+        window.dispatchEvent(
+          new CustomEvent('openlab:cylinder-drop-check', {
+            detail: {
+              dryMassG,
+              dropHeightM,
+              slot,
+              targetArch,
+              kind: draggedAsset?.kind,
+              isNewDock:
+                draggedInst.instanceState.attachedToInstanceId !==
+                targetInstanceId,
+            },
+          }),
+        );
+      }
 
       // Cập nhật Assembly Graph theo chuẩn RWSS v1.1.1 (ASM-03, ASM-09, ASM-10, ASM-17)
       if (slot === 'bench' || slot === 'shelf' || slot === 'pour-liquid') {
@@ -3004,6 +3879,12 @@ export default function App() {
     ],
   );
 
+  // Vòng 16 §1 (1b): gán ref cho nhánh 'release' của handleHandEvent dùng
+  // (landing parity — dock vật thả tay vào ống). Gán trong lúc render như
+  // onPhysicalDockRef trong LabViewport3D; ref luôn giữ bản mới nhất vì
+  // handlePhysicalDockInteraction là useCallback phụ thuộc scene.instances.
+  handlePhysicalDockInteractionRef.current = handlePhysicalDockInteraction;
+
   // Quick helper: automatically place specimen onto Electronic Balance pan (respects 360° balance rotation)
   const handleQuickWeighSpecimen = useCallback(() => {
     const specimen = scene.instances.find((i) => {
@@ -3102,8 +3983,18 @@ export default function App() {
           if (measuredMassG !== null && finalVolumeCm3 !== null) {
             const v = finalVolumeCm3 - initialVolumeCm3;
             const rho = (measuredMassG / Math.max(0.1, v)).toFixed(2);
+            // Vòng 7 (E): lan truyền GUM gián tiếp ρ = m/V (JCGM 100:2008
+            // §5.1.2). U(V) gộp 2 lần đọc ống đong ≈ 1,41 ml; U_m = ±0,03 g.
+            // Thiếu m/V hợp lệ → không thêm câu độ không đảm bảo, không bịa số.
+            const rhoGum = IsoGUMMetrologyEngine.propagateDensityUncertainty(
+              measuredMassG,
+              v,
+            );
+            const gumClause = rhoGum
+              ? ` Độ không đảm bảo đo (GUM): $\\rho = ${rhoGum.value.toFixed(2)} \\pm ${rhoGum.roundedU95.toFixed(2)}\\,\\text{g/cm}^3\\ (k = 2)$.`
+              : '';
             notify(
-              `Khối lượng riêng thực nghiệm: $\\rho = \\frac{m}{V} = \\frac{${measuredMassG}}{${v.toFixed(1)}} = ${rho}\\,\\text{g/cm}^3$.`,
+              `Khối lượng riêng thực nghiệm: $\\rho = \\frac{m}{V} = \\frac{${measuredMassG}}{${v.toFixed(1)}} = ${rho}\\,\\text{g/cm}^3$.${gumClause}`,
               'success',
             );
           }
@@ -3164,7 +4055,10 @@ export default function App() {
               [ovfPos[0], 0.016, ovfPos[2]],
             );
           }
-          notify('Lực đẩy Archimedes: $F_A = P - F = 0.65 - 0.41 = 0.24\\,\\text{N}$ ($V = 24.5\\,\\text{mL}$).', 'success');
+          // Vòng 9 (4): F_A kèm ±U — cùng lực kế DYN nên r_sys = +1 → ±0,08 N.
+          const faGumStep3 = IsoGUMMetrologyEngine.propagateArchimedesUncertainty(0.65, 0.41);
+          const faUncLatex = faGumStep3 ? ` \\pm ${faGumStep3.roundedU95.toFixed(2)}` : '';
+          notify(`Lực đẩy Archimedes: $F_A = P - F = 0.65 - 0.41 = 0.24${faUncLatex}\\,\\text{N}$ ($V = 24.5\\,\\text{mL}$).`, 'success');
         }
       } else if (isThermal) {
         const placeThermalBenchIfOnShelf = (
@@ -3256,7 +4150,12 @@ export default function App() {
                     ...i.instanceState,
                     attachedToInstanceId: null,
                     attachmentSlot: 'bench' as const,
-                    isTimerRunning: mode === 'heating',
+                    // Vòng 15 (A.0): đặt đồng hồ từ kệ xuống KHÔNG tự bật và
+                    // reset về 0 — trước đây preset 'heating' tự bật đồng hồ
+                    // nên WF-11 s3d có thể pass bằng số do preset bấm, không
+                    // phải đun thật. Học sinh phải bấm Bắt đầu bằng tay.
+                    isTimerRunning: false,
+                    recordedTimeS: 0,
                   },
                 };
               }
@@ -3415,15 +4314,9 @@ export default function App() {
               },
             };
           }
-          if (a === 'digital-stopwatch') {
-            return {
-              ...item,
-              instanceState: {
-                ...item.instanceState,
-                isTimerRunning: false,
-              },
-            };
-          }
+          // Vòng 15 (A.0): làm nguội nước KHÔNG dừng đồng hồ — đồng hồ là
+          // dụng cụ của học sinh, chỉ Bắt đầu/Dừng/Đặt lại bằng tay mới đổi
+          // trạng thái của nó (xem DeviceControlInspector).
           return item;
         }),
       ),
@@ -3466,19 +4359,6 @@ export default function App() {
             }
             peakTemp = Math.max(peakTemp, curT);
           }
-          if (arch === 'digital-stopwatch') {
-            changed = true;
-            return {
-              ...item,
-              instanceState: {
-                ...item.instanceState,
-                // C-11 (Vòng 3): tick 450 ms nên cộng 0,45 s mới đúng đơn vị giây thật;
-                // cộng 1/tick cũ chạy nhanh gấp ~2,2 lần (22,5 s đun thật hiển thị thành 50 s).
-                recordedTimeS: (item.instanceState.recordedTimeS ?? 0) + 0.45,
-                isTimerRunning: true,
-              },
-            };
-          }
           return item;
         });
 
@@ -3497,6 +4377,50 @@ export default function App() {
       });
     }, 450);
 
+    return () => window.clearInterval(timer);
+  }, [scene.instances, assetsMap]);
+
+  // Vòng 15 (A.0): đồng hồ bấm giây chạy ĐỘC LẬP với vòng đun — chỉ khi học
+  // sinh bấm Bắt đầu trên đồng hồ (isTimerRunning === true). Trước đây
+  // recordedTimeS chỉ tăng trong vòng đun (đèn cháy mới chạy) nên chuỗi đo
+  // Δt của WF-04 không tồn tại ở runtime; preset chuyển bước còn tự bật
+  // đồng hồ (xem WF-11 s3d). Nhịp 450 ms = tick mô phỏng của app; mỗi tick
+  // cộng 0,45 s (giây thật, theo C-11 Vòng 3). U(v) chỉ tính từ lượng tử
+  // tick; thời gian phản ứng bấm tay không có giá trị khả tín nên không
+  // cộng vào (ghi trong doc Vòng 15).
+  useEffect(() => {
+    const hasRunningStopwatch = scene.instances.some(
+      (i) =>
+        i.visible &&
+        assetsMap.get(i.assetId)?.geometry.proceduralArchetype === 'digital-stopwatch' &&
+        i.instanceState.isTimerRunning === true,
+    );
+    if (!hasRunningStopwatch) return;
+    const timer = window.setInterval(() => {
+      setScene((prev) => {
+        let changed = false;
+        const nextInstances = prev.instances.map((item) => {
+          const arch = assetsMap.get(item.assetId)?.geometry.proceduralArchetype;
+          if (arch === 'digital-stopwatch' && item.instanceState.isTimerRunning === true) {
+            changed = true;
+            return {
+              ...item,
+              instanceState: {
+                ...item.instanceState,
+                recordedTimeS: (item.instanceState.recordedTimeS ?? 0) + 0.45,
+              },
+            };
+          }
+          return item;
+        });
+        if (!changed) return prev;
+        return {
+          ...prev,
+          sceneRevision: prev.sceneRevision + 1,
+          instances: nextInstances,
+        };
+      });
+    }, 450);
     return () => window.clearInterval(timer);
   }, [scene.instances, assetsMap]);
 
@@ -3692,12 +4616,16 @@ export default function App() {
               item.instanceState.attachmentSlot === 'balance-pan'
             ) {
               clearedCount++;
-              const benchX = Number(
-                Math.min(1.15, balance.transform.positionM[0] + 0.16 + (idx % 3) * 0.06).toFixed(3),
-              );
-              const benchZ = Number(
-                Math.min(0.435, balance.transform.positionM[2] + 0.04 + (clearedCount - 1) * 0.06).toFixed(3),
-              );
+              // Vòng 9 (1): vật gắp ra khỏi cân — kẹp theo MÉP bbox vật (cả 2 phía).
+              const [benchX, benchZ] = clampToBench({
+                positionM: [
+                  balance.transform.positionM[0] + 0.16 + (idx % 3) * 0.06,
+                  0,
+                  balance.transform.positionM[2] + 0.04 + (clearedCount - 1) * 0.06,
+                ],
+                bboxM: assetsMap.get(item.assetId)?.geometry.boundingBoxM,
+                rotationRadY: item.transform.rotationRad[1] ?? 0,
+              });
               return {
                 ...item,
                 transform: {
@@ -3849,12 +4777,16 @@ export default function App() {
               item.instanceState.attachmentSlot === 'inside-vessel'
             ) {
               retrievedCount++;
-              const benchX = Number(
-                Math.min(1.15, targetVessel.transform.positionM[0] + 0.12 + (retrievedCount - 1) * 0.06).toFixed(3),
-              );
-              const benchZ = Number(
-                Math.min(0.435, targetVessel.transform.positionM[2] + 0.04).toFixed(3),
-              );
+              // Vòng 9 (1): vật gắp ra khỏi bình — kẹp theo MÉP bbox vật (cả 2 phía).
+              const [benchX, benchZ] = clampToBench({
+                positionM: [
+                  targetVessel.transform.positionM[0] + 0.12 + (retrievedCount - 1) * 0.06,
+                  0,
+                  targetVessel.transform.positionM[2] + 0.04,
+                ],
+                bboxM: assetsMap.get(item.assetId)?.geometry.boundingBoxM,
+                rotationRadY: item.transform.rotationRad[1] ?? 0,
+              });
               return {
                 ...item,
                 transform: {
@@ -3906,11 +4838,13 @@ export default function App() {
       }
 
       if (action === 'pour-to-cylinder' && inst && cylinder) {
-        const settlePos: [number, number, number] = [
-          Number(Math.max(-1.15, cylinder.transform.positionM[0] - 0.105).toFixed(3)),
-          0,
-          Number(Math.min(0.435, cylinder.transform.positionM[2] + 0.025).toFixed(3)),
-        ];
+        // Vòng 9 (1): vị trí bình nguồn sau khi rót — kẹp theo MÉP bbox bình nguồn.
+        const [settlePourX, settlePourZ] = clampToBench({
+          positionM: [cylinder.transform.positionM[0] - 0.105, 0, cylinder.transform.positionM[2] + 0.025],
+          bboxM: assetsMap.get(inst.assetId)?.geometry.boundingBoxM,
+          rotationRadY: inst.transform.rotationRad[1] ?? 0,
+        });
+        const settlePos: [number, number, number] = [settlePourX, 0, settlePourZ];
         handlePhysicalDockInteraction(
           inst.instanceId,
           cylinder.instanceId,
@@ -3921,11 +4855,13 @@ export default function App() {
       }
 
       if (action === 'pour-to-beaker' && inst && beaker) {
-        const settlePos: [number, number, number] = [
-          Number(Math.max(-1.15, beaker.transform.positionM[0] - 0.105).toFixed(3)),
-          0,
-          Number(Math.min(0.435, beaker.transform.positionM[2] + 0.025).toFixed(3)),
-        ];
+        // Vòng 9 (1): vị trí bình nguồn sau khi rót — kẹp theo MÉP bbox bình nguồn.
+        const [settlePourX, settlePourZ] = clampToBench({
+          positionM: [beaker.transform.positionM[0] - 0.105, 0, beaker.transform.positionM[2] + 0.025],
+          bboxM: assetsMap.get(inst.assetId)?.geometry.boundingBoxM,
+          rotationRadY: inst.transform.rotationRad[1] ?? 0,
+        });
+        const settlePos: [number, number, number] = [settlePourX, 0, settlePourZ];
         handlePhysicalDockInteraction(
           inst.instanceId,
           beaker.instanceId,
@@ -3936,11 +4872,13 @@ export default function App() {
       }
 
       if (action === 'pour-to-overflow' && inst && overflowCan) {
-        const settlePos: [number, number, number] = [
-          Number(Math.max(-1.15, overflowCan.transform.positionM[0] - 0.115).toFixed(3)),
-          0,
-          Number(Math.min(0.435, overflowCan.transform.positionM[2] + 0.025).toFixed(3)),
-        ];
+        // Vòng 9 (1): vị trí bình nguồn sau khi rót — kẹp theo MÉP bbox bình nguồn.
+        const [settlePourX, settlePourZ] = clampToBench({
+          positionM: [overflowCan.transform.positionM[0] - 0.115, 0, overflowCan.transform.positionM[2] + 0.025],
+          bboxM: assetsMap.get(inst.assetId)?.geometry.boundingBoxM,
+          rotationRadY: inst.transform.rotationRad[1] ?? 0,
+        });
+        const settlePos: [number, number, number] = [settlePourX, 0, settlePourZ];
         handlePhysicalDockInteraction(
           inst.instanceId,
           overflowCan.instanceId,
@@ -4272,7 +5210,7 @@ export default function App() {
             ? `Góc tới i = ${angle}° ≥ i_gh ≈ 41,8°: Toàn bộ ánh sáng bị PHẢN XẠ TOÀN PHẦN (Bài 6 SGK KHTN 9)!`
             : angle === 0
               ? `Góc tới i = 0°: Tia sáng truyền vuông góc qua tâm O truyền thẳng không đổi phương (Bài 5 SGK KHTN 9).`
-              : `Góc tới i = ${angle}°: Tia sáng khúc xạ ra không khí với sin r = 1,5·sin i (Bài 5 SGK KHTN 9).`,
+              : `Góc tới i = ${angle}°: Tia sáng khúc xạ vào thủy tinh với sin r = sin i / 1,5 (Bài 5 SGK KHTN 9).`,
           angle >= 41.8 ? 'warning' : 'success',
         );
         return;
@@ -4336,73 +5274,60 @@ export default function App() {
             : action === 'multimeter-mode-a'
               ? 'A'
               : 'Ω';
-        // P07 (Vòng 4): chọn thang đo, giá trị đo lấy từ solver mạch điện trở thật
-        // (PSU–RES–RHE), không dùng hằng số 16 Ω bịa sẵn như trước.
+        // Vòng 13 (1d): chọn thang đo, giá trị đo lấy từ solver mạch NỐI DÂY
+        // thật (solveWiredCircuit) — đóng lỗ hổng Vòng 4: trước đây ở thang V,
+        // nếu mạch kín thì ghi U_RES bất kể đồng hồ ở đâu (không qua cổng
+        // proximity như reconcile). Không có dây → giữ giá trị cũ, không ghi.
         // Nút này chỉ đổi thang; reconcile sẽ ghi lại số đo chính xác ở lần
-        // cập nhật cảnh tiếp theo (khoảng cách đồng hồ–mạch được kiểm tra ở đó).
+        // cập nhật cảnh tiếp theo.
         const psu = scene.instances.find(
           (i) =>
             i.visible &&
             assetsMap.get(i.assetId)?.geometry.proceduralArchetype ===
               'optical-power-supply',
         );
-        const resInst = scene.instances.find(
-          (i) =>
-            i.visible &&
-            assetsMap.get(i.assetId)?.geometry.proceduralArchetype ===
-              'resistor-sample',
+        const wiredNow = solveWiredCircuit(
+          scene.instances,
+          circuitWiresRef.current,
+          assetsMap,
         );
-        const rheInst = scene.instances.find(
-          (i) =>
-            i.visible &&
-            assetsMap.get(i.assetId)?.geometry.proceduralArchetype ===
-              'rheostat',
-        );
-        const resistiveNow = solveResistiveCircuit([
-          ...(psu ? [{ instance: psu, role: 'psu' as const, resistanceOhms: 0 }] : []),
-          ...(resInst
-            ? [
-                {
-                  instance: resInst,
-                  role: 'resistor' as const,
-                  resistanceOhms: resInst.instanceState.resistanceOhms ?? 10,
-                },
-              ]
-            : []),
-          ...(rheInst
-            ? [
-                {
-                  instance: rheInst,
-                  role: 'rheostat' as const,
-                  resistanceOhms: rheInst.instanceState.rheostatOhms ?? 10,
-                },
-              ]
-            : []),
-        ]);
+        const wiredMeterNow = wiredNow.meters[inst.instanceId];
         const psuOn = Boolean(psu && psu.instanceState.isPoweredOn === true);
-        const psuV =
-          typeof psu?.instanceState.voltageSetting === 'number'
-            ? psu.instanceState.voltageSetting
-            : typeof psu?.instanceState.supplyVoltageV === 'number'
-              ? psu.instanceState.supplyVoltageV
-              : 12.0;
 
         let val = inst.instanceState.multimeterValue ?? 0.0;
         if (mode === 'V') {
-          val = resistiveNow.isCircuitClosed
-            ? Number(resistiveNow.voltageAtResistorV.toFixed(2))
-            : psuOn
-              ? psuV
-              : 0.0;
+          if (wiredMeterNow?.measuredVoltageV !== undefined) {
+            val = Number(wiredMeterNow.measuredVoltageV.toFixed(2));
+          }
         } else if (mode === 'A') {
-          val = resistiveNow.isCircuitClosed
-            ? Number(resistiveNow.currentA.toFixed(2))
-            : 0.0;
+          if (wiredMeterNow?.measuredCurrentA !== undefined) {
+            val = Number(wiredMeterNow.measuredCurrentA.toFixed(2));
+          }
         } else if (mode === 'Ω') {
-          // Đo điện trở chỉ có nghĩa khi nguồn tắt; nguồn đang bật thì giữ nguyên
-          // giá trị cũ, không bịa số đo.
-          if (!psuOn && resistiveNow.resistanceTotalOhms > 0) {
-            val = Number(resistiveNow.resistanceTotalOhms.toFixed(1));
+          // Đo điện trở chỉ có nghĩa khi nguồn tắt VÀ đồng hồ có dây:
+          // bắc qua linh kiện → R linh kiện; nối tiếp trong vòng → R toàn mạch.
+          // Nguồn đang bật thì giữ nguyên giá trị cũ, không bịa số đo.
+          if (!psuOn && wiredMeterNow) {
+            const acrossId = wiredMeterNow.parallelAcrossInstanceId;
+            const acrossInst = acrossId
+              ? scene.instances.find((i) => i.instanceId === acrossId)
+              : undefined;
+            const acrossR =
+              typeof acrossInst?.instanceState.resistanceOhms === 'number'
+                ? (acrossInst.instanceState.resistanceOhms as number)
+                : typeof acrossInst?.instanceState.rheostatOhms === 'number'
+                  ? (acrossInst.instanceState.rheostatOhms as number)
+                  : typeof acrossInst?.instanceState.bulbResistanceOhms === 'number'
+                    ? (acrossInst.instanceState.bulbResistanceOhms as number)
+                    : undefined;
+            if (typeof acrossR === 'number') {
+              val = Number(acrossR.toFixed(1));
+            } else if (
+              wiredMeterNow.topology === 'series' &&
+              wiredNow.resistanceTotalOhms > 0
+            ) {
+              val = Number(wiredNow.resistanceTotalOhms.toFixed(1));
+            }
           }
         }
 
@@ -4424,14 +5349,19 @@ export default function App() {
         }));
         labSoundEngine.play('mechanical-click', { value: val });
         notify(
-          psuOn
-            ? mode === 'V'
-              ? `Đồng hồ DMM (Thang DCV): Hiệu điện thế nguồn U = ${val.toFixed(2)} V (Bài 11 SGK KHTN 9).`
-              : mode === 'A'
-                ? `Đồng hồ DMM (Thang DCA): Dòng điện đo được I = ${val.toFixed(2)} A (Bài 11 SGK KHTN 9).`
-                : 'Đồng hồ DMM (Thang Ω): Điện trở phụ tải R = 16.00 Ω.'
-            : mode === 'Ω'
-              ? 'Đồng hồ DMM: Que đo hở mạch → Điện trở vô cùng lớn (O.L).'
+          mode === 'Ω'
+            ? !psuOn &&
+              wiredMeterNow &&
+              wiredMeterNow.topology !== 'incomplete' &&
+              wiredMeterNow.topology !== 'invalid'
+              ? `Đồng hồ DMM (Thang Ω): Điện trở đo được R = ${val.toFixed(1)} Ω.`
+              : !psuOn
+                ? 'Đồng hồ DMM: Que đo hở mạch → Điện trở vô cùng lớn (O.L).'
+                : 'Đồng hồ DMM (Thang Ω): Nguồn đang bật — tắt nguồn rồi đo điện trở.'
+            : psuOn
+              ? mode === 'V'
+                ? `Đồng hồ DMM (Thang DCV): U = ${val.toFixed(2)} V (Bài 11 SGK KHTN 9).`
+                : `Đồng hồ DMM (Thang DCA): Dòng điện đo được I = ${val.toFixed(2)} A (Bài 11 SGK KHTN 9).`
               : `Đồng hồ DMM: Mạch hở/Nguồn tắt → ${mode === 'V' ? 'U = 0.00 V' : 'I = 0.00 A'}.`,
           psuOn ? 'success' : 'info',
         );
@@ -4462,6 +5392,36 @@ export default function App() {
             ? `Đã châm ngọn lửa đun nóng trên ${asset.name.vi} (Chương VII–VIII SGK KHTN 9).`
             : `Đã đậy nắp dập tắt ngọn lửa đèn cồn an toàn trên ${asset.name.vi}.`,
           nextHeat ? 'warning' : 'info',
+        );
+        return;
+      }
+
+      if (action === 'toggle-switch' && inst && asset) {
+        // Vòng 35 (S4/Đ1): flip trường MỚI instanceState.isClosed trên
+        // instance công tắc — KHÁC wiredCircuit.isClosed trên PSU (trạng
+        // thái mạch nối dây do solver tính).
+        const nextClosed = !(inst.instanceState.isClosed === true);
+        setScene((prev) => ({
+          ...prev,
+          sceneRevision: prev.sceneRevision + 1,
+          instances: prev.instances.map((item) =>
+            item.instanceId === inst.instanceId
+              ? {
+                  ...item,
+                  instanceState: {
+                    ...item.instanceState,
+                    isClosed: nextClosed,
+                  },
+                }
+              : item,
+          ),
+        }));
+        labSoundEngine.play('mechanical-click');
+        notify(
+          nextClosed
+            ? `Đã đóng khóa K trên ${asset.name.vi} — U/I chưa đo ở bước này.`
+            : `Đã mở khóa K trên ${asset.name.vi} — mạch hở, an toàn để cắm nối.`,
+          nextClosed ? 'success' : 'info',
         );
         return;
       }
@@ -5020,32 +5980,22 @@ export default function App() {
           }
           if (inst.instanceId === targetInstanceId) {
             const dispRotY = dispenserInst?.transform.rotationRad[1] ?? 0;
+            // Vòng 9 (1): vị trí vật cạnh bình chiết — kẹp theo MÉP bbox vật.
+            const [dispNextX, dispNextZ] = dispenserInst
+              ? clampToBench({
+                  positionM: [
+                    dispenserInst.transform.positionM[0] + Math.cos(dispRotY) * 0.095,
+                    0,
+                    dispenserInst.transform.positionM[2] - Math.sin(dispRotY) * 0.095,
+                  ],
+                  bboxM: assetsMap.get(inst.assetId)?.geometry.boundingBoxM,
+                  rotationRadY: inst.transform.rotationRad[1] ?? 0,
+                })
+              : [inst.transform.positionM[0], inst.transform.positionM[2]];
             const nextPosM: [number, number, number] =
               dispenserInst &&
               inst.instanceState.attachmentSlot !== 'balance-pan'
-                ? [
-                    Number(
-                      Math.min(
-                        1.15,
-                        Math.max(
-                          -1.15,
-                          dispenserInst.transform.positionM[0] +
-                            Math.cos(dispRotY) * 0.095,
-                        ),
-                      ).toFixed(3),
-                    ),
-                    0,
-                    Number(
-                      Math.min(
-                        0.435,
-                        Math.max(
-                          -0.435,
-                          dispenserInst.transform.positionM[2] -
-                            Math.sin(dispRotY) * 0.095,
-                        ),
-                      ).toFixed(3),
-                    ),
-                  ]
+                ? [dispNextX, 0, dispNextZ]
                 : inst.transform.positionM;
             return {
               ...inst,
@@ -5275,6 +6225,21 @@ export default function App() {
     [scene.instances, reconcileCumulativeLabMeasurements, notify],
   );
 
+  // Vòng 13 (1d): cập nhật danh sách dây nối mạch điện toàn cục
+  // (scene.circuitWires) — LabViewport3D gọi khi học sinh nối/tháo dây.
+  // Đặt ref TRƯỚC setScene vì reconcile trong updater đọc circuitWiresRef
+  // (ref chỉ đồng bộ lại ở lần render sau); reconcile chạy lại nên số đo +
+  // meterWiring cập nhật theo ngay trong cùng lần bấm.
+  const handleUpdateCircuitWires = useCallback((nextWires: CircuitWire[]) => {
+    circuitWiresRef.current = nextWires;
+    setScene((prev) => ({
+      ...prev,
+      sceneRevision: prev.sceneRevision + 1,
+      circuitWires: nextWires,
+      instances: reconcileCumulativeLabMeasurements(prev.instances),
+    }));
+  }, [reconcileCumulativeLabMeasurements]);
+
   const handleToggleInstanceVisibility = useCallback((instanceId: string) => {
     setScene((prev) => ({
       ...prev,
@@ -5297,11 +6262,13 @@ export default function App() {
     (instanceId: string) => {
       const source = scene.instances.find((i) => i.instanceId === instanceId);
       if (!source) return;
-      handleAddAssetToScene(source.assetId, [
-        Number(Math.min(1.15, source.transform.positionM[0] + 0.09).toFixed(3)),
-        0,
-        Number(Math.min(0.435, source.transform.positionM[2] + 0.06).toFixed(3)),
-      ]);
+      // Vòng 9 (1): bản sao đặt cạnh bản gốc — kẹp theo MÉP bbox.
+      const [dupX, dupZ] = clampToBench({
+        positionM: [source.transform.positionM[0] + 0.09, 0, source.transform.positionM[2] + 0.06],
+        bboxM: assetsMap.get(source.assetId)?.geometry.boundingBoxM,
+        rotationRadY: source.transform.rotationRad[1] ?? 0,
+      });
+      handleAddAssetToScene(source.assetId, [dupX, 0, dupZ]);
     },
     [scene.instances, handleAddAssetToScene],
   );
@@ -5309,32 +6276,45 @@ export default function App() {
   const handleDeleteInstance = useCallback(
     (instanceId: string) => {
       const target = scene.instances.find((i) => i.instanceId === instanceId);
+      // Vòng 13 (1d): xoá thiết bị thì xoá luôn các dây đang gắn vào nó
+      // (dây tới thiết bị đã xoá không còn ý nghĩa; solver cũng loại dây này).
+      const nextWires = (scene.circuitWires ?? []).filter(
+        (w) => w.from.instanceId !== instanceId && w.to.instanceId !== instanceId,
+      );
+      circuitWiresRef.current = nextWires;
       setScene((prev) => {
         const remaining = prev.instances
           .filter((i) => i.instanceId !== instanceId)
           .map((item) =>
             item.instanceState.attachedToInstanceId === instanceId
-              ? {
-                  ...item,
-                  transform: {
-                    ...item.transform,
-                    positionM: [
-                      item.transform.positionM[0],
-                      0,
-                      item.transform.positionM[2],
-                    ] as [number, number, number],
-                  },
-                  instanceState: {
-                    ...item.instanceState,
-                    attachedToInstanceId: null,
-                    attachmentSlot: 'bench' as const,
-                  },
-                }
+              ? item.instanceState.attachmentSlot === 'on-gauze'
+                ? // Vòng 25: vật trên lưới để reconcile/invalidateGauzeAttachments
+                  // hạ (tìm chỗ đáp trống, tránh chồng lên đèn) thay vì hạ
+                  // thẳng tại XZ cũ ở đây — hạ thẳng sẽ đáp lên đèn cồn đang
+                  // ở đúng dưới tâm lưới trong setup WF-11.
+                  item
+                : {
+                    ...item,
+                    transform: {
+                      ...item.transform,
+                      positionM: [
+                        item.transform.positionM[0],
+                        0,
+                        item.transform.positionM[2],
+                      ] as [number, number, number],
+                    },
+                    instanceState: {
+                      ...item.instanceState,
+                      attachedToInstanceId: null,
+                      attachmentSlot: 'bench' as const,
+                    },
+                  }
               : item,
           );
         return {
           ...prev,
           sceneRevision: prev.sceneRevision + 1,
+          circuitWires: nextWires,
           instances: reconcileCumulativeLabMeasurements(remaining),
         };
       });
@@ -5406,7 +6386,8 @@ export default function App() {
       if (suggestedIds.length > 0) {
         populateShelfWithSuggestedAssets(
           suggestedIds,
-          exp.title,
+          // Vòng 9 (2a): topicLabelVi dùng cho notify tiếng Việt — lấy .vi.
+          exp.title.vi,
           clearWorkbenchForNewLesson,
         );
       }
@@ -5580,6 +6561,51 @@ export default function App() {
     }
   };
 
+  // Vòng 15 (C): cổng đồng ý camera trước lần bật đầu tiên (Nghị định
+  // 13/2023 Điều 20); giáo viên đã tắt thì từ chối bật.
+  // GĐ1 (§2.7): tắt camera giữa lúc cầm thì KHÔNG xóa handSessionRef ở đây —
+  // cleanup của panel (unmount) dispatch 'tracking-lost' → App buông nhẹ
+  // vật rồi mới xóa ref. Xóa ở đây sẽ nuốt mất lần buông đó, vật lơ lửng.
+  // Cũng không hủy rAF rơi: vòng rơi không phụ thuộc camera, cứ rơi nốt
+  // về bàn (hủy giữa chừng mới là lơ lửng).
+  const handleToggleHandCamera = () => {
+    if (isHandCameraEnabled) {
+      setIsHandCameraEnabled(false);
+      notify('📷 Camera tay: ĐÃ TẮT', 'info');
+      return;
+    }
+    if (isTeacherCameraDisabled) {
+      notify(t('privacy.disabledToast'), 'info');
+      return;
+    }
+    // Vòng 40 (N-2): cờ đồng ý theo PHIÊN (sessionStorage) — đóng tab / hết
+    // phiên thì hỏi lại; đổi học sinh trên máy dùng chung thì đóng tab là
+    // hỏi lại. Cờ cũ vĩnh viễn ở localStorage không còn được đọc.
+    if (typeof window !== 'undefined' && !hasCameraConsent(window.sessionStorage)) {
+      setPrivacyModalVariant('consent');
+      setShowPrivacyModal(true);
+      return;
+    }
+    setIsHandCameraEnabled(true);
+    notify(t('privacy.consentEnabledToast'), 'success');
+  };
+
+  // Vòng 15 (C): công tắc giáo viên tắt camera (cờ localStorage trên máy
+  // giáo viên — xem cameraConsent.ts). Tắt công tắc khi camera đang bật thì
+  // tắt luôn camera.
+  const handleTeacherCameraDisabledChange = (disabled: boolean) => {
+    setIsTeacherCameraDisabled(disabled);
+    setTeacherCameraDisabled(window.localStorage, disabled);
+    if (disabled) {
+      if (isHandCameraEnabled) {
+        // GĐ1 (§2.7): như handleToggleHandCamera — để cleanup của panel
+        // buông nhẹ vật (xóa handSessionRef / hủy rAF ở đây sẽ làm vật lơ lửng).
+        setIsHandCameraEnabled(false);
+      }
+      notify(t('privacy.disabledToast'), 'info');
+    }
+  };
+
   return (
     <div
       className={`ol3d-app-shell w-full overflow-hidden flex flex-col transition-colors ${
@@ -5588,6 +6614,11 @@ export default function App() {
           : 'bg-[#D5E0ED] text-[#123059]'
       }`}
     >
+      {/* WCAG 2.2 AA (Vòng 6, việc 3): skip link — chỉ hiện khi focus bằng phím. */}
+      <a href="#main-viewport" className="ol-skip-link">
+        Bỏ qua tới phòng thí nghiệm
+      </a>
+
       {/* A. Top Header Bar (~70px) with Library Toggle, Guide Toggle, Fullscreen Toggle & Dark Theme Toggle */}
       <TopNavBar
         userRole={userRole}
@@ -5596,7 +6627,7 @@ export default function App() {
         globalSearch={searchQuery}
         headerProgressStep={headerProgressStep}
         studentGuidedStep={studentGuidedStep}
-        guidedStepTitle={(activeExperiment.steps[studentGuidedStep - 1]?.title ?? '').replace(/^Bước\s+\d+:\s*/i, '')}
+        guidedStepTitle={(activeExperiment.steps[studentGuidedStep - 1]?.title[lang] ?? '').replace(/^(Bước|Step)\s+\d+:\s*/i, '')}
         maxGuidedSteps={activeExperiment.steps.length || 5}
         isDarkMode={isDarkMode}
         isLibraryOpen={!isExplorerCollapsed}
@@ -5614,22 +6645,8 @@ export default function App() {
           );
         }}
         isHandCameraEnabled={isHandCameraEnabled}
-        onToggleHandCamera={() => {
-          setIsHandCameraEnabled((v) => {
-            const next = !v;
-            if (!next) {
-              handGrabRef.current = null;
-              if (handDropRafRef.current) cancelAnimationFrame(handDropRafRef.current);
-            }
-            notify(
-              next
-                ? '📷 Camera tay: ĐÃ BẬT — chụm ngón cái + ngón trỏ để cầm thiết bị (video chỉ xử lý trên máy)'
-                : '📷 Camera tay: ĐÃ TẮT',
-              next ? 'success' : 'info',
-            );
-            return next;
-          });
-        }}
+        isCameraDisabledByTeacher={isTeacherCameraDisabled}
+        onToggleHandCamera={handleToggleHandCamera}
         onOpenNeuralModal={() => {
           setNeuralModalTargetDeviceId(null);
           setShowNeuralNetworkModal(true);
@@ -5638,6 +6655,8 @@ export default function App() {
         onOpenSaveProject={() => setShowSaveProjectModal(true)}
         onOpenProjectList={() => setShowOpenProjectModal(true)}
         savedProjectsCount={savedProjectsCount}
+        ltiConnected={ltiSession?.authenticated === true}
+        ltiUserName={ltiSession?.user?.name ?? null}
         onToggleDarkMode={() => setIsDarkMode((v) => !v)}
         onToggleLibraryPanel={handleToggleLibrarySidebar}
         onToggleGuidePanel={handleToggleStudentGuide}
@@ -5667,16 +6686,82 @@ export default function App() {
         recentLogs={recentLogs}
       />
 
+      {/* Vòng 6 (D) — HUD FPS ẩn, chỉ hiện khi URL có ?perf=1. */}
+      {typeof window !== 'undefined' &&
+        new URLSearchParams(window.location.search).get('perf') === '1' && (
+          <Suspense fallback={null}>
+            <PerfHud />
+          </Suspense>
+        )}
+
       {/* HAND-01 (Vòng 2) — Panel camera nhận diện bàn tay, chỉ hiện khi bật. */}
       {isHandCameraEnabled && (
-        <HandCameraPanel
-          onHandEvent={handleHandEvent}
-          onError={(msg) => {
-            notify(msg, 'error');
-            setIsHandCameraEnabled(false);
+        <Suspense fallback={null}>
+          <HandCameraPanel
+            onHandEvent={handleHandEvent}
+            onError={(msg) => {
+              notify(msg, 'error');
+              setIsHandCameraEnabled(false);
+            }}
+            // Vòng 47: danh sách cột X của vật trên kệ (scene.instances đã
+            // reconcile — filter slot 'shelf' → map positionM[0]); panel
+            // dùng để dính kệ theo X+cao (NCKH #3 §4.3). Tính trong render
+            // (sau dòng :2784 nên không dời địa chỉ chuẩn).
+            shelfXs={scene.instances
+              .filter((i) => i.instanceState.attachmentSlot === 'shelf')
+              .map((i) => i.transform.positionM[0])}
+          />
+        </Suspense>
+      )}
+
+      {/* Vòng 6 (B) — Panel xAPI (emitter + outbox), góc dưới-trái. */}
+      <Suspense fallback={null}>
+        <XapiPanel
+          ltiConnected={ltiSession?.authenticated === true}
+          onDisconnectLti={handleDisconnectLti}
+          onOpenPrivacyPolicy={() => {
+            setPrivacyModalVariant('policy');
+            setShowPrivacyModal(true);
+          }}
+          onOpenCurriculumMap={() => setShowCurriculumMap(true)}
+        />
+      </Suspense>
+      {/* Vòng 16 §4 (INT-11): bảng đối chiếu chương trình — lazy. */}
+      {showCurriculumMap && !curriculumMinimized && (
+        <Suspense fallback={null}>
+          <CurriculumMapModal
+            isOpen={showCurriculumMap}
+            onClose={() => {
+              setShowCurriculumMap(false);
+              setCurriculumMinimized(false);
+            }}
+            onMinimize={() => setCurriculumMinimized(true)}
+          />
+        </Suspense>
+      )}
+
+      {/* Vòng 15 (C) — Modal chính sách dữ liệu / cổng đồng ý camera. */}
+      <Suspense fallback={null}>
+        <PrivacyPolicyModal
+          isOpen={showPrivacyModal}
+          variant={privacyModalVariant}
+          onClose={() => setShowPrivacyModal(false)}
+          onConsent={(agreed) => {
+            setShowPrivacyModal(false);
+            if (!agreed) {
+              notify(t('privacy.declinedToast'), 'info');
+              return;
+            }
+            // Vòng 40 (N-2): ghi cờ THEO PHIÊN (sessionStorage) và CHỈ khi
+            // modal đã có xác nhận phụ huynh (nút Đồng ý bị khóa cho tới khi
+            // tick checkbox). Xóa luôn cờ cũ vĩnh viễn ở localStorage.
+            recordCameraConsent(window.sessionStorage, { parentConfirmed: true });
+            clearLegacyCameraConsent(window.localStorage);
+            setIsHandCameraEnabled(true);
+            notify(t('privacy.consentEnabledToast'), 'success');
           }}
         />
-      )}
+      </Suspense>
 
       {/* =====================================================================
           MODE 1: STUDENT MODE — Official Reference 6-Region Desktop Layout
@@ -5689,6 +6774,7 @@ export default function App() {
         >
           {/* SCREEN 1: STUDENT HOME SCREEN */}
           {studentScreen === 'home' && (
+            <Suspense fallback={null}>
             <StudentHomeView
               experiments={experiments}
               kits={kits}
@@ -5708,10 +6794,12 @@ export default function App() {
               }}
               onOpenHelp={() => setShowStudentHelpModal(true)}
             />
+            </Suspense>
           )}
 
           {/* SCREEN 2: STUDENT MY KITS SCREEN */}
           {studentScreen === 'my-kits' && (
+            <Suspense fallback={null}>
             <StudentKitsView
               kits={kits}
               assetsMap={assetsMap}
@@ -5721,6 +6809,7 @@ export default function App() {
                 handleSelectStudentScreen('lab-room');
               }}
             />
+            </Suspense>
           )}
 
           {/* SCREEN 3 & 4: REFERENCE 6-REGION LABORATORY WORKSPACE */}
@@ -5729,6 +6818,7 @@ export default function App() {
             <div className="flex-1 flex gap-1.5 md:gap-2.5 p-1.5 md:p-2.5 min-w-0 min-h-0 overflow-hidden relative">
               {/* B. Left Column: Thư viện (290 px, thu gọn tự động trên điện thoại) */}
               {!isViewportFullscreen && (
+                <Suspense fallback={null}>
                 <StudentEquipmentSidebar
                   assets={allAssets}
                   presentAssetIds={presentAssetIdsSet}
@@ -5765,10 +6855,12 @@ export default function App() {
                     )
                   }
                 />
+                </Suspense>
               )}
 
               {/* Host Equipment Real Photo Preview Panel (240 × 240, 1:1 contain — Tinh gọn học sinh) */}
               {!isViewportFullscreen && (
+                <Suspense fallback={null}>
                 <EquipmentPreviewPanel
                   assetsMap={assetsMap}
                   isSidebarCollapsed={isExplorerCollapsed}
@@ -5780,15 +6872,23 @@ export default function App() {
                     setStudentDetailModalAsset(asset);
                   }}
                 />
+                </Suspense>
               )}
 
               {/* Right Main Workspace: Upper Row (3D Viewport + Optional Right Instruction Panel) + Bottom Row (3 Panels) */}
               <div className="flex-1 flex flex-col gap-1.5 md:gap-2.5 min-w-0 min-h-0 overflow-hidden">
                 {/* Upper Row: C. Center 3D Viewport + D. Vertical 3D Toolbar + E. Toggleable Right Instruction Panel */}
                 <div className="flex-1 flex gap-1.5 md:gap-2.5 min-w-0 min-h-0 overflow-hidden relative">
-                  <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
-                    <LabViewport3D
-                      instances={scene.instances}
+                  <main id="main-viewport" className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+                    <Suspense
+                      fallback={
+                        <div className="flex-1 flex items-center justify-center text-sm font-semibold text-slate-400">
+                          Đang tải phòng thí nghiệm 3D…
+                        </div>
+                      }
+                    >
+                      <LabViewport3D
+                        instances={scene.instances}
                       assetsMap={assetsMap}
                       selectedInstanceId={selectedInstanceId}
                       selectedCatalogAsset={activeInspectedAsset}
@@ -5796,6 +6896,8 @@ export default function App() {
                       environments={environments}
                       isStudentMode={true}
                       isNeuralGuideEnabled={isNeuralGuideEnabled}
+                      isTeacherCameraDisabled={isTeacherCameraDisabled}
+                      onTeacherCameraDisabledChange={handleTeacherCameraDisabledChange}
                       toolMode={toolMode}
                       viewMode={
                         studentScreen === 'explore-equipment'
@@ -5824,6 +6926,8 @@ export default function App() {
                       onQuickLabAction={handleQuickLabAction}
                       onDeleteInstance={handleDeleteInstance}
                       onUpdateInstanceState={handleUpdateInstanceState}
+                      circuitWires={scene.circuitWires ?? []}
+                      onUpdateCircuitWires={handleUpdateCircuitWires}
                       onDispenseWaterVolume={handleDispenseWaterVolume}
                       onContinuousPourTransfer={handleContinuousPourTransfer}
                       onDropAssetIntoScene={(assetId, posM) =>
@@ -5839,14 +6943,24 @@ export default function App() {
                       onResetScene={handleResetScene}
                       onSelectEnvironment={handleSelectEnvironment}
                       onNotify={notify}
+                      toasts={toasts}
+                      onDismissToast={(id) =>
+                        setToasts((prev) => prev.filter((x) => x.id !== id))
+                      }
                     />
+                    </Suspense>
                   </main>
 
                   {/* E. Right Panel: Hướng dẫn thí nghiệm (310 px) — Mặc định ẩn, có mũi tên nhỏ để hiện khi cần */}
                   {!isViewportFullscreen && (
+                    <Suspense fallback={null}>
                     <StudentGuidedStepPanel
                       experiments={experiments}
                       activeExperiment={activeExperiment}
+                      catalogMetaReady={catalogMetaReady}
+                      catalogMetaError={catalogMetaError}
+                      onRetryCatalogMeta={handleRetryCatalogMeta}
+                      libraryLoadFailures={htmlEquipmentModuleRegistry.getLibraryLoadFailures()}
                       guidedStep={studentGuidedStep}
                       selectedAsset={activeInspectedAsset}
                       selectedInstance={selectedInstance}
@@ -5885,11 +6999,13 @@ export default function App() {
                       }
                       onOpenVideoGuide={() => setShowVideoGuideModal(true)}
                     />
+                    </Suspense>
                   )}
                 </div>
 
                 {/* F. Bottom Row: 4 Unified Tabs (Kết quả đo, Công thức, Cách đọc & ĐCNN, Hướng dẫn) */}
                 {!isViewportFullscreen && (
+                  <Suspense fallback={null}>
                   <StudentBottomPanelsRow
                     measuredMassG={measuredMassG}
                     initialVolumeCm3={initialVolumeCm3}
@@ -5925,6 +7041,7 @@ export default function App() {
                     opticalDPrimeCm={liveOpticsParams.dPrimeCm}
                     opticalFCm={liveOpticsParams.fCm}
                   />
+                  </Suspense>
                 )}
               </div>
             </div>
@@ -5936,6 +7053,7 @@ export default function App() {
            ===================================================================== */
         <div className="flex-1 flex min-h-0 overflow-hidden relative bg-[#0B0F17] text-slate-100">
           {!isViewportFullscreen && (
+            <Suspense fallback={null}>
             <AssetExplorerPanel
               activeTab={explorerTab}
               onTabChange={setExplorerTab}
@@ -5979,7 +7097,8 @@ export default function App() {
                 const catObj = categories.find((c) => c.id === catId);
                 handleSelectTopicCategory(
                   catId,
-                  catObj ? catObj.label : catId,
+                  // Vòng 9 (2b): nhãn chủ đề cố ý lấy tiếng Việt (notify tiếng Việt).
+                  catObj ? translate('vi', catObj.key) : catId,
                 );
               }}
               onVerificationChange={setSelectedVerification}
@@ -5990,9 +7109,11 @@ export default function App() {
               onLoadKitToScene={handleLoadKitToScene}
               onSelectEnvironment={handleSelectEnvironment}
             />
+            </Suspense>
           )}
 
           {!isViewportFullscreen && (
+            <Suspense fallback={null}>
             <EquipmentPreviewPanel
               assetsMap={assetsMap}
               isSidebarCollapsed={isExplorerCollapsed}
@@ -6006,11 +7127,19 @@ export default function App() {
                 setPhotoUpdaterTargetAsset(asset);
               }}
             />
+            </Suspense>
           )}
 
-          <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
-            <LabViewport3D
-              instances={scene.instances}
+          <main id="main-viewport" className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+            <Suspense
+              fallback={
+                <div className="flex-1 flex items-center justify-center text-sm font-semibold text-slate-400">
+                  Đang tải phòng thí nghiệm 3D…
+                </div>
+              }
+            >
+              <LabViewport3D
+                instances={scene.instances}
               assetsMap={assetsMap}
               selectedInstanceId={selectedInstanceId}
               selectedCatalogAsset={activeInspectedAsset}
@@ -6018,6 +7147,8 @@ export default function App() {
               environments={environments}
               isStudentMode={false}
               isNeuralGuideEnabled={isNeuralGuideEnabled}
+              isTeacherCameraDisabled={isTeacherCameraDisabled}
+              onTeacherCameraDisabledChange={handleTeacherCameraDisabledChange}
               toolMode={toolMode}
               viewMode={viewMode}
               showGrid={showGrid}
@@ -6036,6 +7167,8 @@ export default function App() {
               onQuickLabAction={handleQuickLabAction}
               onDeleteInstance={handleDeleteInstance}
               onUpdateInstanceState={handleUpdateInstanceState}
+              circuitWires={scene.circuitWires ?? []}
+              onUpdateCircuitWires={handleUpdateCircuitWires}
               onDispenseWaterVolume={handleDispenseWaterVolume}
               onContinuousPourTransfer={handleContinuousPourTransfer}
               onDropAssetIntoScene={(assetId, posM) =>
@@ -6051,9 +7184,15 @@ export default function App() {
               onResetScene={handleResetScene}
               onSelectEnvironment={handleSelectEnvironment}
               onNotify={notify}
+              toasts={toasts}
+              onDismissToast={(id) =>
+                setToasts((prev) => prev.filter((x) => x.id !== id))
+              }
             />
+            </Suspense>
 
             {!isViewportFullscreen && (
+              <Suspense fallback={null}>
               <BottomWorkspaceTray
                 experiments={experiments}
                 activeExperiment={activeExperiment}
@@ -6068,7 +7207,17 @@ export default function App() {
                 onStepChange={setCurrentStepIndex}
                 onSelectEnvironment={handleSelectEnvironment}
                 onAddAssetToScene={(assetId) => handleAddAssetToScene(assetId)}
+                // Vòng 11 (a): nút "Xác nhận số đọc" ở khay dưới — phát sự
+                // kiện để LabViewport3D (nơi giữ cameraRef) xử lý.
+                onConfirmVolumeReading={(cylInstanceId) =>
+                  window.dispatchEvent(
+                    new CustomEvent('openlab:confirm-volume-reading', {
+                      detail: { cylInstanceId },
+                    }),
+                  )
+                }
               />
+              </Suspense>
             )}
           </main>
 
@@ -6112,6 +7261,7 @@ export default function App() {
                   onDeleteInstance={handleDeleteInstance}
                 />
 
+                <Suspense fallback={null}>
                 <InspectorPanel
                   selectedInstance={selectedInstance}
                   selectedAsset={activeInspectedAsset}
@@ -6122,106 +7272,67 @@ export default function App() {
                   onAddAssetToScene={(assetId) => handleAddAssetToScene(assetId)}
                   onDeleteInstance={handleDeleteInstance}
                 />
+                </Suspense>
               </aside>
             ))}
         </div>
       )}
 
-      {/* Toast Feedback Notification — Nền trong suốt glassmorphism & Tự tắt sau 10s */}
-      {toast && (
-        <div
-          className={`fixed bottom-4 right-4 z-50 max-w-md rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.5)] px-4 py-3 flex items-center gap-3 text-sm backdrop-blur-2xl border transition-all duration-300 animate-in fade-in slide-in-from-bottom-2 ${
-            toast.tone === 'success'
-              ? 'bg-slate-950/45 border-emerald-500/40 text-emerald-100 shadow-[0_0_20px_rgba(16,185,129,0.15)]'
-              : toast.tone === 'warning'
-              ? 'bg-slate-950/45 border-amber-500/40 text-amber-100 shadow-[0_0_20px_rgba(245,158,11,0.15)]'
-              : toast.tone === 'error'
-              ? 'bg-slate-950/45 border-rose-500/40 text-rose-100 shadow-[0_0_20px_rgba(244,63,94,0.15)]'
-              : 'bg-slate-950/45 border-cyan-500/40 text-cyan-100 shadow-[0_0_20px_rgba(6,182,212,0.15)]'
-          }`}
-        >
-          {toast.tone === 'success' && (
-            <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-          )}
-          {toast.tone === 'warning' && (
-            <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
-          )}
-          {toast.tone === 'error' && (
-            <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0" />
-          )}
-          {toast.tone === 'info' && (
-            <Info className="w-5 h-5 text-cyan-400 shrink-0" />
-          )}
-          <span className="font-semibold text-slate-100 flex-1 leading-snug"><RichMathText text={toast.message} /></span>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 hover:text-white transition-all cursor-pointer shrink-0"
-          >
-            Đóng
-          </button>
-          {/* Thanh đếm ngược 8 giây tự tắt */}
-          <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-white/10 overflow-hidden rounded-b-2xl">
-            <div
-              key={toast.id}
-              className={`h-full ${
-                toast.tone === 'success'
-                  ? 'bg-emerald-400/80'
-                  : toast.tone === 'warning'
-                  ? 'bg-amber-400/80'
-                  : toast.tone === 'error'
-                  ? 'bg-rose-400/80'
-                  : 'bg-cyan-400/80'
-              }`}
-              style={{
-                animation: 'toastCountdown 8s linear forwards',
-              }}
-            />
-          </div>
-        </div>
-      )}
+      {/* Vòng 19 (2): toast đã chuyển vào hàng đợi Z2 của viewport
+          (LabViewport3D, tối đa 2, tự tắt 4 s/8 s) — không còn render ở góc
+          dưới-phải để tránh đè panel camera tay. */}
 
-      {/* Save & Open Project Modals (Kiểu 1) */}
-      <SaveProjectModal
-        isOpen={showSaveProjectModal}
-        onClose={() => setShowSaveProjectModal(false)}
-        scene={scene}
-        measurements={{
-          measuredMassG,
-          initialVolumeCm3,
-          finalVolumeCm3,
-          studentGuidedStep,
-        }}
-        onSaveSuccess={(saved) => {
-          setSavedProjectsCount(projectStorage.getCount());
-          notify(`Đã lưu bài thực hành "${saved.name}" thành công!`, 'success');
-        }}
-        isDarkMode={isDarkMode}
-      />
+      {/* Save & Open Project Modals (Kiểu 1) — Vòng 16 (Plan A): lazy,
+          bọc Suspense như SocraticTutorModal. */}
+      <Suspense fallback={null}>
+        <SaveProjectModal
+          isOpen={showSaveProjectModal}
+          onClose={() => setShowSaveProjectModal(false)}
+          scene={scene}
+          measurements={{
+            measuredMassG,
+            initialVolumeCm3,
+            finalVolumeCm3,
+            studentGuidedStep,
+          }}
+          onSaveSuccess={(saved) => {
+            setSavedProjectsCount(projectStorage.getCount());
+            notify(`Đã lưu bài thực hành "${saved.name}" thành công!`, 'success');
+          }}
+          isDarkMode={isDarkMode}
+        />
+      </Suspense>
 
-      <OpenProjectModal
-        isOpen={showOpenProjectModal}
-        onClose={() => setShowOpenProjectModal(false)}
-        onLoadProject={handleLoadSavedProject}
-        onProjectsCountChange={(cnt) => setSavedProjectsCount(cnt)}
-        isDarkMode={isDarkMode}
-      />
+      <Suspense fallback={null}>
+        <OpenProjectModal
+          isOpen={showOpenProjectModal}
+          onClose={() => setShowOpenProjectModal(false)}
+          onLoadProject={handleLoadSavedProject}
+          onProjectsCountChange={(cnt) => setSavedProjectsCount(cnt)}
+          isDarkMode={isDarkMode}
+        />
+      </Suspense>
 
       {/* Student Help Modal */}
       {showStudentHelpModal && (
-        <StudentHelpModal onClose={() => setShowStudentHelpModal(false)} />
+        <Suspense fallback={null}>
+          <StudentHelpModal onClose={() => setShowStudentHelpModal(false)} />
+        </Suspense>
       )}
 
       {/* Student Video Guide Modal */}
       {showVideoGuideModal && (
-        <StudentVideoGuideModal
+        <Suspense fallback={null}>
+          <StudentVideoGuideModal
           onClose={() => setShowVideoGuideModal(false)}
-          onRunAutoDemo={() => handleChangeStudentGuidedStep(3)}
-        />
+            onRunAutoDemo={() => handleChangeStudentGuidedStep(3)}
+          />
+        </Suspense>
       )}
 
       {/* Student Equipment Detail Modal (Includes Real Photo, 3-Way Icon/3D/Photo View & Direct Product Parameter Editor) */}
       {studentDetailModalAsset && (
+        <Suspense fallback={null}>
         <StudentEquipmentDetailModal
           asset={studentDetailModalAsset}
           initialEditMode={detailModalEditMode}
@@ -6270,10 +7381,12 @@ export default function App() {
             setPhotoUpdaterTargetAsset(targetAsset);
           }}
         />
+        </Suspense>
       )}
 
       {/* Modal Cập nhật Hình ảnh Thực tế (240×240, 1:1 contain) cho từng Thiết bị */}
       {photoUpdaterTargetAsset && (
+        <Suspense fallback={null}>
         <EquipmentRealPhotoUpdaterModal
           asset={photoUpdaterTargetAsset}
           onClose={() => setPhotoUpdaterTargetAsset(null)}
@@ -6290,11 +7403,13 @@ export default function App() {
             setStudentDetailModalAsset(asset);
           }}
         />
+        </Suspense>
       )}
 
       {/* 3D Optical Microscope Simulation Modal (KHTN THCS) */}
-      <MicroscopeSimulationModal
-        isOpen={showMicroscopeModal}
+      <Suspense fallback={null}>
+        <MicroscopeSimulationModal
+          isOpen={showMicroscopeModal}
         onClose={() => setShowMicroscopeModal(false)}
         initialObjectiveMag={
           (scene.instances.find(
@@ -6325,17 +7440,22 @@ export default function App() {
               ),
             }));
           }
-        }}
-      />
+          }}
+        />
+      </Suspense>
 
       {/* Sơ đồ Mạng Nơ-ron Thần kinh Thiết bị KHTN THCS & Causal Studio Modal */}
-      <NeuralDeviceNetworkModal
-        isOpen={showNeuralNetworkModal}
+      {showNeuralNetworkModal && !neuralModalMinimized && (
+      <Suspense fallback={null}>
+        <NeuralDeviceNetworkModal
+          isOpen={showNeuralNetworkModal}
         initialDeviceId={neuralModalTargetDeviceId}
         onClose={() => {
           setShowNeuralNetworkModal(false);
           setNeuralModalTargetDeviceId(null);
+          setNeuralModalMinimized(false);
         }}
+        onMinimize={() => setNeuralModalMinimized(true)}
         onSelectDevice={(deviceId, targetPos) => {
           const node = neuralConnectionEngine.getNode(deviceId);
           const targetAssetId = node?.assetId || deviceId;
@@ -6355,16 +7475,70 @@ export default function App() {
           notify(`⚡ Đã đưa toàn bộ ${cluster.deviceIds.length} thiết bị bài "${cluster.title}" ra bàn 3D!`, 'success');
         }}
         activeSceneDeviceIds={scene.instances.map((i) => i.assetId)}
-      />
+        />
+      </Suspense>
+      )}
 
       {/* Mạng Nơ-ron Nhận thức 3 Tầng: Trợ lý Socratic chẩn đoán ngộ nhận tư duy */}
-      <SocraticTutorModal />
+      <Suspense fallback={null}>
+        <SocraticTutorModal />
+      </Suspense>
 
-      {/* Lăng kính Đa thang đo Vi mô (Micro-Macro Lens Modal) */}
-      <MicroMacroLensModal
-        isOpen={showMicroMacroModal}
-        onClose={() => setShowMicroMacroModal(false)}
-      />
+      {/* Lăng kính Đa thang đo Vi mô (Micro-Macro Lens Modal) — Vòng 16 (Plan A): lazy. */}
+      {showMicroMacroModal && !lensMinimized && (
+      <Suspense fallback={null}>
+        <MicroMacroLensModal
+          isOpen={showMicroMacroModal}
+          onClose={() => {
+            setShowMicroMacroModal(false);
+            setLensMinimized(false);
+          }}
+          onMinimize={() => setLensMinimized(true)}
+        />
+      </Suspense>
+      )}
+
+      {/* Vòng 19 (§6.8): pill của các modal không chặn đã thu nhỏ — xếp dọc
+          góc phải-trên (Z3), bấm để mở lại, ✕ để đóng hẳn. */}
+      {(showCurriculumMap && curriculumMinimized) ||
+      (showNeuralNetworkModal && neuralModalMinimized) ||
+      (showMicroMacroModal && lensMinimized) ? (
+        <div className="fixed top-16 right-3 z-40 flex flex-col gap-2 items-end">
+          {showCurriculumMap && curriculumMinimized && (
+            <MinimizedModalPill
+              title={t('curriculum.title')}
+              onRestore={() => setCurriculumMinimized(false)}
+              onClose={() => {
+                setShowCurriculumMap(false);
+                setCurriculumMinimized(false);
+              }}
+              className="relative"
+            />
+          )}
+          {showNeuralNetworkModal && neuralModalMinimized && (
+            <MinimizedModalPill
+              title={t('layout.modalNeuralTitle')}
+              onRestore={() => setNeuralModalMinimized(false)}
+              onClose={() => {
+                setShowNeuralNetworkModal(false);
+                setNeuralModalMinimized(false);
+              }}
+              className="relative"
+            />
+          )}
+          {showMicroMacroModal && lensMinimized && (
+            <MinimizedModalPill
+              title={t('layout.modalLensTitle')}
+              onRestore={() => setLensMinimized(false)}
+              onClose={() => {
+                setShowMicroMacroModal(false);
+                setLensMinimized(false);
+              }}
+              className="relative"
+            />
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

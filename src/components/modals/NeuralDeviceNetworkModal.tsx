@@ -16,11 +16,17 @@ import { PHYSICAL_LAW_MAPPINGS } from '../../domain/neuralConnectionEngine';
 import { EquipmentThumbnailSvg } from '../common/EquipmentThumbnailSvg';
 import { ProceduralArchetype } from '../../domain/types';
 import { MathFormula, RichMathText } from '../common/MathFormula';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 export interface NeuralDeviceNetworkModalProps {
   isOpen: boolean;
   initialDeviceId?: string | null;
   onClose: () => void;
+  /**
+   * Vòng 19 (§6.8): modal không chặn → nút thu nhỏ thành pill (Z3), bấm để
+   * mở lại. Không truyền = không có nút thu nhỏ (hành vi cũ).
+   */
+  onMinimize?: () => void;
   onSelectDevice?: (deviceId: string, positionM?: [number, number, number]) => void;
   onTriggerMacroCluster?: (cluster: ExperimentMacroCluster) => void;
   activeSceneDeviceIds?: string[];
@@ -414,10 +420,12 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
   isOpen,
   initialDeviceId,
   onClose,
+  onMinimize,
   onSelectDevice,
   onTriggerMacroCluster,
   activeSceneDeviceIds = []
 }) => {
+  const { t } = useLanguage();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // States
@@ -2025,6 +2033,19 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
             >
               <span>{isFullScreen ? '🗗' : '⛶'}</span>
             </button>
+
+            {/* Vòng 19 (§6.8): nút thu nhỏ thành pill (Z3) — modal không chặn. */}
+            {onMinimize ? (
+              <button
+                type="button"
+                onClick={onMinimize}
+                aria-label={t('layout.minimize')}
+                title={t('layout.minimize')}
+                className="px-2.5 py-1 rounded-lg bg-[#10223D] hover:bg-[#163056] border border-[#41D9F5]/45 text-[#E8F2FF] font-bold text-xs flex items-center justify-center transition-all hover:scale-105 active:scale-95 cursor-pointer shrink-0"
+              >
+                <span className="text-xs leading-none">—</span>
+              </button>
+            ) : null}
 
             {/* 6. NÚT ĐÓNG MẠNG LƯỚI TINH GỌN */}
             <button

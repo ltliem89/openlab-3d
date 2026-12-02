@@ -5,7 +5,9 @@ import {
   SpecimenDefinition,
   SpecimenCategory,
   StructureAnnotation,
+  specimenDisplayName,
 } from '../../data/microscopeSpecimenCatalog';
+import { useLanguage } from '../../i18n/LanguageContext';
 import { MicroscopeSpecimenSvgRenderer } from './MicroscopeSpecimenSvgRenderer';
 import { labSoundEngine } from '../../three-runtime/LabSoundEngine';
 import {
@@ -62,6 +64,10 @@ export const MicroscopeSimulationModal: React.FC<
   onSyncWith3DScene,
 }) => {
   // 1. Trạng thái mẫu vật
+  // Vòng 16 §5 (3): tên tiêu bản hiển thị theo ngôn ngữ hiện tại
+  // (specimenDisplayName — nameEn khi lang === 'en'). Tên chú thích
+  // annotation (nameVi) ĐỂ LẠI Vòng 17.
+  const { lang } = useLanguage();
   const [selectedSpecimenId, setSelectedSpecimenId] = useState<string>(initialSpecimenId);
   const [selectedCategory, setSelectedCategory] = useState<SpecimenCategory | 'all'>('all');
   const [activeAnnotation, setActiveAnnotation] = useState<StructureAnnotation | null>(null);
@@ -309,7 +315,7 @@ export const MicroscopeSimulationModal: React.FC<
   const handleCaptureSnapshot = () => {
     if (!isMuted) labSoundEngine.play('camera-shutter', 0.95);
     const timeStr = new Date().toLocaleTimeString('vi-VN');
-    const toastMsg = `Đã chụp ảnh tiêu bản ${currentSpecimen.nameVi} ở ${totalMagnification}× (${timeStr})`;
+    const toastMsg = `Đã chụp ảnh tiêu bản ${specimenDisplayName(currentSpecimen, lang)} ở ${totalMagnification}× (${timeStr})`;
     setSnapshotToast(toastMsg);
     setTimeout(() => setSnapshotToast(null), 3500);
   };
@@ -353,7 +359,7 @@ export const MicroscopeSimulationModal: React.FC<
               </div>
               <div className="text-[11px] text-slate-400 flex items-center gap-2">
                 <span>Mẫu vật:</span>
-                <span className="font-bold text-amber-300">{currentSpecimen.nameVi}</span>
+                <span className="font-bold text-amber-300">{specimenDisplayName(currentSpecimen, lang)}</span>
                 <span className="italic text-slate-400">({currentSpecimen.scientificName})</span>
               </div>
             </div>
@@ -488,7 +494,7 @@ export const MicroscopeSimulationModal: React.FC<
                     <div className="flex items-start justify-between gap-1.5">
                       <div className="min-w-0 flex-1">
                         <div className="text-[12.5px] font-black text-white truncate">
-                          {spc.nameVi}
+                          {specimenDisplayName(spc, lang)}
                         </div>
                         <div className="text-[10px] font-mono italic text-slate-400 truncate">
                           {spc.scientificName}
@@ -708,7 +714,7 @@ export const MicroscopeSimulationModal: React.FC<
                   type="button"
                   onClick={handleAutoFocus}
                   className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-slate-950 text-[11px] font-black flex items-center gap-1.5 transition-all cursor-pointer shadow-xs"
-                  title={`Đưa bàn kính về đúng tiêu cự chuẩn ${targetFocusZ.toFixed(2)} mm của ${currentSpecimen.nameVi}`}
+                  title={`Đưa bàn kính về đúng tiêu cự chuẩn ${targetFocusZ.toFixed(2)} mm của ${specimenDisplayName(currentSpecimen, lang)}`}
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Nét chuẩn</span>
@@ -1033,7 +1039,7 @@ export const MicroscopeSimulationModal: React.FC<
               <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1 custom-scrollbar text-xs">
                 <div>
                   <div className="font-black text-amber-300 text-[13px]">
-                    {currentSpecimen.nameVi}
+                    {specimenDisplayName(currentSpecimen, lang)}
                   </div>
                   <div className="italic text-slate-400 text-[11px]">
                     {currentSpecimen.scientificName}
@@ -1106,7 +1112,7 @@ export const MicroscopeSimulationModal: React.FC<
                     Quy trình làm tiêu bản hiển vi KHTN THCS
                   </div>
                   <div className="text-xs text-amber-300 font-bold">
-                    Mẫu: {currentSpecimen.nameVi} ({currentSpecimen.stainTypeVi})
+                    Mẫu: {specimenDisplayName(currentSpecimen, lang)} ({currentSpecimen.stainTypeVi})
                   </div>
                 </div>
               </div>
@@ -1171,7 +1177,7 @@ export const MicroscopeSimulationModal: React.FC<
             <div className="flex items-start justify-between gap-1.5 border-b border-white/15 pb-1.5">
               <div>
                 <div className="text-[13px] font-black text-white">
-                  {hoveredSpecimen.spc.nameVi}
+                  {specimenDisplayName(hoveredSpecimen.spc, lang)}
                 </div>
                 <div className="text-[10.5px] font-mono italic text-[#7DD3FC]">
                   {hoveredSpecimen.spc.scientificName}

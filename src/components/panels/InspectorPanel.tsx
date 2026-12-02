@@ -8,10 +8,16 @@ import {
 } from '../../domain/types';
 import { BehaviorRegistry } from '../../three-runtime/BehaviorRegistry';
 import { DeviceControlInspector } from './DeviceControlInspector';
+// Vòng 6 (C): SI/GUM — U95 cho 3 số đo thí điểm (BAL / CYL / VOL-DMM).
+import {
+  pilotFormattedReading,
+  pilotUncertainty,
+} from '../../core-physics/measurementDisplay';
 import {
   MULTI_SOURCE_EQUIPMENT_DOSSIERS,
   EQUIPMENT_FUNCTIONAL_AND_ENV_AUDITS,
 } from '../../data/multiSourceEquipmentDossier';
+import { formatLocalizedNumber, useLanguage } from '../../i18n/LanguageContext';
 import {
   Info,
   Box,
@@ -55,13 +61,13 @@ interface InspectorPanelProps {
   onDeleteInstance: (instanceId: string) => void;
 }
 
-const TABS: Array<{ id: InspectorTabId; label: string; icon: React.ReactNode }> = [
-  { id: 'overview', label: '1. Tổng quan', icon: <Info className="w-3.5 h-3.5" /> },
-  { id: 'geometry', label: '2. Hình học 3D', icon: <Box className="w-3.5 h-3.5" /> },
-  { id: 'scientific', label: '3. Khoa học', icon: <FlaskConical className="w-3.5 h-3.5" /> },
-  { id: 'measurement', label: '4. Đo lường', icon: <Gauge className="w-3.5 h-3.5" /> },
-  { id: 'behaviors', label: '5. Hành vi', icon: <Cpu className="w-3.5 h-3.5" /> },
-  { id: 'provenance', label: '6. Phiên bản', icon: <History className="w-3.5 h-3.5" /> },
+const TABS: Array<{ id: InspectorTabId; key: string; icon: React.ReactNode }> = [
+  { id: 'overview', key: 'insp.tab.overview', icon: <Info className="w-3.5 h-3.5" /> },
+  { id: 'geometry', key: 'insp.tab.geometry', icon: <Box className="w-3.5 h-3.5" /> },
+  { id: 'scientific', key: 'insp.tab.scientific', icon: <FlaskConical className="w-3.5 h-3.5" /> },
+  { id: 'measurement', key: 'insp.tab.measurement', icon: <Gauge className="w-3.5 h-3.5" /> },
+  { id: 'behaviors', key: 'insp.tab.behaviors', icon: <Cpu className="w-3.5 h-3.5" /> },
+  { id: 'provenance', key: 'insp.tab.provenance', icon: <History className="w-3.5 h-3.5" /> },
 ];
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
@@ -74,6 +80,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onAddAssetToScene,
   onDeleteInstance,
 }) => {
+  const { lang, t } = useLanguage();
   const [activeTab, setActiveTab] = useState<InspectorTabId>('overview');
   const [showRawManifest, setShowRawManifest] = useState<boolean>(false);
 
@@ -82,26 +89,26 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       case 'verified':
         return (
           <span className="text-emerald-400 font-medium">
-            Đã kiểm chứng thực nghiệm
+            {t('insp.prov.verified')}
           </span>
         );
       case 'measured':
         return (
           <span className="text-cyan-400 font-medium">
-            Đã đo mẫu (Chờ hội đồng duyệt)
+            {t('insp.prov.measured')}
           </span>
         );
       case 'reported':
         return (
           <span className="text-amber-300 font-medium">
-            Do người tạo cung cấp
+            {t('insp.prov.reported')}
           </span>
         );
       case 'illustrative':
       default:
         return (
           <span className="text-amber-400 font-semibold">
-            DỮ LIỆU MINH HỌA (Mẫu)
+            {t('insp.prov.illustrative')}
           </span>
         );
     }
@@ -113,14 +120,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         return (
           <span className="text-emerald-400 flex items-center gap-1 font-medium">
             <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Đã xác minh</span>
+            <span>{t('insp.verif.verified')}</span>
           </span>
         );
       case 'partially-verified':
         return (
           <span className="text-amber-400 flex items-center gap-1 font-medium">
             <AlertCircle className="w-3.5 h-3.5" />
-            <span>Xác minh một phần</span>
+            <span>{t('insp.verif.partial')}</span>
           </span>
         );
       case 'not-verified':
@@ -128,7 +135,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         return (
           <span className="text-slate-400 flex items-center gap-1">
             <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
-            <span>Chưa kiểm chứng đo lường</span>
+            <span>{t('insp.verif.none')}</span>
           </span>
         );
     }
@@ -139,7 +146,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       return (
         <div className="py-1.5 border-b border-slate-800/70 flex items-center justify-between text-xs">
           <span className="text-slate-400">{label}</span>
-          <span className="text-slate-500 font-mono">Chưa xác định</span>
+          <span className="text-slate-400 font-mono">{t('insp.notDetermined')}</span>
         </div>
       );
     }
@@ -158,7 +165,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
         </div>
         <div className="flex items-center justify-between text-[11px]">
-          <span className="text-slate-500">Nguồn dữ liệu:</span>
+          <span className="text-slate-400">{t('insp.dataSource')}</span>
           {renderProvenanceStatusText(q.status)}
         </div>
         {q.notes && <p className="text-[11px] text-slate-400 italic">{q.notes}</p>}
@@ -166,14 +173,30 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     );
   };
 
+  // Vòng 6 (C): số đo thí điểm kèm U95 — U95 của một lần đọc (uA = 0) không
+  // phụ thuộc giá trị đọc, nên tab Đo lường (mức asset) tính với giá trị 0;
+  // dòng dưới số đọc (tab Hành vi) dùng số đọc trực tiếp của instance.
+  const pilotU95 =
+    selectedAsset !== null
+      ? pilotUncertainty(selectedAsset.assetId, 0)
+      : null;
+  const pilotLiveReading =
+    selectedAsset !== null && selectedInstance !== null
+      ? pilotFormattedReading(
+          selectedAsset.assetId,
+          selectedInstance.instanceState as unknown as Record<string, unknown>,
+          lang,
+        )
+      : null;
+
   if (!selectedAsset) {
     return (
       <div className="flex-1 p-4 flex flex-col items-center justify-center text-center bg-[#0E1420]">
         <p className="text-xs font-semibold text-slate-300">
-          Chưa chọn tài sản hoặc đối tượng
+          {t('insp.emptyTitle')}
         </p>
-        <p className="text-[11px] text-slate-500 mt-1 max-w-xs">
-          Hãy nhấp vào một thiết bị trong Viewport 3D, cây đối tượng hoặc danh sách Asset Explorer để kiểm tra 6 lớp thông số.
+        <p className="text-[11px] text-slate-400 mt-1 max-w-xs">
+          {t('insp.emptyHint')}
         </p>
       </div>
     );
@@ -190,10 +213,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <span aria-hidden="true">·</span>
               <span>v{selectedAsset.assetVersion}</span>
               <span aria-hidden="true">·</span>
-              <span>{selectedInstance ? 'Instance trong cảnh' : 'Tài sản thư viện'}</span>
+              <span>{selectedInstance ? t('insp.inScene') : t('insp.libraryAsset')}</span>
             </div>
             <h3 className="text-sm font-bold text-slate-100 mt-0.5 truncate">
-              {selectedInstance?.customLabel || selectedAsset.name.vi}
+              {selectedInstance?.customLabel || selectedAsset.name[lang]}
             </h3>
             <p className="text-[11px] text-slate-400 truncate">
               {selectedAsset.name.en}
@@ -205,10 +228,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               type="button"
               onClick={() => onDeleteInstance(selectedInstance.instanceId)}
               className="px-2 py-1 text-[11px] font-medium text-rose-300 bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/30 rounded flex items-center gap-1 shrink-0"
-              title="Gỡ instance này khỏi cảnh (Không xóa tài sản gốc)"
+              title={t('insp.removeTitle')}
             >
               <Trash2 className="w-3 h-3" />
-              <span>Gỡ khỏi cảnh</span>
+              <span>{t('insp.removeFromScene')}</span>
             </button>
           ) : (
             <button
@@ -217,28 +240,28 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               className="px-2.5 py-1 text-[11px] font-semibold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded flex items-center gap-1 shrink-0"
             >
               <Plus className="w-3 h-3" />
-              <span>Thêm vào cảnh</span>
+              <span>{t('insp.addToScene')}</span>
             </button>
           )}
         </div>
 
         {/* 6 Inspector Tabs Grid */}
         <div className="grid grid-cols-3 gap-1 mt-2.5 bg-[#090D16] p-1 rounded border border-slate-800">
-          {TABS.map((t) => {
-            const isActive = activeTab === t.id;
+          {TABS.map((tab) => {
+            const isActive = activeTab === tab.id;
             return (
               <button
-                key={t.id}
+                key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(t.id)}
+                onClick={() => setActiveTab(tab.id)}
                 className={`px-2 py-1 text-[11px] font-medium rounded flex items-center gap-1 transition-colors whitespace-nowrap truncate ${
                   isActive
                     ? 'bg-slate-800 text-cyan-300 font-semibold border border-cyan-500/30'
                     : 'text-slate-400 hover:text-slate-200 border border-transparent'
                 }`}
               >
-                {t.icon}
-                <span className="truncate">{t.label}</span>
+                {tab.icon}
+                <span className="truncate">{t(tab.key)}</span>
               </button>
             );
           })}
@@ -252,15 +275,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <div className="space-y-3">
             <div className="p-2.5 rounded bg-[#0B0F17] border border-slate-800 space-y-1.5">
               <div className="text-[11px] font-semibold text-slate-400">
-                Mô tả công dụng khoa học
+                {t('insp.sciDesc')}
               </div>
               <p className="text-xs text-slate-200 leading-relaxed">
                 {selectedAsset.summary}
               </p>
               <div className="pt-1.5 border-t border-slate-800/80 flex items-center flex-wrap gap-1.5 text-[11px] text-slate-400 font-mono">
-                <span>Loại: {selectedAsset.kind === 'equipment' ? 'Thiết bị' : 'Vật mẫu'}</span>
+                <span>{t('insp.kind', { kind: selectedAsset.kind === 'equipment' ? t('insp.kindEquipment') : t('insp.kindSpecimen') })}</span>
                 <span>·</span>
-                <span>Môn: {selectedAsset.subject.toUpperCase()}</span>
+                <span>{t('insp.subjectLabel')} {selectedAsset.subject.toUpperCase()}</span>
                 <span>·</span>
                 <span>Tags: {selectedAsset.tags.join(', ')}</span>
               </div>
@@ -271,19 +294,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-bold text-cyan-300 flex items-center gap-1.5">
                     <Globe className="w-3.5 h-3.5 text-cyan-400" />
-                    <span>Tổng hợp Kích thước & 5 Nguồn Web Kiểm chứng</span>
+                    <span>{t('insp.dossierTitle')}</span>
                   </span>
                   <span className="px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/40 text-[10px] font-mono text-emerald-300">
-                    5/5 Nguồn
+                    {t('insp.dossierSources')}
                   </span>
                 </div>
                 <div className="text-[11px] font-mono text-slate-200 bg-slate-900/80 p-2 rounded border border-slate-800">
                   <div>
-                    <span className="text-slate-400">Kích thước: </span>
+                    <span className="text-slate-400">{t('insp.dimensions')}</span>
                     {MULTI_SOURCE_EQUIPMENT_DOSSIERS[selectedAsset.assetId].exactDimensionsSpec}
                   </div>
                   <div className="mt-1 text-cyan-300">
-                    <span className="text-slate-400">Thông số: </span>
+                    <span className="text-slate-400">{t('insp.specs')}</span>
                     {MULTI_SOURCE_EQUIPMENT_DOSSIERS[selectedAsset.assetId].weightOrCapacitySpec}
                   </div>
                 </div>
@@ -313,7 +336,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 {EQUIPMENT_FUNCTIONAL_AND_ENV_AUDITS[selectedAsset.assetId] && (
                   <div className="pt-2 border-t border-slate-800 space-y-1.5">
                     <div className="text-[11px] font-bold text-emerald-400">
-                      Kiểm chứng Hiển thị 360° & Tương tác Vật lý:
+                      {t('insp.auditTitle')}
                     </div>
                     <div className="p-2 rounded bg-slate-900/90 border border-cyan-500/30 text-[11px] text-slate-200 leading-snug">
                       <span className="text-cyan-400 font-semibold">360° Readout: </span>
@@ -342,19 +365,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <div className="p-2.5 rounded bg-[#0B0F17] border border-slate-800 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-cyan-300">
-                    Bố trí SceneInstance ({selectedInstance.instanceId})
+                    {t('insp.layout', { id: selectedInstance.instanceId })}
                   </span>
                   <span className="text-[10px] font-mono text-slate-400">
-                    Độc lập với tài sản gốc
+                    {t('insp.independent')}
                   </span>
                 </div>
 
                 {/* Position X (m) */}
                 <div>
                   <div className="flex justify-between text-[11px] font-mono mb-1">
-                    <span className="text-slate-400">Tọa độ X (Trái / Phải bàn):</span>
+                    <span className="text-slate-400">{t('insp.coordX')}</span>
                     <span className="text-slate-200 tabular-nums">
-                      {selectedInstance.transform.positionM[0].toFixed(3)} m
+                      {formatLocalizedNumber(selectedInstance.transform.positionM[0], 3, lang)} m
                     </span>
                   </div>
                   <input
@@ -383,9 +406,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 {/* Position Z (m) */}
                 <div>
                   <div className="flex justify-between text-[11px] font-mono mb-1">
-                    <span className="text-slate-400">Tọa độ Z (Trước / Sau bàn):</span>
+                    <span className="text-slate-400">{t('insp.coordZ')}</span>
                     <span className="text-slate-200 tabular-nums">
-                      {selectedInstance.transform.positionM[2].toFixed(3)} m
+                      {formatLocalizedNumber(selectedInstance.transform.positionM[2], 3, lang)} m
                     </span>
                   </div>
                   <input
@@ -414,7 +437,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 {/* Rotation Y (deg) */}
                 <div>
                   <div className="flex justify-between text-[11px] font-mono mb-1">
-                    <span className="text-slate-400">Góc xoay trục Y:</span>
+                    <span className="text-slate-400">{t('insp.rotY')}</span>
                     <span className="text-slate-200 tabular-nums">
                       {Math.round(
                         (selectedInstance.transform.rotationRad[1] * 180) / Math.PI,
@@ -447,12 +470,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 {/* Display Scale (View-only magnification) */}
                 <div className="pt-2 border-t border-slate-800/80">
                   <div className="flex justify-between text-[11px] font-mono mb-1">
-                    <span className="text-slate-400">Tỷ lệ hiển thị (displayScale):</span>
+                    <span className="text-slate-400">{t('insp.displayScale')}</span>
                     <span className="text-amber-300 tabular-nums">
-                      {selectedInstance.transform.displayScale[0].toFixed(2)}×{' '}
+                      {formatLocalizedNumber(selectedInstance.transform.displayScale[0], 2, lang)}×{' '}
                       {selectedInstance.transform.displayScale[0] !== 1
-                        ? '(Phóng đại thị giác)'
-                        : '(Kích thước thực 1:1)'}
+                        ? t('insp.magnified')
+                        : t('insp.realSize')}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -482,7 +505,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
             ) : (
               <div className="p-2.5 rounded bg-slate-900/80 border border-slate-800 text-slate-400 text-[11px]">
-                Bạn đang xem thông tin tài sản gốc trong thư viện. Nhấn <strong>"Thêm vào cảnh"</strong> để tạo một instance riêng trên bàn thí nghiệm 3D.
+                {t('insp.libNote', { add: t('insp.addToScene') })}
               </div>
             )}
           </div>
@@ -493,29 +516,29 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <div className="space-y-3">
             <div className="p-2.5 rounded bg-[#0B0F17] border border-slate-800 space-y-2">
               <div className="text-xs font-semibold text-slate-200">
-                Thông số Hình học & Tệp 3D (Lớp 1)
+                {t('insp.geomTitle')}
               </div>
               <div className="grid grid-cols-2 gap-2 text-[11px]">
                 <div>
-                  <span className="text-slate-500 block">Định dạng mô hình</span>
+                  <span className="text-slate-400 block">{t('insp.modelFormat')}</span>
                   <span className="font-mono text-slate-200">
                     {selectedAsset.geometry.modelFormat}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Phiên bản tệp 3D</span>
+                  <span className="text-slate-400 block">{t('insp.fileVersion')}</span>
                   <span className="font-mono text-slate-200">
                     v{selectedAsset.geometry.modelFileVersion}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Trục hướng lên / Điểm gốc</span>
+                  <span className="text-slate-400 block">{t('insp.upAxis')}</span>
                   <span className="font-mono text-slate-200">
                     {selectedAsset.geometry.upAxis}-Up · {selectedAsset.geometry.anchor}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Số đa giác / Vật liệu</span>
+                  <span className="text-slate-400 block">{t('insp.polyMat')}</span>
                   <span className="font-mono text-slate-200 tabular-nums">
                     {selectedAsset.geometry.triangleCount.toLocaleString()} tris ·{' '}
                     {selectedAsset.geometry.materialCount} PBR
@@ -523,7 +546,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
               </div>
               <div className="pt-1.5 border-t border-slate-800/80 text-[11px]">
-                <span className="text-slate-500 block">Đường dẫn gói mô hình (modelUri):</span>
+                <span className="text-slate-400 block">{t('insp.modelUri')}</span>
                 <code className="text-cyan-300 break-all">
                   {selectedAsset.geometry.modelUri}
                 </code>
@@ -532,20 +555,20 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
             <div className="p-2.5 rounded bg-[#0B0F17] border border-slate-800 space-y-1">
               <div className="text-xs font-semibold text-slate-200 mb-1">
-                Kích thước tham chiếu & Bounding Box
+                {t('insp.bboxTitle')}
               </div>
-              {renderQuantityRow('Chiều cao (Height)', selectedAsset.geometry.dimensions.height)}
+              {renderQuantityRow(t('insp.height'), selectedAsset.geometry.dimensions.height)}
               {renderQuantityRow(
-                'Chiều rộng / Đường kính ngoài',
+                t('insp.width'),
                 selectedAsset.geometry.dimensions.widthOrDiameter,
               )}
               {selectedAsset.geometry.dimensions.depth &&
-                renderQuantityRow('Chiều sâu (Depth)', selectedAsset.geometry.dimensions.depth)}
+                renderQuantityRow(t('insp.depth'), selectedAsset.geometry.dimensions.depth)}
             </div>
 
             <div className="p-2.5 rounded bg-[#0B0F17] border border-slate-800 space-y-1.5">
               <div className="text-xs font-semibold text-slate-200">
-                Quy ước các Node đặt tên trong mô hình ({selectedAsset.geometry.namedNodes.length})
+                {t('insp.namedNodes', { count: selectedAsset.geometry.namedNodes.length })}
               </div>
               <div className="space-y-1">
                 {selectedAsset.geometry.namedNodes.map((node) => (
@@ -555,7 +578,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   >
                     <div className="flex items-center justify-between font-mono">
                       <span className="text-cyan-300 font-semibold">{node.nodeName}</span>
-                      <span className="text-slate-500">{node.role}</span>
+                      <span className="text-slate-400">{node.role}</span>
                     </div>
                     <p className="text-slate-400 mt-0.5">{node.description}</p>
                   </div>
@@ -572,47 +595,47 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <div className="p-2.5 rounded bg-amber-950/35 border border-amber-500/40 text-[11px] text-amber-200 space-y-1">
               <div className="font-semibold flex items-center gap-1.5 text-amber-300">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>Nguyên tắc minh bạch dữ liệu khoa học</span>
+                <span>{t('insp.sciBannerTitle')}</span>
               </div>
               <p className="text-amber-200/90 leading-relaxed">
-                Mô hình 3D hiển thị trực quan không đồng nghĩa thông số vật lý đã được hiệu chuẩn. Mọi đại lượng dưới đây đều ghi rõ trạng thái: <strong>Dữ liệu minh họa</strong>, <strong>Do người tạo cung cấp</strong> hoặc <strong>Đã kiểm chứng</strong>.
+                {t('insp.sciBody', { ill: t('insp.status.illustrative'), rep: t('insp.status.reported'), ver: t('insp.status.verified') })}
               </p>
             </div>
 
             <div className="p-2.5 rounded bg-[#0B0F17] border border-slate-800 space-y-1">
               <div className="text-xs font-semibold text-slate-200 mb-1">
-                Vật liệu & Đặc tính Vật lý (Lớp 2)
+                {t('insp.matTitle')}
               </div>
               <div className="py-2 border-b border-slate-800/70 space-y-1">
-                <span className="text-slate-400 block text-[11px]">Vật liệu chế tạo:</span>
+                <span className="text-slate-400 block text-[11px]">{t('insp.material')}</span>
                 <span className="text-slate-100 font-medium block">
                   {selectedAsset.scientificProperties.material.value}
                 </span>
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-500">Độ tin cậy:</span>
+                  <span className="text-slate-400">{t('insp.reliability')}</span>
                   {renderProvenanceStatusText(selectedAsset.scientificProperties.material.status)}
                 </div>
               </div>
 
               {renderQuantityRow(
-                'Khối lượng tham chiếu (m)',
+                t('insp.refMass'),
                 selectedAsset.scientificProperties.referenceMass,
               )}
               {renderQuantityRow(
-                'Thể tích tham chiếu (V)',
+                t('insp.refVolume'),
                 selectedAsset.scientificProperties.referenceVolume,
               )}
               {renderQuantityRow(
-                'Khối lượng riêng tham chiếu (ρ)',
+                t('insp.refDensity'),
                 selectedAsset.scientificProperties.referenceDensity,
               )}
               {renderQuantityRow(
-                'Dung tích danh định',
+                t('insp.capacity'),
                 selectedAsset.scientificProperties.capacity,
               )}
               {selectedAsset.scientificProperties.focalLength &&
                 renderQuantityRow(
-                  'Tiêu cự danh định (f)',
+                  t('insp.focalLength'),
                   selectedAsset.scientificProperties.focalLength,
                 )}
             </div>
@@ -621,10 +644,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             {selectedAsset.scientificProperties.internalCavity && (
               <div className="p-2.5 rounded bg-[#0B0F17] border border-slate-800 space-y-1.5">
                 <div className="text-xs font-semibold text-slate-200">
-                  Cấu trúc đặc / Khoang rỗng bên trong
+                  {t('insp.cavityTitle')}
                 </div>
                 <div className="text-[11px] text-slate-300">
-                  Trạng thái:{' '}
+                  {t('insp.cavityState')}
                   <strong
                     className={
                       selectedAsset.scientificProperties.internalCavity.isHollow
@@ -633,18 +656,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     }
                   >
                     {selectedAsset.scientificProperties.internalCavity.isHollow
-                      ? 'Vật rỗng (Có khoang chứa khí bên trong)'
-                      : 'Vật rắn đặc đồng nhất'}
+                      ? t('insp.hollow')
+                      : t('insp.solid')}
                   </strong>
                 </div>
                 {selectedAsset.scientificProperties.internalCavity.cavityVolume &&
                   renderQuantityRow(
-                    'Thể tích khoang rỗng',
+                    t('insp.cavityVolume'),
                     selectedAsset.scientificProperties.internalCavity.cavityVolume,
                   )}
                 {selectedAsset.scientificProperties.internalCavity.wallThickness &&
                   renderQuantityRow(
-                    'Bề dày thành vật',
+                    t('insp.wallThickness'),
                     selectedAsset.scientificProperties.internalCavity.wallThickness,
                   )}
               </div>
@@ -658,38 +681,52 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <div className="p-2.5 rounded bg-[#0B0F17] border border-slate-800 space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-200">
-                  Hồ sơ Đo lường & Hiệu chuẩn
+                  {t('insp.measureTitle')}
                 </span>
                 <span className="text-[11px] font-mono text-cyan-400">
                   {selectedAsset.measurementMetadata.isMeasuringInstrument
-                    ? 'Thiết bị đo'
-                    : 'Dụng cụ / Vật mẫu'}
+                    ? t('insp.measuring')
+                    : t('insp.toolSpecimen')}
                 </span>
               </div>
 
               {renderQuantityRow(
-                'Giới hạn đo dưới (Min)',
+                t('insp.rangeMin'),
                 selectedAsset.measurementMetadata.rangeMin,
               )}
               {renderQuantityRow(
-                'Giới hạn đo trên (GHĐ / Max)',
+                t('insp.rangeMax'),
                 selectedAsset.measurementMetadata.rangeMax,
               )}
               {renderQuantityRow(
-                'Độ chia nhỏ nhất (ĐCNN)',
+                t('insp.leastCount'),
                 selectedAsset.measurementMetadata.leastCount,
               )}
 
+              {/* Vòng 6 (C): U95 cho 3 số đo thí điểm — tái dùng renderQuantityRow
+                  (hiển thị uncertainty). Chỉ hiện với BAL / CYL / VOL-DMM. */}
+              {pilotU95 &&
+                renderQuantityRow(t('insp.u95row'), {
+                  value: pilotU95.roundedU95,
+                  unit: pilotU95.unit,
+                  status:
+                    selectedAsset.assetId === 'OL3D-EQP-DMM-0001' ||
+                    selectedAsset.assetId === 'OL3D-EQP-VOL-0001'
+                      ? 'reported'
+                      : 'verified',
+                  notes: t('insp.u95notes', { source: pilotU95.sourceVi, raw: formatLocalizedNumber(pilotU95.rawU95, 4, lang) }),
+                })}
+
               <div className="py-1.5 border-b border-slate-800/70 flex items-center justify-between text-[11px]">
-                <span className="text-slate-400">Hỗ trợ chỉnh số 0 / Trừ bì (Tare):</span>
+                <span className="text-slate-400">{t('insp.tareSupport')}</span>
                 <span className="font-mono text-slate-200">
-                  {selectedAsset.measurementMetadata.zeroOffsetSupported ? 'Có' : 'Không'}
+                  {selectedAsset.measurementMetadata.zeroOffsetSupported ? t('insp.yes') : t('insp.no')}
                 </span>
               </div>
 
               {selectedAsset.measurementMetadata.referenceStandard && (
                 <div className="py-1.5 border-b border-slate-800/70 flex items-center justify-between text-[11px]">
-                  <span className="text-slate-400">Tiêu chuẩn tham chiếu:</span>
+                  <span className="text-slate-400">{t('insp.refStandard')}</span>
                   <span className="font-mono text-cyan-300">
                     {selectedAsset.measurementMetadata.referenceStandard}
                   </span>
@@ -698,7 +735,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
               {selectedAsset.measurementMetadata.calibrationMethod && (
                 <div className="pt-1.5 text-[11px] space-y-1">
-                  <span className="text-slate-400 block">Phương pháp đo & quy tắc đọc:</span>
+                  <span className="text-slate-400 block">{t('insp.calibMethod')}</span>
                   <p className="text-slate-200 leading-relaxed bg-[#090D16] p-2 rounded border border-slate-800">
                     {selectedAsset.measurementMetadata.calibrationMethod}
                   </p>
@@ -723,10 +760,25 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               />
             )}
 
+            {/* Vòng 6 (C): dòng "Độ không đảm bảo" dưới số đọc — 3 số đo thí điểm. */}
+            {pilotLiveReading && (
+              <div className="p-2.5 rounded bg-[#0B0F17] border border-slate-800 space-y-1">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-400">{t('insp.uncTitle')}</span>
+                  <span className="font-mono font-semibold text-cyan-300">
+                    {pilotLiveReading.text}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 italic">
+                  {t('insp.gumNote', { source: pilotLiveReading.sourceVi })}
+                </p>
+              </div>
+            )}
+
             {/* Capabilities List */}
             <div className="p-2.5 rounded bg-[#0B0F17] border border-slate-800 space-y-2">
               <div className="text-xs font-semibold text-slate-200">
-                Danh sách Capability đã đăng ký (Lớp 3)
+                {t('insp.capList')}
               </div>
               <div className="space-y-1.5">
                 {selectedAsset.capabilities.map((cap) => {
@@ -744,7 +796,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           {badge.label}
                         </span>
                       </div>
-                      <div className="text-[10px] font-mono text-slate-500">
+                      <div className="text-[10px] font-mono text-slate-400">
                         id: {cap.id} · module: {cap.behaviorModuleId || 'core'}
                       </div>
                     </div>
@@ -761,29 +813,29 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             {/* Multi-dimensional SemVer Table */}
             <div className="p-2.5 rounded bg-[#0B0F17] border border-slate-800 space-y-1.5">
               <div className="text-xs font-semibold text-slate-200">
-                Quản lý Phiên bản Độc lập (SemVer)
+                {t('insp.semverTitle')}
               </div>
               <div className="grid grid-cols-2 gap-2 text-[11px] pt-1">
                 <div className="p-1.5 rounded bg-[#090D16] border border-slate-800/80">
-                  <span className="text-slate-500 block">assetVersion</span>
+                  <span className="text-slate-400 block">assetVersion</span>
                   <span className="font-mono text-cyan-300 font-semibold">
                     {selectedAsset.assetVersion}
                   </span>
                 </div>
                 <div className="p-1.5 rounded bg-[#090D16] border border-slate-800/80">
-                  <span className="text-slate-500 block">modelFileVersion</span>
+                  <span className="text-slate-400 block">modelFileVersion</span>
                   <span className="font-mono text-slate-200">
                     {selectedAsset.geometry.modelFileVersion}
                   </span>
                 </div>
                 <div className="p-1.5 rounded bg-[#090D16] border border-slate-800/80">
-                  <span className="text-slate-500 block">manifestSchemaVersion</span>
+                  <span className="text-slate-400 block">manifestSchemaVersion</span>
                   <span className="font-mono text-slate-200">
                     {selectedAsset.manifestSchemaVersion}
                   </span>
                 </div>
                 <div className="p-1.5 rounded bg-[#090D16] border border-slate-800/80">
-                  <span className="text-slate-500 block">moduleApiVersion</span>
+                  <span className="text-slate-400 block">moduleApiVersion</span>
                   <span className="font-mono text-slate-200">
                     {selectedAsset.moduleApiVersion}
                   </span>
@@ -794,21 +846,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             {/* 3 Independent Verification Statuses */}
             <div className="p-2.5 rounded bg-[#0B0F17] border border-slate-800 space-y-2">
               <div className="text-xs font-semibold text-slate-200">
-                Ba lớp Kiểm chứng Độc lập
+                {t('insp.verifLayers')}
               </div>
               <div className="space-y-1.5 text-[11px]">
                 <div className="flex items-center justify-between py-1 border-b border-slate-800/70">
-                  <span className="text-slate-400">1. Trạng thái xuất bản tài sản:</span>
+                  <span className="text-slate-400">{t('insp.pubStatus')}</span>
                   <span className="font-mono text-emerald-400 uppercase">
                     {selectedAsset.validation.assetReviewStatus}
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-1 border-b border-slate-800/70">
-                  <span className="text-slate-400">2. Kiểm chứng hình học 3D:</span>
+                  <span className="text-slate-400">{t('insp.geomVerif')}</span>
                   {renderVerificationStatusLine(selectedAsset.validation.geometryStatus)}
                 </div>
                 <div className="flex items-center justify-between py-1 border-b border-slate-800/70">
-                  <span className="text-slate-400">3. Kiểm chứng đo lường khoa học:</span>
+                  <span className="text-slate-400">{t('insp.metroVerif')}</span>
                   {renderVerificationStatusLine(selectedAsset.validation.metrologyStatus)}
                 </div>
               </div>
@@ -822,26 +874,26 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             {/* Provenance & License */}
             <div className="p-2.5 rounded bg-[#0B0F17] border border-slate-800 space-y-1.5 text-[11px]">
               <div className="text-xs font-semibold text-slate-200">
-                Nguồn gốc & Bản quyền
+                {t('insp.originTitle')}
               </div>
               <div className="flex justify-between py-1 border-b border-slate-800/70">
-                <span className="text-slate-400">Tác giả / Nhóm tạo:</span>
+                <span className="text-slate-400">{t('insp.author')}</span>
                 <span className="text-slate-200 font-medium">
                   {selectedAsset.provenance.createdBy}
                 </span>
               </div>
               <div className="flex justify-between py-1 border-b border-slate-800/70">
-                <span className="text-slate-400">Đơn vị:</span>
+                <span className="text-slate-400">{t('insp.org')}</span>
                 <span className="text-slate-200">{selectedAsset.provenance.organization}</span>
               </div>
               <div className="flex justify-between py-1 border-b border-slate-800/70">
-                <span className="text-slate-400">Giấy phép:</span>
+                <span className="text-slate-400">{t('insp.license')}</span>
                 <span className="font-mono text-cyan-300">
                   {selectedAsset.provenance.license}
                 </span>
               </div>
               <div className="flex justify-between py-1">
-                <span className="text-slate-400">Cập nhật lần cuối:</span>
+                <span className="text-slate-400">{t('insp.updated')}</span>
                 <span className="font-mono text-slate-300">
                   {selectedAsset.provenance.updatedAt}
                 </span>
@@ -857,7 +909,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               >
                 <Code2 className="w-3.5 h-3.5 text-cyan-400" />
                 <span>
-                  {showRawManifest ? 'Ẩn Manifest JSON' : 'Xem hợp đồng Manifest JSON'}
+                  {showRawManifest ? t('insp.hideManifest') : t('insp.showManifest')}
                 </span>
               </button>
               {showRawManifest && (

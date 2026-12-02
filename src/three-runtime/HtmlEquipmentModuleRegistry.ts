@@ -2,6 +2,23 @@ import * as THREE from 'three';
 import { AssetDefinition, ProceduralArchetype, SceneInstance } from '../domain/types';
 import { LabSoundPhenomenonType } from './LabSoundEngine';
 
+/**
+ * Vòng 44 (PHM) — một lần nạp thư viện thất bại, ghi lại để hiện cảnh báo
+ * thay vì bỏ qua im lặng. `kind: 'index'` = lỗi tải
+ * `/libraries3DLab/library-index.json` (toàn bộ danh sách); `kind: 'module'` =
+ * lỗi tải 1 file .html của 1 module (ghi rõ `assetId`). `status` chỉ có khi
+ * fetch trả về `!ok` (vd. 404/500); fetch throw (offline / URL sai) thì
+ * `status` vắng và `reason` giữ message của lỗi. STR (máy khuấy từ gia nhiệt)
+ * nạp qua đúng vòng lặp này nên cùng được cảnh báo bao phủ — xem doc V44.
+ */
+export interface HtmlLibraryLoadFailure {
+  kind: 'index' | 'module';
+  assetId?: string;
+  url: string;
+  status?: number;
+  reason: string;
+}
+
 export const CANONICAL_ARCHETYPE_MAP: Record<string, ProceduralArchetype> = {
   'OL3D-EQP-BAL-0001': 'electronic-balance',
   'OL3D-EQP-CYL-0001': 'graduated-cylinder',
@@ -589,6 +606,30 @@ class HtmlEquipmentModuleRegistryImpl {
   private userUploadedRealPhotos = new Map<string, string>();
   private userCustomPhotoCaptions = new Map<string, string>();
   private listeners = new Set<() => void>();
+  /** Vòng 44 (PHM): lỗi nạp thư viện của lần `restoreFromLocalDiskLibrary` gần nhất. */
+  private libraryLoadFailures: HtmlLibraryLoadFailure[] = [];
+
+  /**
+   * Vòng 44 (PHM): bản sao lỗi nạp thư viện của lần nạp gần nhất (rỗng =
+   * không lỗi). UI đọc qua đây để hiện banner cảnh báo.
+   */
+  getLibraryLoadFailures(): HtmlLibraryLoadFailure[] {
+    return [...this.libraryLoadFailures];
+  }
+
+  /** Vòng 44 (PHM): có lỗi nạp thư viện ở lần nạp gần nhất hay không. */
+  hasLibraryLoadFailures(): boolean {
+    return this.libraryLoadFailures.length > 0;
+  }
+
+  /**
+   * Vòng 44 (PHM): ghi 1 lỗi nạp + báo cho subscriber (App) để UI hiện
+   * cảnh báo ngay, thay vì nuốt im lặng như trước V44.
+   */
+  private recordLibraryLoadFailure(failure: HtmlLibraryLoadFailure): void {
+    this.libraryLoadFailures.push(failure);
+    this.emitChange();
+  }
 
   constructor() {
     // Khởi tạo tự động nạp lại các module từ ổ đĩa thư viện C:\Users\ltlie\Documents\libraries3DLab
@@ -708,40 +749,95 @@ class HtmlEquipmentModuleRegistryImpl {
     }
 
     // Tự động nạp các module chuẩn từ thư viện gốc web /libraries3DLab/library-index.json nếu chưa có
+    // Vòng 44 (PHM): lỗi nạp KHÔNG còn nuốt im lặng — mỗi nhánh lỗi ghi vào
+    // `libraryLoadFailures` để UI hiện cảnh báo thấy được. Danh sách lỗi
+    // reset ở đầu mỗi lần nạp (là trạng thái của lần nạp gần nhất). Đường
+    // thành công không đổi: fetch ok → parse + register, `restoredCount` như cũ.
+    this.libraryLoadFailures = [];
     try {
       if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
-        const indexRes = await fetch('/libraries3DLab/library-index.json');
-        if (indexRes.ok) {
-          const indexData = (await indexRes.json()) as {
-            libraries?: Array<{
-              assetId: string;
-              folderName: string;
-              htmlFileName: string;
-            }>;
-          };
-          if (Array.isArray(indexData.libraries)) {
-            for (const lib of indexData.libraries) {
-              if (!this.modules.has(lib.assetId)) {
-                try {
-                  const htmlRes = await fetch(
-                    `/libraries3DLab/${lib.folderName}/${lib.htmlFileName}`,
-                  );
-                  if (htmlRes.ok) {
-                    const htmlText = await htmlRes.text();
-                    const pkg = this.parseHtmlModule(htmlText);
-                    this.registerModule(pkg, null, { skipDiskSave: true });
-                    restoredCount++;
+        let indexRes: Response | null = null;
+        try {
+          indexRes = await fetch('/libraries3DLab/library-index.json');
+        } catch (err) {
+          this.recordLibraryLoadFailure({
+            kind: 'index',
+            url: '/libraries3DLab/library-index.json',
+            reason: err instanceof Error ? err.message : 'fetch failed',
+          });
+        }
+        if (indexRes) {
+          if (!indexRes.ok) {
+            this.recordLibraryLoadFailure({
+              kind: 'index',
+              url: '/libraries3DLab/library-index.json',
+              status: indexRes.status,
+              reason: `HTTP ${indexRes.status}`,
+            });
+          } else {
+            const indexData = (await indexRes.json()) as {
+              libraries?: Array<{
+                assetId: string;
+                folderName: string;
+                htmlFileName: string;
+              }>;
+            };
+            if (Array.isArray(indexData.libraries)) {
+              for (const lib of indexData.libraries) {
+                if (!this.modules.has(lib.assetId)) {
+                  const moduleUrl = `/libraries3DLab/${lib.folderName}/${lib.htmlFileName}`;
+                  let htmlRes: Response | null = null;
+                  try {
+                    htmlRes = await fetch(moduleUrl);
+                  } catch (err) {
+                    this.recordLibraryLoadFailure({
+                      kind: 'module',
+                      assetId: lib.assetId,
+                      url: moduleUrl,
+                      reason: err instanceof Error ? err.message : 'fetch failed',
+                    });
                   }
-                } catch {
-                  // Bỏ qua lỗi nạp riêng lẻ nếu offline
+                  if (htmlRes) {
+                    if (!htmlRes.ok) {
+                      this.recordLibraryLoadFailure({
+                        kind: 'module',
+                        assetId: lib.assetId,
+                        url: moduleUrl,
+                        status: htmlRes.status,
+                        reason: `HTTP ${htmlRes.status}`,
+                      });
+                    } else {
+                      const htmlText = await htmlRes.text();
+                      try {
+                        const pkg = this.parseHtmlModule(htmlText);
+                        this.registerModule(pkg, null, { skipDiskSave: true });
+                        restoredCount++;
+                      } catch (err) {
+                        // Lỗi parse file .html của module: ghi đúng kind 'module'
+                        // (không để rơi ra catch ngoài rồi bị ghi nhầm thành lỗi index).
+                        this.recordLibraryLoadFailure({
+                          kind: 'module',
+                          assetId: lib.assetId,
+                          url: moduleUrl,
+                          reason:
+                            err instanceof Error ? `parse failed: ${err.message}` : 'parse failed',
+                        });
+                      }
+                    }
+                  }
                 }
               }
             }
           }
         }
       }
-    } catch {
-      // Bỏ qua lỗi nếu fetch không khả dụng
+    } catch (err) {
+      // Lỗi ngoài 2 nhánh fetch (vd. index JSON hỏng): cũng ghi lại, không nuốt im lặng.
+      this.recordLibraryLoadFailure({
+        kind: 'index',
+        url: '/libraries3DLab/library-index.json',
+        reason: err instanceof Error ? err.message : 'library index failed to load',
+      });
     }
 
     if (restoredCount > 0) {
@@ -2679,7 +2775,7 @@ export const SAMPLE_MAGNETIC_STIRRER_HTML_MODULE = `<!DOCTYPE html>
       "annotations": [
         { "xPercent": 50, "yPercent": 55, "label": "Mâm gia nhiệt phủ gốm Ceramic trắng Ø135 mm chịu nhiệt 280°C và kháng axit" },
         { "xPercent": 50, "yPercent": 42, "label": "Thanh cá từ bọc PTFE trắng xoay đồng tâm tạo phễu xoáy hòa tan hóa chất" },
-        { "xPercent": 50, "yPercent": 78, "label": "Màn hình LED kép hiển thị tốc độ khuấy (600 RPM) và nhiệt độ mâm nhiệt (60°C)" },
+        { "xPercent": 50, "yPercent": 78, "label": "Màn hình LED kép hiển thị tốc độ khuấy (0–1500 RPM) và nhiệt độ mâm nhiệt (25–280°C)" },
         { "xPercent": 28, "yPercent": 80, "label": "Núm vặn điều chỉnh nhiệt độ (HEAT) và tốc độ khuấy từ (STIR)" }
       ]
     },
@@ -2725,7 +2821,7 @@ export const SAMPLE_MAGNETIC_STIRRER_HTML_MODULE = `<!DOCTYPE html>
       <rect x="18" y="44" width="44" height="5" rx="2" fill="#E2E8F0" stroke="#475569" stroke-width="1.5" />
       <!-- Màn hình LED & 2 núm vặn -->
       <rect x="28" y="54" width="24" height="10" rx="2" fill="#0F172A" stroke="#10B981" stroke-width="1.3" />
-      <text x="40" y="61.5" text-anchor="middle" fill="#34D399" font-family="monospace" font-weight="bold" font-size="7.5">600rpm</text>
+      <text x="40" y="61.5" text-anchor="middle" fill="#34D399" font-family="monospace" font-weight="bold" font-size="7.5">0 rpm</text>
       <circle cx="21" cy="59" r="3.8" fill="#0284C7" stroke="#0F172A" stroke-width="1.2" />
       <circle cx="59" cy="59" r="3.8" fill="#F97316" stroke="#0F172A" stroke-width="1.2" />
       <!-- Cốc dung dịch & Cá từ đang khuấy trên mâm -->
@@ -2761,7 +2857,7 @@ export const SAMPLE_MAGNETIC_STIRRER_HTML_MODULE = `<!DOCTYPE html>
       <!-- Bảng điều khiển LED & 2 núm vặn -->
       <rect x="272" y="256" width="136" height="44" rx="8" fill="#0F172A" stroke="#10B981" stroke-width="2.5" />
       <text x="340" y="274" text-anchor="middle" fill="#34D399" font-family="monospace" font-size="11" font-weight="bold">STIR SPEED · TEMP</text>
-      <text x="340" y="294" text-anchor="middle" fill="#A7F3D0" font-family="monospace" font-size="20" font-weight="bold">600 RPM · 60°C</text>
+      <text x="340" y="294" text-anchor="middle" fill="#A7F3D0" font-family="monospace" font-size="20" font-weight="bold">0 RPM · 25°C</text>
       <circle cx="236" cy="278" r="18" fill="#1E293B" stroke="#38BDF8" stroke-width="3" />
       <circle cx="444" cy="278" r="18" fill="#1E293B" stroke="#F97316" stroke-width="3" />
 
@@ -3035,9 +3131,9 @@ export const SAMPLE_MAGNETIC_STIRRER_HTML_MODULE = `<!DOCTYPE html>
         <div style="background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 12px;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
             <span style="font-size: 12.5px; font-weight: 800; color: #facc15;">TEST TỐC ĐỘ KHUẤY TỪ (RPM):</span>
-            <span id="rpm-readout" style="font-family: monospace; font-size: 14px; font-weight: 800; color: #34d399;">600 RPM</span>
+            <span id="rpm-readout" style="font-family: monospace; font-size: 14px; font-weight: 800; color: #34d399;">0 RPM</span>
           </div>
-          <input id="rpm-slider" type="range" min="0" max="1500" step="50" value="600" style="width: 100%; accent-color: #10b981; cursor: pointer;" />
+          <input id="rpm-slider" type="range" min="0" max="1500" step="50" value="0" style="width: 100%; accent-color: #10b981; cursor: pointer;" />
         </div>
       </div>
       <div style="display: flex; flex-direction: column; gap: 16px;">

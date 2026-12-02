@@ -6,98 +6,737 @@
  * Sự kiện gửi lên App qua onHandEvent:
  * - move: con trỏ tay di chuyển trên mặt bàn (x, z, heightM).
  * - grab: bắt đầu chụm (cầm) — App tìm vật gần con trỏ nhất để cầm.
- * - release: buông tay — App cho vật rơi.
+ * - release: buông tay — App cho vật rơi (kèm vận tốc tay để giữ quán tính).
+ * - place: nắm tay (G4) trong lúc đang cầm — App đặt vật xuống nhẹ (vận tốc 0).
+ * - tracking-lost: mất tay quá grace 300 ms giữa lúc cầm — App tự buông nhẹ.
  * - tap: chụm ngắn + ít di chuyển — App chọn vật / mở mạng chỉ dẫn.
+ * - rotate: đang xoay 2 tay (delta yaw mỗi khung) — App quyết đích xoay,
+ *   tích lũy yaw + ghi góc tới cho SLB/PRM.
+ * - rotate-end: kết thúc xoay (1 tay buông/mất dấu) — App commit góc cuối.
+ *
+ * Tầng trực quan xoay (Vòng 30b): panel dispatch 'openlab:hand-rotate'
+ * {deltaYawRad, pointA, pointB} mỗi khung đang xoay để LabViewport3D damp
+ * yaw của đích xoay (λ=36 như tay xoay chuột); App báo đích qua
+ * 'openlab:hand-rotate-target' {instanceId}.
+ *
+ * Tầng trực quan (GĐ1 Iron Man): panel dispatch vị trí tay đã lọc mỗi khung
+ * hình qua CustomEvent 'openlab:hand-cursor' {point, grabbing, landmarks} để
+ * LabViewport3D vẽ tay ảo + bóng đáp + dẫn vật đang cầm theo khung hình —
+ * không qua React state, không chờ commit logic 100 ms.
+ *
+ * GĐ3 (Iron Man) — hai tay: slot A (tay xuất hiện đầu tiên, giữ toàn bộ hành
+ * vi GĐ1/GĐ2) + slot B (tay thứ hai, bộ lọc + luật Z + máy trạng thái riêng).
+ * - Cổng hiệu năng: chỉ bật 2 tay khi median inference GPU < 60 ms trong 5 s
+ *   liên tục (controller báo qua onTwoHandsGate); không đạt → giữ 1 tay.
+ *   Vòng 50 nới từ 40 ms (D0(a): median tay thật 29/49/54 ms).
+ *   Chuyển 1↔2 tay chỉ khi không cầm vật (đang cầm thì hoãn tới lúc buông).
+ * - G7 zoom: 2 tay cùng mở + span đổi > 10% giữ ≥ 200 ms → dispatch
+ *   'openlab:hand-zoom' {factor, midX, midZ} mỗi khung đang zoom (dolly
+ *   camera ở viewport, KHÔNG scale vật); đang cầm thì không zoom.
+ * - G9 cầm 2 tay: 1 tay nắm (neo) + 1 tay chụm (dẫn) → di chuyển chậm một
+ *   nửa + ổn định hơn; buông 1 tay vẫn giữ vật bằng tay còn lại, buông cả
+ *   2 mới rơi (tracker TwoHandGrabTracker giữ quyền rơi).
+ * - Tay trái/phải theo nhãn MediaPipe qua mirrorHandedness (xem handMath) —
+ *   slot ổn định theo tay cả phiên, vai trò dẫn/neo tính theo tư thế ngón,
+ *   không theo slot.
  */
 import { useEffect, useRef, useState } from 'react';
-import { HandTrackingController } from '../../hand-tracking/HandTrackingController';
+import { translate, useLanguage } from '../../i18n/LanguageContext';
+// Vòng 19 (§6.4): trạng thái thu nhỏ ghi vào ol3d_annotations_v1 (chung với
+// lựa chọn chú thích; không PII).
+// Vòng 21: ghi qua updateAnnotationPrefs (ghi gộp) + đồng bộ qua event,
+// không còn tự đọc-ghi toàn bộ object.
 import {
+  loadAnnotationPrefs,
+  updateAnnotationPrefs,
+  subscribeAnnotationPrefs,
+} from '../layout/annotationPrefs';
+import { HandTrackingController } from '../../hand-tracking/HandTrackingController';
+import type { HandLandmarks } from '../../hand-tracking/HandTrackingController';
+import {
+  benchPointFromHand,
+  calibrateDepthReference,
+  classifyFingerPose,
   computePinchRatio,
-  isTap,
-  landmarkToBench,
+  DEFAULT_HAND_SIZE_REF_RATIO,
+  DepthTrustTracker,
+  HAND_CALIBRATION_FRAMES,
+  HAND_LANDMARK_CONNECTIONS,
+  HandIntentMachine,
+  HandVelocityTracker,
+  handSizePx,
+  HAND_VIEWPORT_ROTATE_SLOW_MEDIAN_MS,
+  isDepthFreezeOverridable,
+  isGrabPinch,
+  isHandNearFrameEdge,
+  isShelfZone,
+  isZoomOpenPose,
   OneEuroFilter,
-  PinchStateMachine,
+  palmLandmarksInFrame,
+  palmNormalAbsZ,
+  rotateAngleFromHands,
+  SHELF_Z_M,
+  spanBetweenLm9,
+  stepHandPoint,
+  TwoHandGestureArbiter,
+  TwoHandGrabTracker,
+  TwoHandRotateTracker,
+  TwoHandViewportRotateTracker,
+  TwoHandZoomTracker,
+  validateTwoPointCalibration,
 } from '../../hand-tracking/handMath';
-import type { BenchPoint, Landmark } from '../../hand-tracking/handMath';
+import { handPerfStats, updateHandPerfStats } from '../../three-runtime/perfStats';
+// Vòng 53: con trỏ-tay→DOM (chế độ riêng, màu tím — xem handCursor.ts).
+import {
+  HAND_CURSOR_DWELL_MS,
+  HandCursorDwellTracker,
+  HandCursorModeTracker,
+  screenPointFromHand,
+} from '../../hand-tracking/handCursor';
+import type {
+  BenchPoint,
+  DepthCalibrationTwoPoint,
+  FingerPose,
+  HandIntentEmission,
+  HandSide,
+  HandVelocity,
+  Landmark,
+  TwoHandGrabMode,
+} from '../../hand-tracking/handMath';
 
 export type HandEvent =
   | { type: 'move'; point: BenchPoint }
-  | { type: 'grab'; point: BenchPoint }
-  | { type: 'release'; point: BenchPoint }
-  | { type: 'tap'; point: BenchPoint };
+  | { type: 'grab'; point: BenchPoint; rawPoint?: BenchPoint }
+  | { type: 'release'; point: BenchPoint; velocity: HandVelocity }
+  | { type: 'place'; point: BenchPoint }
+  | { type: 'tracking-lost'; point: BenchPoint }
+  | { type: 'tap'; point: BenchPoint }
+  // Vòng 30b (GĐ5b, G8): xoay 2 tay — App quyết đích + tích lũy yaw
+  // (panel chỉ gửi delta); 'rotate-end' = kết thúc xoay, App commit góc cuối.
+  | { type: 'rotate'; deltaYawRad: number; pointA: BenchPoint; pointB: BenchPoint }
+  | { type: 'rotate-end' };
+
+/** Chi tiết sự kiện 'openlab:hand-cursor' (tầng trực quan theo khung hình, GĐ1). */
+export interface HandCursorDetail {
+  point: BenchPoint | null;
+  grabbing: boolean;
+  /** Vòng 46: tay đang chụm (pose 'pinch') — kể cả khi chụm trượt (chưa
+   * chạm vật nào); viewport tô cam nhạt khi chụm-trượt, cam đặc khi cầm được. */
+  pinching: boolean;
+  landmarks: Landmark[] | null;
+  /** GĐ4: performance.now() lúc panel dispatch — viewport đo độ trễ tay→vật. */
+  frameAtMs: number;
+  // GĐ3: tay thứ hai + điểm tay DẪN (tay đang cầm vật — có thể là tay 2
+  // khi thứ tự cầm đảo nhau; null khi không cầm).
+  point2: BenchPoint | null;
+  grabbing2: boolean;
+  /** Vòng 46: tay 2 đang chụm (như pinching của tay 1). */
+  pinching2: boolean;
+  landmarks2: Landmark[] | null;
+  heldPoint: BenchPoint | null;
+}
+
+/** Chi tiết sự kiện 'openlab:hand-camera-state' (GĐ4, thắng 7): camera tay bật/tắt. */
+export interface HandCameraStateDetail {
+  on: boolean;
+}
+
+/** Chi tiết sự kiện 'openlab:hand-screen-cursor' (Vòng 53): vị trí con trỏ
+ * tay trên màn hình (pixel CSS, gốc góc trên-trái cửa sổ) — kênh riêng,
+ * tách khỏi 'openlab:hand-cursor' (tọa độ bàn) để viewport không nhầm
+ * tọa độ màn hình thành tọa độ bàn. dwellMs = tiến trình dwell (ms). */
+export interface HandScreenCursorDetail {
+  clientX: number;
+  clientY: number;
+  pinching: boolean;
+  dwellMs: number;
+}
+
+/** Chi tiết sự kiện 'openlab:toast' (GĐ4): App đẩy vào hàng đợi toast Z2. */
+export interface HandToastDetail {
+  message: string;
+  tone: 'info' | 'success' | 'warning' | 'error';
+}
+
+/** Chi tiết sự kiện 'openlab:hand-zoom' (GĐ3, G7): factor > 1 = phóng to. */
+export interface HandZoomDetail {
+  factor: number;
+  /** Điểm giữa 2 tay (tọa độ bàn, m) — tâm zoom khi chưa chọn vật nào. */
+  midX: number;
+  midZ: number;
+}
+
+/** Chi tiết sự kiện 'openlab:hand-rotate' (Vòng 30b, G8): delta yaw mỗi khung đang xoay VẬT. */
+export interface HandRotateDetail {
+  /** Δyaw của khung này (radian, đã qua vùng chết 1° + kẹp ±5° (Vòng 51: nới từ 3°) + dấu ROTATE_SIGN). */
+  deltaYawRad: number;
+  /** Điểm chụm 2 tay (tọa độ bàn) — App dùng để quyết đích xoay VẬT. */
+  pointA: BenchPoint;
+  pointB: BenchPoint;
+}
+
+/**
+ * Chi tiết sự kiện 'openlab:hand-viewport-rotate' (Vòng 51): delta yaw mỗi
+ * khung đang xoay KHUNG NHÌN (không phải xoay VẬT). Viewport quay offset
+ * của goal qua rotateCameraOffset (yaw, pitch = 0), kẹp ±120°/phiên theo
+ * home goal; chip hướng + góc tích lũy viewport tự tính từ góc đã áp.
+ */
+export interface HandViewportRotateDetail {
+  /**
+   * Δyaw của khung này (độ, theo quy ước rotateCameraOffset: > 0 = ngược
+   * chiều kim đồng hồ nhìn từ trên xuống = quẹo trái; P > 0 → Δyaw < 0
+   * = quẹo phải).
+   */
+  deltaYawDeg: number;
+}
+
+/** Trạng thái riêng của một slot tay (GĐ3: slot A + slot B song song). */
+interface HandSlotState {
+  intent: HandIntentMachine;
+  filterX: OneEuroFilter;
+  /** GĐ1: Z lọc nặng hơn (0,5 Hz) vì là trục nhiễu nhất (Vòng 26 §2.2).
+   *  Vòng 48: β X/H = 1,0, β Z = 0,5 (mở lọc khi tay nhanh, thu hẹp khi
+   *  dừng) + trần cutoff 4 Hz (X/H) / 3 Hz (Z) chống nhiễu nhảy landmark. */
+  filterZ: OneEuroFilter;
+  filterH: OneEuroFilter;
+  lastPoint: BenchPoint | null;
+  /** Vòng 48 (KT-15-S-2): đích đã kẹp TRƯỚC lọc — gốc kẹp của khung sau.
+   *  Giữ riêng với lastPoint (điểm đã lọc): kẹp theo điểm đã lọc làm tốc
+   *  độ hiệu dụng chỉ còn alpha × kẹp. */
+  lastClamped: BenchPoint | null;
+  lastZ: number;
+  lastFrameMs: number;
+  depthTrust: DepthTrustTracker;
+  /** Vòng 47: điểm khung trước có đang dính kệ không (hysteresis thoát kệ). */
+  shelfSnapped: boolean;
+}
+
+function newHandSlotState(): HandSlotState {
+  return {
+    intent: new HandIntentMachine(),
+    filterX: new OneEuroFilter(1.0, 1.0, 1.0, 4),
+    filterZ: new OneEuroFilter(0.5, 0.5, 1.0, 3),
+    filterH: new OneEuroFilter(1.0, 1.0, 1.0, 4),
+    lastPoint: null,
+    lastClamped: null,
+    lastZ: 0,
+    lastFrameMs: 0,
+    depthTrust: new DepthTrustTracker(),
+    shelfSnapped: false,
+  };
+}
 
 interface Props {
   onHandEvent: (e: HandEvent) => void;
   onError: (messageVi: string) => void;
+  /** Vòng 47: danh sách cột X của vật trên kệ (từ App — scene.instances đã
+   *  reconcile, filter slot 'shelf' → map positionM[0]); panel dùng để
+   *  dính kệ theo X+cao (NCKH #3 §4.3). Không có thì luật cũ V46 (Z sâu). */
+  shelfXs?: readonly number[];
 }
 
-const LANDMARK_CONNECTIONS: Array<[number, number]> = [
-  [0, 1], [1, 2], [2, 3], [3, 4],
-  [0, 5], [5, 6], [6, 7], [7, 8],
-  [5, 9], [9, 10], [10, 11], [11, 12],
-  [9, 13], [13, 14], [14, 15], [15, 16],
-  [13, 17], [17, 18], [18, 19], [19, 20], [0, 17],
-];
-
-export function HandCameraPanel({ onHandEvent, onError }: Props) {
+export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
+  const { t, lang } = useLanguage();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [status, setStatus] = useState<string>('Đang nạp mô hình nhận diện tay…');
   const [modelSource, setModelSource] = useState<string>('');
   const [grabbing, setGrabbing] = useState(false);
+  // Vòng 19 (§6.4): thu nhỏ thành mini preview 96×72 px (video vẫn chạy để
+  // nhận diện tiếp); chấm trạng thái: vàng = đang cầm, xanh = thấy tay,
+  // xám = chưa thấy tay.
+  const [minimized, setMinimized] = useState<boolean>(
+    () => loadAnnotationPrefs().cameraMinimized,
+  );
+  const [handSeen, setHandSeen] = useState(false);
+  const handSeenRef = useRef(false);
+  // Vòng 46 (phản hồi mép khung / ra khỏi khung): viền video đổi màu khi
+  // tay gần mép (vàng) hoặc đã ra khỏi khung (đỏ); đổi state chỉ khi trạng
+  // thái đổi (tránh setState mỗi khung hình) nên giữ gương qua ref.
+  const [frameEdge, setFrameEdge] = useState(false);
+  const frameEdgeRef = useRef(false);
+  const [frameOut, setFrameOut] = useState(false);
+  const frameOutRef = useRef(false);
+  // GĐ4 (thắng 5): draw() chạy trong closure effect mount 1 lần nên
+  // `minimized` (state) sẽ stale — giữ gương qua ref để vẽ thưa khi panel
+  // thu nhỏ (mini 96×72 chỉ cần vẽ khung xương mỗi 2 khung).
+  const minimizedRef = useRef(minimized);
+  useEffect(() => {
+    minimizedRef.current = minimized;
+  }, [minimized]);
+  const drawCountRef = useRef(0);
+  // GĐ2: hiệu chuẩn tay — nút "Hiệu chuẩn tay" thu 15 mẫu cỡ tay (~0,5 s);
+  // đang thu mẫu thì nút bị khóa; dòng hiệu chuẩn hiện gợi ý/trạng thái.
+  // Vòng 49 (NCKH #3 §5.2): 2 bước — bước 1 lưu mốc gần (sNear), bước 2
+  // lưu mốc xa (sFar) → map 2 điểm; nhãn nút đổi theo bước (calibStep).
+  const [calibrating, setCalibrating] = useState(false);
+  const [calibStep, setCalibStep] = useState<1 | 2>(1);
+  const [calibLine, setCalibLine] = useState<string | null>(null);
+  // GĐ3: 2 tay có đang bật không (cổng hiệu năng) — đổi dòng gợi ý cuối panel.
+  const [twoHands, setTwoHands] = useState(false);
+  // Vòng 53: con trỏ-tay→DOM (chế độ riêng, màu tím). Máy trạng thái chế
+  // độ + tracker dwell sống trong ref (không qua React state mỗi khung —
+  // vị trí con trỏ/vòng dwell cập nhật trực tiếp qua ref DOM, như canvas
+  // khung xương). cursorMode (state) chỉ đổi khi vào/ra chế độ (hiếm).
+  const [cursorMode, setCursorMode] = useState(false);
+  const cursorModeRef = useRef(new HandCursorModeTracker());
+  const cursorDwellRef = useRef(new HandCursorDwellTracker());
+  const cursorDotRef = useRef<HTMLDivElement | null>(null);
+  const cursorArcRef = useRef<SVGCircleElement | null>(null);
+  const cursorLabelRef = useRef<HTMLSpanElement | null>(null);
+  const enterCursorModeUI = () => {
+    cursorDwellRef.current.reset();
+    setCursorMode(true);
+  };
+  const exitCursorModeUI = () => {
+    cursorDwellRef.current.reset();
+    setCursorMode(false);
+  };
+  // Vòng 53: vào chế độ bằng nút DOM (đường vào thứ hai cho người dùng
+  // chuột); ra chế độ bằng chip "Về bàn" hoặc Esc. Nút vào bị khóa khi
+  // đang cầm vật (đang cầm thì không mang vật sang chế độ con trỏ).
+  const enterCursorMode = () => {
+    cursorModeRef.current.forceEnter();
+    enterCursorModeUI();
+  };
+  const exitCursorMode = () => {
+    cursorModeRef.current.forceExit();
+    exitCursorModeUI();
+  };
+  const updateCursorDot = (x: number, y: number, progress: number, label: string | null) => {
+    const dot = cursorDotRef.current;
+    if (dot) dot.style.transform = `translate3d(${x - 22}px, ${y - 22}px, 0)`;
+    const arc = cursorArcRef.current;
+    if (arc) {
+      const c = 2 * Math.PI * 18;
+      arc.style.strokeDashoffset = String(c * (1 - progress));
+    }
+    const lab = cursorLabelRef.current;
+    if (lab) lab.textContent = label ?? '';
+  };
+  // Vòng 53: Esc thoát chế độ con trỏ (fail-safe — không kẹt ở chế độ).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (cursorModeRef.current.mode !== 'cursor') return;
+      cursorModeRef.current.forceExit();
+      exitCursorModeUI();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // GĐ1: onHandEvent của App là useCallback có deps (scene.instances...) nên
+  // identity đổi theo thời gian — effect mount 1 lần sẽ giữ bản cũ (stale).
+  // Giữ ref tới bản mới nhất để mọi sự kiện tay (đặc biệt 'tracking-lost'
+  // lúc unmount) luôn dùng đúng scene hiện tại.
+  const onHandEventRef = useRef(onHandEvent);
+  useEffect(() => {
+    onHandEventRef.current = onHandEvent;
+  });
+  // Vòng 47: shelfXs của App đổi theo scene.instances — giữ qua ref (mẫu
+  // onHandEventRef trên) để closure trackHand mount 1 lần luôn thấy mới nhất.
+  const shelfXsRef = useRef(shelfXs);
+  useEffect(() => {
+    shelfXsRef.current = shelfXs;
+  });
+  // GĐ1: translate() trong closure của effect mount 1 lần — giữ lang hiện
+  // tại qua ref để chuỗi trạng thái đổi đúng ngôn ngữ khi user đổi ngôn ngữ.
+  const langRef = useRef(lang);
+  useEffect(() => {
+    langRef.current = lang;
+  }, [lang]);
+  // Vòng 21: đồng bộ khi component khác đổi prefs (ví dụ viewport bấm H).
+  useEffect(
+    () => subscribeAnnotationPrefs((p) => setMinimized(p.cameraMinimized)),
+    [],
+  );
   const stateRef = useRef({
-    pinch: new PinchStateMachine(),
-    filterX: new OneEuroFilter(),
-    filterY: new OneEuroFilter(),
-    filterH: new OneEuroFilter(),
-    pinchStartMs: 0,
-    pinchStartPoint: null as BenchPoint | null,
-    lastPoint: null as BenchPoint | null,
-    lastFrameMs: 0,
+    // GĐ1: máy trạng thái ý định thay PinchStateMachine trực tiếp
+    // (máy này sở hữu PinchStateMachine bên trong + xác nhận buông 100 ms
+    // + grace mất tay 300 ms + phân biệt chụm/nắm bằng tư thế ngón).
+    // GĐ3: slot A giữ toàn bộ hành vi GĐ1/GĐ2; slot B là tay thứ hai
+    // (bộ lọc + luật Z + máy trạng thái riêng, không hiệu chuẩn riêng).
+    slotA: newHandSlotState(),
+    slotB: newHandSlotState(),
+    // GĐ3: tay nào là slot A = tay xuất hiện đầu tiên trong phiên (ổn định
+    // cả phiên — không đổi khi tay ra/vào khung, tránh nhảy máy trạng thái).
+    primarySide: null as HandSide | null,
+    // GĐ1: vận tốc tay (EMA) — theo điểm tay DẪN khi đang cầm, tay chính
+    // khi chưa cầm; reset khi cầm mới / đổi tay dẫn.
+    velocity: new HandVelocityTracker(),
+    lastStatus: '',
+    lastGrabbing: false,
+    lostShown: false,
+    // Vòng 46 (ra khỏi khung): đã từng thấy tay trong phiên chưa + mốc
+    // thấy tay lần cuối + đã báo toast ra-khỏi-khung trong đợt này chưa
+    // (toast chỉ 1 lần mỗi đợt; tay quay lại thì reset để đợt sau báo lại).
+    lastHandSeenMs: 0,
+    handSeenBefore: false,
+    outToastShown: false,
+    // GĐ2: s_ref hiệu chuẩn — null = dùng mặc định 0,19 × videoWidth (GĐ1).
+    // Chỉ sống trong bộ nhớ phiên (ref), KHÔNG ghi vào bộ nhớ trình duyệt,
+    // không gửi đi đâu, không lưu sinh trắc. Bấm lại nút → s_ref mới thay
+    // số cũ ngay. Chỉ hiệu chuẩn theo tay chính (slot A).
+    // Vòng 49 (NCKH #3 §5.2): hiệu chuẩn 2 điểm — depthCal có thì map Z
+    // theo 2 mốc neo (sNear/sFar), không thì luật 1 điểm (sRef). sRef vẫn
+    // là fallback 1 điểm (sau bước 1, sRef = mốc gần).
+    sRef: null as number | null,
+    depthCal: null as DepthCalibrationTwoPoint | null,
+    // GĐ2: thu mẫu hiệu chuẩn — active khi user bấm nút, đủ 15 mẫu thì tính.
+    // Vòng 49: 2 bước — step 1 lưu mốc gần (sNear), step 2 lưu mốc xa.
+    calib: { active: false, step: 1 as 1 | 2, samples: [] as number[], sNear: null as number | null },
+    lastCalibLine: '',
+    // GĐ3: cầm 2 tay + zoom — tracker thuần (xem handMath).
+    zoom: new TwoHandZoomTracker(),
+    grab2: new TwoHandGrabTracker(),
+    grabMode: 'single' as TwoHandGrabMode,
+    zooming: false,
+    // Vòng 30b (GĐ5b, G8): xoay 2 tay — tracker thuần per hand-pair
+    // (xem handMath); rotating = đang trong trạng thái 'rotating' (kể cả
+    // cửa sổ kết thúc 100/300 ms — góc vẫn giữ nguyên cho tới khi hết).
+    rotate: new TwoHandRotateTracker(),
+    rotating: false,
+    // Vòng 51: xoay KHUNG NHÌN 2 tay — tracker thuần + khóa chéo
+    // zoom/viewport (xem handMath); viewportRotating = đang trong trạng
+    // thái 'rotating' (kể cả cửa sổ kết thúc 100/300 ms — góc giữ nguyên
+    // cho tới khi hết); viewportDir = hướng phiên đang xoay (để chọn dòng
+    // trạng thái); viewportLastFrameMs để tính dt thực cho ω (G12).
+    viewport: new TwoHandViewportRotateTracker(),
+    arbiter: new TwoHandGestureArbiter(),
+    viewportRotating: false,
+    viewportDir: null as 'left' | 'right' | null,
+    viewportLastFrameMs: 0,
+    // Vòng 51: hint xoay khung nhìn — lần đầu kích hoạt + chạm biên + máy
+    // chậm (mỗi loại 1 lần/phiên camera; chạm biên reset mỗi phiên xoay).
+    viewportFirstHintShown: false,
+    viewportEdgeHintShown: false,
+    viewportSlowHintShown: false,
+    // GĐ3: panel có đang giữ vật không + tay nào là tay dẫn ('A' | 'B').
+    holding: false,
+    guideSlot: null as 'A' | 'B' | null,
+    // GĐ3: cổng hiệu năng — 2 tay đã bật chưa; cổng bật trong lúc đang cầm
+    // thì hoãn tới lúc buông (pendingTwoHands).
+    twoHandsOn: false,
+    pendingTwoHands: false,
+    // Vòng 50 (P6): cổng 2 tay có đang bật không + mốc bật camera + đã thấy
+    // 2 tay trong phiên chưa + đã báo toast cổng đóng chưa — toast chỉ 1 lần
+    // mỗi phiên camera (camera bật ≥ 30 s mà cổng vẫn đóng + đã thấy 2 tay).
+    gateEnabled: false,
+    cameraStartedAtMs: 0,
+    sawTwoHands: false,
+    gateToastShown: false,
+    // Vòng 50 (C5): đã gợi ý "đang cầm nên chưa phóng to được" trong lần cầm
+    // này chưa — 1 lần mỗi lần cầm, xóa ở endHold.
+    holdingZoomHintShown: false,
   });
 
   useEffect(() => {
     const controller = new HandTrackingController();
     let cancelled = false;
     const st = stateRef.current;
+    // Vòng 50 (P6): mốc bật camera + reset cờ toast cổng đóng mỗi phiên.
+    // Vòng 51: reset luôn cờ hint xoay khung nhìn (1 lần/phiên camera).
+    st.cameraStartedAtMs = performance.now();
+    st.gateEnabled = false;
+    st.sawTwoHands = false;
+    st.gateToastShown = false;
+    st.viewportFirstHintShown = false;
+    st.viewportEdgeHintShown = false;
+    st.viewportSlowHintShown = false;
+    const emitHandEvent = (e: HandEvent) => onHandEventRef.current(e);
 
-    const draw = (landmarks: Landmark[] | null, point: BenchPoint | null) => {
+    // GĐ3: bật/tắt 2 tay sau khi cổng hiệu năng đổi (chỉ gọi khi không cầm
+    // vật; đang cầm thì caller hoãn qua pendingTwoHands).
+    const applyTwoHands = (on: boolean) => {
+      void controller.setNumHands(on ? 2 : 1).then((ok) => {
+        if (cancelled) return;
+        if (on && !ok) return; // tạo lại thất bại thì giữ 1 tay
+        st.twoHandsOn = on;
+        setTwoHands(on);
+        const s = translate(
+          langRef.current,
+          on ? 'layout.handTwoHandsOn' : 'layout.handOneHandOnly',
+        );
+        if (s !== st.lastStatus) {
+          st.lastStatus = s;
+          setStatus(s);
+        }
+      });
+    };
+    // Vòng 51: kết thúc phiên xoay khung nhìn (giữ góc) — chỉ phát
+    // 'viewport-rotate-end' khi đang xoay (tránh phát trùng khi tracker đã
+    // về idle bằng đường khác). Dùng khi nhận 'grab' giữa lúc xoay (G6)
+    // và khi tắt camera/unmount giữa lúc xoay.
+    const endViewportRotate = () => {
+      if (!st.viewportRotating) return;
+      st.viewportRotating = false;
+      st.viewportDir = null;
+      st.viewport.reset();
+      st.arbiter.reset();
+      window.dispatchEvent(new CustomEvent('openlab:hand-viewport-rotate-end'));
+    };
+    // GĐ3: kết thúc cầm vật (release/place/tracking-lost/rơi do tracker) —
+    // dọn trạng thái giữ + áp dụng 2 tay đang hoãn (nếu cổng đã bật).
+    const endHold = () => {
+      st.holding = false;
+      st.guideSlot = null;
+      st.grab2.reset();
+      st.grabMode = 'single';
+      st.velocity.reset();
+      // Vòng 50 (C5): hết lần cầm → lần cầm sau được gợi ý lại 1 lần.
+      st.holdingZoomHintShown = false;
+      if (st.pendingTwoHands) {
+        st.pendingTwoHands = false;
+        applyTwoHands(true);
+      }
+    };
+
+    const draw = (
+      primary: { landmarks: Landmark[]; point: BenchPoint | null } | null,
+      secondary: { landmarks: Landmark[]; point: BenchPoint | null } | null,
+      anchorSide: HandSide | null,
+    ) => {
       const canvas = canvasRef.current;
       const video = videoRef.current;
       if (!canvas || !video) return;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
-      canvas.width = video.videoWidth || 640;
-      canvas.height = video.videoHeight || 480;
+      // GĐ4 (thắng 5): chỉ đặt lại canvas.width/height khi kích thước video
+      // đổi — đặt lại mỗi khung ép trình duyệt resize + clear canvas (tốn).
+      const w = video.videoWidth || 640;
+      const h = video.videoHeight || 480;
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      if (!landmarks) return;
-      ctx.strokeStyle = '#48D6A0';
-      ctx.lineWidth = 2;
-      for (const [a, b] of LANDMARK_CONNECTIONS) {
-        const p1 = landmarks[a];
-        const p2 = landmarks[b];
-        if (!p1 || !p2) continue;
-        ctx.beginPath();
-        ctx.moveTo(p1.x * canvas.width, p1.y * canvas.height);
-        ctx.lineTo(p2.x * canvas.width, p2.y * canvas.height);
-        ctx.stroke();
-      }
-      ctx.fillStyle = '#F5C542';
-      for (const lm of landmarks) {
-        ctx.beginPath();
-        ctx.arc(lm.x * canvas.width, lm.y * canvas.height, 4, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      if (point) {
-        // Con trỏ tay: chấm tại landmark 9 (đã lật ngang như video selfie).
+      // GĐ3: vẽ cả 2 tay — tay neo màu cam (đang giữ), các tay khác xanh lá;
+      // chấm con trỏ tại landmark 9: tay dẫn màu xanh dương, tay neo màu cam.
+      const drawHand = (
+        hand: { landmarks: Landmark[]; point: BenchPoint | null },
+        side: HandSide | null,
+        isGuide: boolean,
+      ) => {
+        const { landmarks } = hand;
+        const isAnchor = side !== null && anchorSide !== null && side === anchorSide;
+        ctx.strokeStyle = isAnchor ? '#F59E0B' : '#48D6A0';
+        ctx.lineWidth = isAnchor ? 3 : 2;
+        // Vòng 55 (tay robot, bản 2D nhẹ): đoạn nối thành thanh riêng — rút
+        // ngắn 3 px ở cả 2 đầu để có khe hở ở khớp (đầu phẳng, không nối
+        // khít như trước); cùng mã màu 2D (xanh lá lúc chưa cầm, cam lúc
+        // tay neo — không thống nhất ngầm sang xanh dương 3D, KT-16-M-4).
+        const SEG_GAP_PX = 3;
+        for (const [a, b] of HAND_LANDMARK_CONNECTIONS) {
+          const p1 = landmarks[a];
+          const p2 = landmarks[b];
+          if (!p1 || !p2) continue;
+          const x1 = p1.x * canvas.width;
+          const y1 = p1.y * canvas.height;
+          const x2 = p2.x * canvas.width;
+          const y2 = p2.y * canvas.height;
+          const dx = x2 - x1;
+          const dy = y2 - y1;
+          const len = Math.hypot(dx, dy);
+          if (len < 1) continue;
+          const ux = dx / len;
+          const uy = dy / len;
+          ctx.beginPath();
+          ctx.moveTo(x1 + ux * SEG_GAP_PX, y1 + uy * SEG_GAP_PX);
+          ctx.lineTo(x2 - ux * SEG_GAP_PX, y2 - uy * SEG_GAP_PX);
+          ctx.stroke();
+        }
+        // Vòng 55: chấm khớp to hơn (r=6, trước r=4) + vòng viền quanh khớp
+        // (r=8, cùng màu đoạn) để khớp đọc được như tay 3D. Chấm con trỏ
+        // lm9 (r=9) vẽ SAU nên vẫn đọc được, không bị vòng khớp 9 nuốt (M7).
+        ctx.fillStyle = '#F5C542';
+        for (const lm of landmarks) {
+          const cx = lm.x * canvas.width;
+          const cy = lm.y * canvas.height;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = isAnchor ? '#F59E0B' : '#48D6A0';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         const lm9 = landmarks[9];
-        if (lm9) {
-          ctx.fillStyle = '#38BDF8';
+        if (lm9 && hand.point) {
+          // Con trỏ tay: chấm tại landmark 9 (đã lật ngang như video selfie).
+          ctx.fillStyle = isGuide ? '#38BDF8' : isAnchor ? '#F59E0B' : '#48D6A0';
           ctx.beginPath();
           ctx.arc(lm9.x * canvas.width, lm9.y * canvas.height, 9, 0, Math.PI * 2);
           ctx.fill();
         }
+      };
+      if (primary) drawHand(primary, st.primarySide, st.guideSlot === 'A');
+      if (secondary) {
+        const sideB =
+          st.primarySide === null
+            ? null
+            : st.primarySide === 'Left'
+              ? ('Right' as HandSide)
+              : ('Left' as HandSide);
+        drawHand(secondary, sideB, st.guideSlot === 'B');
       }
+    };
+
+    // GĐ4 (thắng 5): panel thu nhỏ (mini 96×72) thì vẽ khung xương tối đa
+    // mỗi 2 khung — khung nhỏ không đọc được chi tiết từng khung, vẽ thưa
+    // vẫn đủ thấy tay đang cầm hay không (chấm trạng thái vẫn cập nhật).
+    const drawThrottled = (
+      primary: { landmarks: Landmark[]; point: BenchPoint | null } | null,
+      secondary: { landmarks: Landmark[]; point: BenchPoint | null } | null,
+      anchorSide: HandSide | null,
+    ) => {
+      drawCountRef.current += 1;
+      if (minimizedRef.current && drawCountRef.current % 2 !== 0) return;
+      draw(primary, secondary, anchorSide);
+    };
+
+    /**
+     * GĐ1/GĐ2 (giữ nguyên) + GĐ3: xử lý một tay trong một khung hình —
+     * cỡ tay pixel → hiệu chuẩn (chỉ slot A) → luật đóng băng Z → mapper
+     * mới → kẹp tốc độ tay → lọc One Euro. Trả về điểm + tư thế + tỉ lệ
+     * + điểm thô + log tỉ lệ độ sâu. speedScale: cầm 2 tay thì tay dẫn
+     * đi chậm một nửa (G9, GĐ3). Vòng 47: dính kệ X+cao + miễn trừ
+     * lọc/kẹp cho bước dính kệ (stepHandPoint) + ghi số HUD.
+     */
+    const trackHand = (
+      slot: HandSlotState,
+      lm: Landmark[],
+      nowMs: number,
+      opts: { calibrate: boolean; speedScale: number },
+    ): {
+      point: BenchPoint;
+      rawPoint: BenchPoint;
+      pose: FingerPose;
+      ratio: number;
+      depthLogRatio: number;
+      /** Vòng 51 (G4): chiều sâu tay này có đang tin được không (không freezeZ). */
+      trusted: boolean;
+    } => {
+      const lm9 = lm[9];
+      const videoEl = videoRef.current;
+      const vw = videoEl?.videoWidth || 640;
+      const vh = videoEl?.videoHeight || 480;
+      const ratio = computePinchRatio(lm);
+      const pose = classifyFingerPose(lm);
+      // GĐ1: cỡ tay tính bằng pixel (bỏ hypot chuẩn hoá cũ bị méo tỉ lệ).
+      // GĐ2: s_ref hiệu chuẩn (đã bấm nút) hoặc mặc định 0,19 × videoWidth.
+      const sizePx = handSizePx(lm, vw, vh);
+      const sRef = st.sRef ?? DEFAULT_HAND_SIZE_REF_RATIO * vw;
+      // Vòng 49: mốc tham chiếu giữa cho trust/HUD khi hiệu chuẩn 2 điểm —
+      // trung bình nhân 2 mốc (điểm giữa theo log); chế độ 1 điểm dùng sRef.
+      const sRefMid = st.depthCal
+        ? Math.sqrt(st.depthCal.sNear * st.depthCal.sFar)
+        : sRef;
+      // GĐ2: hiệu chuẩn — thu 15 mẫu cỡ tay khi đang hiệu chuẩn; đủ mẫu
+      // thì lấy trung vị + kiểm ổn định (độ lệch robust < 5%); không ổn
+      // định thì từ chối, giữ s_ref cũ + báo rõ.
+      // Vòng 49 (NCKH #3 §5.2): 2 bước — bước 1 lưu mốc gần (sNear, đồng
+      // thời làm sRef fallback 1 điểm), bước 2 xác nhận mốc xa → depthCal.
+      // Mốc xa không đạt (quá gần/không ổn định) thì giữ bước 2 để thử lại.
+      if (opts.calibrate && st.calib.active) {
+        if (Number.isFinite(sizePx) && sizePx > 0) st.calib.samples.push(sizePx);
+        if (st.calib.samples.length >= HAND_CALIBRATION_FRAMES) {
+          st.calib.active = false;
+          setCalibrating(false);
+          let lineKey: string;
+          if (st.calib.step === 1) {
+            const res = calibrateDepthReference(st.calib.samples);
+            if (res.ok && res.sRef != null) {
+              st.sRef = res.sRef;
+              st.calib.sNear = res.sRef;
+              st.calib.step = 2;
+              setCalibStep(2);
+              lineKey = 'layout.handCalibNearSaved';
+            } else {
+              lineKey = 'layout.handCalibUnstable';
+            }
+          } else {
+            const res = validateTwoPointCalibration(st.calib.sNear ?? 0, st.calib.samples);
+            if (res.ok) {
+              st.depthCal = { sNear: res.sNear, sFar: res.sFar };
+              st.calib.step = 1;
+              setCalibStep(1);
+              lineKey = 'layout.handCalibTwoPointOk';
+            } else if (res.reason === 'too-close') {
+              lineKey = 'layout.handCalibTooClose';
+            } else {
+              lineKey = 'layout.handCalibUnstable';
+            }
+          }
+          const s = translate(langRef.current, lineKey);
+          if (s !== st.lastCalibLine) {
+            st.lastCalibLine = s;
+            setCalibLine(s);
+          }
+        }
+      }
+      // GĐ2: luật đóng băng Z (Vòng 26 §2.3) — không tin chiều sâu thì
+      // giữ Z cũ (đóng băng), X và cao vẫn cập nhật bình thường. Vòng 47:
+      // tracker trả thêm lý do đóng băng (ghi HUD) + dính kệ chỉ vượt
+      // đóng băng mềm (b)/(c). Vòng 49: trust tính theo sRefMid (trung
+      // bình nhân 2 mốc khi hiệu chuẩn 2 điểm); (b) lúc lên kệ + |n_z| ≥
+      // 0,3 chỉ là cảnh báo — benchPointFromHand tự hạ (shouldFreezeDepth).
+      const nz = palmNormalAbsZ(lm);
+      const trust = slot.depthTrust.update({
+        s: sizePx,
+        sRef: sRefMid,
+        palmNormalAbsZ: nz,
+        inFrame: palmLandmarksInFrame(lm),
+      });
+      // Vòng 47 (NCKH #3 §4.3): dính kệ theo X+cao khi có shelfXs;
+      // wasSnapped từ khung trước (hysteresis thoát kệ); freezeOverridable
+      // chỉ khi lý do đóng băng là mềm (b)/(c) — đóng băng cứng (a)/(d)/(e)
+      // thì giữ currentZ. Vòng 49: thêm depthCal (map 2 điểm) +
+      // trustReason/palmNormalAbsZ (cảnh báo (b) lúc lên kệ).
+      const raw = benchPointFromHand(lm9, sizePx, sRef, slot.lastZ, !trust.trusted, {
+        shelfXs: shelfXsRef.current,
+        wasSnapped: slot.shelfSnapped,
+        freezeOverridable: isDepthFreezeOverridable(trust.reason),
+        depthCal: st.depthCal ?? undefined,
+        trustReason: trust.reason,
+        palmNormalAbsZ: nz,
+      });
+      slot.shelfSnapped = raw.z === SHELF_Z_M;
+      // Vòng 47 (HUD): s/sRef lúc tay ở kệ + lý do đóng băng Z — số đo
+      // thật từ frame (chỉ ghi khi có), không bịa số đo. Vòng 49: tỉ lệ
+      // tính theo sRefMid (2 điểm) thay cho sRef.
+      if (slot.shelfSnapped) {
+        updateHandPerfStats({ shelfDepthRatio: sizePx / sRefMid });
+      }
+      updateHandPerfStats({
+        depthFreezeReason: trust.reason === 'ok' ? null : trust.reason,
+      });
+      // GĐ1: kẹp tốc độ tay theo dt thực (X/Z 1,5 m/s, cao 0,6 m/s) + lọc
+      // One Euro — Vòng 47: qua stepHandPoint (miễn trừ lọc/kẹp cho bước
+      // dính kệ, G6). Vòng 48: gốc kẹp là đích đã kẹp (slot.lastClamped),
+      // không phải điểm đã lọc (KT-15-S-2).
+      const dtMs = slot.lastFrameMs > 0 ? nowMs - slot.lastFrameMs : 33;
+      const stepped = stepHandPoint(
+        slot.lastClamped ?? raw,
+        raw,
+        { x: slot.filterX, z: slot.filterZ, h: slot.filterH },
+        dtMs,
+        nowMs,
+        opts.speedScale,
+      );
+      const point = stepped.point;
+      slot.lastClamped = stepped.clamped;
+      slot.lastZ = point.z;
+      slot.lastFrameMs = nowMs;
+      slot.lastPoint = point;
+      // Vòng 47: depthLogRatio = ln(s/sRef) — frame callback tính P =
+      // d_phải − d_trái cho HUD xoay khung nhìn (V51 mới dùng P để xoay).
+      // Vòng 49: tỉ lệ theo sRefMid (trung bình nhân 2 mốc) khi hiệu
+      // chuẩn 2 điểm; P vẫn tính trên ln(s) nên dấu Z lật không đổi P.
+      const depthLogRatio =
+        Number.isFinite(sizePx) && sizePx > 0 && sRefMid > 0 ? Math.log(sizePx / sRefMid) : 0;
+      return { point, rawPoint: raw, pose, ratio, depthLogRatio, trusted: trust.trusted };
     };
 
     controller
@@ -117,57 +756,887 @@ export function HandCameraPanel({ onHandEvent, onError }: Props) {
             if (cancelled) return;
             const nowMs = performance.now();
             if (!frame) {
-              st.lastFrameMs = nowMs;
-              setStatus('Không thấy tay — đưa tay vào khung hình');
-              draw(null, null);
+              st.slotA.lastFrameMs = nowMs;
+              // Vòng 53: mất tay trong chế độ con trỏ → đếm tới 2 s rồi về
+              // bàn (fail-safe — không kẹt ở chế độ con trỏ khi mất tay).
+              if (cursorModeRef.current.mode === 'cursor') {
+                const r = cursorModeRef.current.update({
+                  lm9: null,
+                  poseOpen: false,
+                  holding: false,
+                  twoHands: false,
+                  nowMs,
+                });
+                if (r === 'exit') exitCursorModeUI();
+              }
+              st.slotB.lastFrameMs = nowMs;
+              // GĐ2: mất tay → reset luật đóng băng Z (s khung trước không
+              // còn ý nghĩa) và hủy đợt hiệu chuẩn đang thu mẫu (giữ s_ref cũ).
+              st.slotA.depthTrust.reset();
+              st.slotB.depthTrust.reset();
+              st.zoom.reset();
+              st.zooming = false;
+              // Vòng 30b (GĐ5b, G8): mất tay — tracker xoay đếm grace
+              // 300 ms (như GĐ1) rồi mới kết thúc; hết grace thì phát
+              // 'rotate-end' để App commit góc cuối (góc vẫn giữ nguyên).
+              const ru0 = st.rotate.update({
+                bothPinching: false,
+                psiRad: NaN,
+                nowMs,
+                handMissing: true,
+              });
+              if (st.rotating && ru0.state !== 'rotating') {
+                emitHandEvent({ type: 'rotate-end' });
+              }
+              st.rotating = ru0.state === 'rotating';
+              // Vòng 51 (E2): cả 2 tay đều mất → dừng xoay KHUNG NHÌN NGAY
+              // (không grace — không còn tín hiệu nào để giữ), giữ góc;
+              // phát 'viewport-rotate-end' để viewport xóa home + ẩn chip.
+              // Khóa chéo cũng reset (tay đã rời khung = về trung tính).
+              const vu0 = st.viewport.update({
+                p: NaN,
+                bothOpen: false,
+                trusted: false,
+                handMissing: true,
+                bothMissing: true,
+                allowed: true,
+                nowMs,
+                dtMs: 33,
+              });
+              if (st.viewportRotating && vu0.state !== 'rotating') {
+                window.dispatchEvent(new CustomEvent('openlab:hand-viewport-rotate-end'));
+              }
+              st.viewportRotating = vu0.state === 'rotating';
+              if (!st.viewportRotating) st.viewportDir = null;
+              st.arbiter.reset();
+              if (st.calib.active) {
+                st.calib.active = false;
+                st.calib.samples = [];
+                setCalibrating(false);
+                const s = translate(langRef.current, 'layout.handCalibLost');
+                if (s !== st.lastCalibLine) {
+                  st.lastCalibLine = s;
+                  setCalibLine(s);
+                }
+              }
+              // GĐ1 (§2.7): mất tay — máy trạng thái đếm grace 300 ms rồi
+              // tự phát 'tracking-lost' (App buông nhẹ tại chỗ). GĐ3: cả
+              // 2 máy cùng đếm; tracker cầm 2 tay giữ quyền rơi khi đang
+              // cầm 2 tay/neo giữ (cả 2 tay mất → rơi sau xác nhận 300 ms).
+              const resA = st.slotA.intent.update({
+                hasHand: false,
+                pose: 'other',
+                pinchRatio: NaN,
+                point: st.slotA.lastPoint ?? { x: 0, z: 0, heightM: 0 },
+                nowMs,
+              });
+              const resB = st.slotB.intent.update({
+                hasHand: false,
+                pose: 'other',
+                pinchRatio: NaN,
+                point: st.slotB.lastPoint ?? { x: 0, z: 0, heightM: 0 },
+                nowMs,
+              });
+              const tr = st.grab2.update({
+                holding: st.holding,
+                guidePinching: false,
+                guidePresent: false,
+                anchorPresent: false,
+                anchorFisted: false,
+                nowMs,
+              });
+              st.grabMode = tr.mode;
+              if (tr.drop) {
+                const p =
+                  (st.guideSlot === 'A' ? st.slotA.lastPoint : st.guideSlot === 'B' ? st.slotB.lastPoint : null) ??
+                  { x: 0, z: 0, heightM: 0 };
+                emitHandEvent({ type: 'release', point: p, velocity: { x: 0, y: 0, z: 0 } });
+                endHold();
+              } else {
+                for (const res of [resA, resB]) {
+                  for (const em of res.emits) {
+                    if (em.type === 'tracking-lost' && st.holding && st.grabMode === 'single') {
+                      emitHandEvent({ type: 'tracking-lost', point: em.point });
+                      st.lostShown = true;
+                      const s = translate(langRef.current, 'layout.handLost');
+                      if (s !== st.lastStatus) {
+                        st.lastStatus = s;
+                        setStatus(s);
+                      }
+                      endHold();
+                    }
+                  }
+                }
+              }
+              if (st.lastGrabbing) {
+                st.lastGrabbing = false;
+                setGrabbing(false);
+              }
+              if (handSeenRef.current) {
+                handSeenRef.current = false;
+                setHandSeen(false);
+              }
+              // Vòng 46 (ra khỏi khung): đã từng thấy tay trong phiên mà
+              // mất dấu > 500 ms (tránh nhấp nháy do rớt 1 khung hình)
+              // thì hiện dòng ra-khỏi-khung ở panel + 1 toast vào hàng đợi
+              // Z2 của viewport (nơi học sinh đang nhìn tay ảo mờ dần) +
+              // viền video đỏ; chưa từng thấy tay thì giữ dòng handNoHand
+              // như cũ (lúc mới mở camera). Toast chỉ 1 lần mỗi đợt.
+              // Vòng 47: nhánh > 500 ms chạy cả khi đang cầm vật (bất kể
+              // intent/lostShown); nhánh handNoHand giữ guard idle cũ.
+              if (st.handSeenBefore && nowMs - st.lastHandSeenMs > 500) {
+                const s = translate(langRef.current, 'layout.handOutOfFrame');
+                if (s !== st.lastStatus) {
+                  st.lastStatus = s;
+                  setStatus(s);
+                }
+                if (!st.outToastShown) {
+                  st.outToastShown = true;
+                  window.dispatchEvent(
+                    new CustomEvent<HandToastDetail>('openlab:toast', {
+                      detail: { message: s, tone: 'warning' },
+                    }),
+                  );
+                }
+                if (!frameOutRef.current) {
+                  frameOutRef.current = true;
+                  setFrameOut(true);
+                }
+              } else if (
+                !st.lostShown &&
+                st.slotA.intent.current === 'idle' &&
+                st.slotB.intent.current === 'idle'
+              ) {
+                const s = translate(langRef.current, 'layout.handNoHand');
+                if (s !== st.lastStatus) {
+                  st.lastStatus = s;
+                  setStatus(s);
+                }
+              }
+              // Tay ảo mờ dần ở viewport (listener tự dedupe, không spam render).
+              window.dispatchEvent(
+                new CustomEvent<HandCursorDetail>('openlab:hand-cursor', {
+                  detail: {
+                    point: null,
+                    grabbing: false,
+                    pinching: false,
+                    landmarks: null,
+                    frameAtMs: nowMs,
+                    point2: null,
+                    grabbing2: false,
+                    pinching2: false,
+                    landmarks2: null,
+                    heldPoint: null,
+                  },
+                }),
+              );
+              drawThrottled(null, null, null);
               return;
             }
-            const lm = frame.landmarks;
-            const lm9 = lm[9];
-            if (!lm9) return;
-            const ratio = computePinchRatio(lm);
-            const handSize = Math.hypot(lm[0].x - lm[9].x, lm[0].y - lm[9].y);
-            const raw = landmarkToBench(lm9, handSize);
-            const point: BenchPoint = {
-              x: st.filterX.filter(raw.x, nowMs),
-              z: st.filterY.filter(raw.z, nowMs),
-              heightM: st.filterH.filter(raw.heightM, nowMs),
-            };
-            const prev = st.pinch.current;
-            const next = st.pinch.update(ratio, nowMs);
-            if (prev === 'open' && next === 'pinching') {
-              st.pinchStartMs = nowMs;
-              st.pinchStartPoint = point;
-              setGrabbing(true);
-              setStatus('Đang cầm — di chuyển tay để di chuyển thiết bị');
-              onHandEvent({ type: 'grab', point });
-            } else if (prev === 'pinching' && next === 'open') {
-              const duration = nowMs - st.pinchStartMs;
-              const movedPx = st.pinchStartPoint
-                ? Math.hypot(point.x - st.pinchStartPoint.x, point.z - st.pinchStartPoint.z) * 1000
-                : 999;
-              setGrabbing(false);
-              if (isTap(duration, movedPx)) {
-                setStatus('Đã chạm — mở thiết bị');
-                onHandEvent({ type: 'tap', point });
-              } else {
-                setStatus('Đã buông — thiết bị đang rơi');
-                onHandEvent({ type: 'release', point });
-              }
-              st.pinchStartPoint = null;
-            } else if (next === 'pinching') {
-              onHandEvent({ type: 'move', point });
-            } else {
-              setStatus('Đã thấy tay — chụm ngón cái và ngón trỏ để cầm thiết bị');
-              onHandEvent({ type: 'move', point });
+            if (!handSeenRef.current) {
+              handSeenRef.current = true;
+              setHandSeen(true);
             }
-            st.lastPoint = point;
-            draw(lm, point);
+            // Vòng 46: ghi mốc thấy tay + đã từng thấy tay trong phiên (để
+            // phân biệt "tay ra khỏi khung" với "chưa thấy tay bao giờ" ở
+            // nhánh mất tay); tay quay lại thì reset cờ đã báo ra-khỏi-khung
+            // và viền đỏ, để đợt ra sau báo lại.
+            st.lastHandSeenMs = nowMs;
+            st.handSeenBefore = true;
+            st.outToastShown = false;
+            if (frameOutRef.current) {
+              frameOutRef.current = false;
+              setFrameOut(false);
+            }
+            st.lostShown = false;
+            // GĐ3: slot theo tay trái/phải (ổn định cả phiên). Tay đầu tiên
+            // xuất hiện thành slot A; tay còn lại là slot B. Cùng một nhãn
+            // trái/phải (MediaPipe gán nhầm) thì tay sau bị bỏ qua 1 khung.
+            const bySide = new Map<HandSide, HandLandmarks>();
+            for (const h of frame.hands) {
+              if (!bySide.has(h.handedness)) bySide.set(h.handedness, h);
+            }
+            if (st.primarySide === null && bySide.size > 0) {
+              st.primarySide = bySide.keys().next().value as HandSide;
+            }
+            const handA =
+              st.primarySide !== null
+                ? bySide.get(st.primarySide) ?? null
+                : frame.hands[0] ?? null;
+            const handB =
+              st.primarySide !== null
+                ? [...bySide.values()].find((h) => h.handedness !== st.primarySide) ?? null
+                : frame.hands[1] ?? null;
+            const lmA = handA?.landmarks ?? null;
+            const lmB = handB?.landmarks ?? null;
+            const lm9A = lmA?.[9] ?? null;
+            const lm9B = lmB?.[9] ?? null;
+            if (!lm9A && !lm9B) return;
+            // GĐ3: tay dẫn (đang cầm) đi chậm một nửa khi cầm 2 tay.
+            const guideSpeedScale =
+              st.holding && st.grabMode === 'two-hand' ? 0.5 : 1;
+            const resA =
+              lmA && lm9A
+                ? trackHand(st.slotA, lmA, nowMs, {
+                    calibrate: true,
+                    speedScale: st.guideSlot === 'A' ? guideSpeedScale : 1,
+                  })
+                : null;
+            const resB =
+              lmB && lm9B
+                ? trackHand(st.slotB, lmB, nowMs, {
+                    calibrate: false,
+                    speedScale: st.guideSlot === 'B' ? guideSpeedScale : 1,
+                  })
+                : null;
+            const pointA = resA?.point ?? null;
+            const pointB = resB?.point ?? null;
+            const poseA: FingerPose = resA?.pose ?? 'other';
+            const poseB: FingerPose = resB?.pose ?? 'other';
+            const ratioA = resA?.ratio ?? NaN;
+            const ratioB = resB?.ratio ?? NaN;
+            // Vòng 47 (HUD): hiệu vi phân độ sâu P = d_phải − d_trái, d =
+            // ln(s/sRef) từng tay — V51 mới dùng P để xoay khung nhìn, V47
+            // chỉ thêm số HUD (giá trị đo cuối — chỉ xóa khi tắt camera).
+            // Vòng 51: tính pDiff cùng chỗ để khỏi nhân đôi công thức (P từ
+            // s thô; tracker tự lọc One Euro trên P đã trừ + zero P₀).
+            let pDiff = NaN;
+            if (resA && resB && st.primarySide !== null) {
+              const dRight = st.primarySide === 'Right' ? resA.depthLogRatio : resB.depthLogRatio;
+              const dLeft = st.primarySide === 'Right' ? resB.depthLogRatio : resA.depthLogRatio;
+              pDiff = dRight - dLeft;
+              updateHandPerfStats({ rotateDepthDiff: pDiff });
+            }
+
+            // Vòng 53: chế độ con trỏ-tay→DOM (xem handCursor.ts) — chạy
+            // TRƯỚC zoom/xoay/máy ý định: trong chế độ con trỏ thì tay
+            // không cầm vật, không zoom, không xoay (2 hệ tọa độ, 2 bộ luật
+            // riêng — nhập nhằng là bấm nhầm/cầm nhầm, lỗi sư phạm).
+            const cursorLm9 = lm9A ?? lm9B;
+            const cursorPose: FingerPose = lm9A ? poseA : poseB;
+            const cursorEvt = cursorModeRef.current.update({
+              lm9: cursorLm9,
+              poseOpen: cursorPose === 'open',
+              holding: st.holding,
+              twoHands: !!(lm9A && lm9B),
+              nowMs,
+            });
+            if (cursorEvt === 'enter') {
+              // Buông nhẹ vật đang cầm trước khi vào (phòng thủ — vào đã
+              // bị chặn khi đang cầm, nhưng nếu holding bật giữa chừng thì
+              // không mang vật sang chế độ con trỏ: vật sẽ lơ lửng).
+              if (st.holding) {
+                const releasePoint = pointA ?? pointB ?? { x: 0, z: 0, heightM: 0 };
+                emitHandEvent({ type: 'release', point: releasePoint, velocity: { x: 0, y: 0, z: 0 } });
+                endHold();
+              }
+              enterCursorModeUI();
+            } else if (cursorEvt === 'exit') {
+              exitCursorModeUI();
+            }
+            if (cursorModeRef.current.mode === 'cursor') {
+              const raw = screenPointFromHand(cursorLm9, window.innerWidth, window.innerHeight);
+              const cursorPinching = lmA ? isGrabPinch(lmA) : lmB ? isGrabPinch(lmB) : false;
+              if (raw) {
+                const el = document.elementFromPoint(raw.x, raw.y);
+                const clickable = el?.closest?.('[data-hand-clickable]') as HTMLElement | null;
+                const targetKey = clickable?.getAttribute('data-hand-clickable') ?? null;
+                const rect = clickable?.getBoundingClientRect();
+                const center = rect
+                  ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+                  : null;
+                const out = cursorDwellRef.current.update({
+                  rawX: raw.x,
+                  rawY: raw.y,
+                  targetKey,
+                  targetCenter: center,
+                  pinching: cursorPinching,
+                  nowMs,
+                  viewportWidth: window.innerWidth,
+                  viewportHeight: window.innerHeight,
+                });
+                // Nút cấm: phần tử bấm được dưới con trỏ nhưng không trong
+                // allowlist → không highlight, dwell không click, hiện hint.
+                const forbidden =
+                  !clickable &&
+                  !!(el?.closest?.('button, a, [role="button"], input, select'));
+                updateCursorDot(
+                  out.x,
+                  out.y,
+                  out.progress,
+                  forbidden
+                    ? translate(langRef.current, 'layout.handCursorForbidden')
+                    : targetKey,
+                );
+                if (out.clicked && clickable) clickable.click();
+                window.dispatchEvent(
+                  new CustomEvent<HandScreenCursorDetail>('openlab:hand-screen-cursor', {
+                    detail: {
+                      clientX: out.x,
+                      clientY: out.y,
+                      pinching: cursorPinching,
+                      dwellMs: Math.round(out.progress * HAND_CURSOR_DWELL_MS),
+                    },
+                  }),
+                );
+              }
+              // Tay ảo ẩn trong chế độ con trỏ (dispatch point null như
+              // nhánh mất tay) để handSession không nhận move/grab.
+              window.dispatchEvent(
+                new CustomEvent<HandCursorDetail>('openlab:hand-cursor', {
+                  detail: {
+                    point: null,
+                    grabbing: false,
+                    pinching: false,
+                    landmarks: null,
+                    frameAtMs: nowMs,
+                    point2: null,
+                    grabbing2: false,
+                    pinching2: false,
+                    landmarks2: null,
+                    heldPoint: null,
+                  },
+                }),
+              );
+              drawThrottled(
+                lmA && pointA ? { landmarks: lmA, point: pointA } : null,
+                lmB && pointB ? { landmarks: lmB, point: pointB } : null,
+                null,
+              );
+              return;
+            }
+
+            // GĐ3 (G7): zoom chỉ khi KHÔNG cầm vật + đủ 2 tay cùng mở.
+            // Vòng 50: đã thấy 2 tay trong phiên (cho toast P6 — cổng đóng).
+            // Vòng 51: giữ trạng thái zoom khung trước + kết quả update của
+            // khung này cho arbiter khóa chéo (confirm trước thì khóa).
+            if (lm9A && lm9B) st.sawTwoHands = true;
+            const wasZooming = st.zooming;
+            let zu: ReturnType<TwoHandZoomTracker['update']> | null = null;
+            if (st.holding) {
+              st.zoom.reset();
+              st.zooming = false;
+              // Vòng 50 (C5): đang cầm vật thì zoom bị reset — gợi ý 1 lần
+              // mỗi lần cầm, khi tay KHÔNG dẫn (tay tự do) xòe để zoom
+              // (tay dẫn đang chụm giữ vật nên không bao giờ "mở" — phải
+              // xét tay tự do, không xét cả 2 tay).
+              if (!st.holdingZoomHintShown && lmA && lmB) {
+                const freeLm = st.guideSlot === 'A' ? lmB : lmA;
+                if (isZoomOpenPose(freeLm)) {
+                  st.holdingZoomHintShown = true;
+                  window.dispatchEvent(
+                    new CustomEvent<HandToastDetail>('openlab:toast', {
+                      detail: {
+                        message: translate(langRef.current, 'layout.handHoldingNoZoom'),
+                        tone: 'info',
+                      },
+                    }),
+                  );
+                }
+              }
+            } else if (lm9A && lm9B) {
+              const span = spanBetweenLm9(lm9A, lm9B);
+              // Vòng 47 (HUD): span 2 tay lúc zoom (giá trị đo cuối — chỉ
+              // xóa khi tắt camera).
+              updateHandPerfStats({ zoomSpan: span });
+              // Vòng 50 (cửa 2): cửa "mở" nới thành ≥ 4/5 ngón xòe
+              // (isZoomOpenPose) thay cho pose 'open' = cả 5 ngón.
+              zu = st.zoom.update(span, isZoomOpenPose(lmA) && isZoomOpenPose(lmB), nowMs);
+              st.zooming = zu.state === 'zooming';
+              // Vòng 51: khóa chéo — viewport-rotate đang giữ khóa thì zoom
+              // không dispatch (tracker zoom sẽ bị reset ở block viewport
+              // dưới; khóa đọc ở đây là khóa của khung trước, đủ vì confirm
+              // cần 200 ms — trường hợp hòa cùng khung thì zoom thắng nên
+              // dispatch này vẫn đúng).
+              if (zu.state === 'zooming' && zu.factor !== 1 && pointA && pointB && st.arbiter.current !== 'viewport') {
+                window.dispatchEvent(
+                  new CustomEvent<HandZoomDetail>('openlab:hand-zoom', {
+                    detail: {
+                      factor: zu.factor,
+                      midX: (pointA.x + pointB.x) / 2,
+                      midZ: (pointA.z + pointB.z) / 2,
+                    },
+                  }),
+                );
+              }
+            } else {
+              // Vòng 50 (cửa 2): 1 tay rời khung — cho tracker tự đếm grace
+              // 2 khung rồi mới idle (chống nhấp nháy mất dấu thoáng qua),
+              // thay cho reset() ngay như trước.
+              zu = st.zoom.update(0, false, nowMs);
+              st.zooming = zu.state === 'zooming';
+            }
+
+            // Vòng 50 (P6): cổng 2 tay đóng — camera đã bật ≥ 30 s, đã thấy
+            // 2 tay trong phiên mà cổng vẫn đóng thì báo 1 lần (kèm median
+            // hiện tại) để user biết máy này có thể chỉ dùng được 1 tay.
+            if (
+              !st.gateToastShown &&
+              !st.gateEnabled &&
+              st.sawTwoHands &&
+              st.cameraStartedAtMs > 0 &&
+              nowMs - st.cameraStartedAtMs >= 30000 &&
+              Number.isFinite(handPerfStats.inferenceMedianMs)
+            ) {
+              st.gateToastShown = true;
+              window.dispatchEvent(
+                new CustomEvent<HandToastDetail>('openlab:toast', {
+                  detail: {
+                    message: translate(langRef.current, 'layout.handTwoHandsGateClosed', {
+                      median: Math.round(handPerfStats.inferenceMedianMs),
+                    }),
+                    tone: 'warning',
+                  },
+                }),
+              );
+            }
+
+            // Vòng 30b (GĐ5b, G8): xoay 2 tay — cả 2 tay cùng chụm (G2) thì
+            // vặn như vô-lăng để xoay VẬT. Chạy cả khi đang cầm (xoay VẬT
+            // cầm trên không, vị trí vẫn theo tay 1) lẫn chưa cầm (xoay VẬT
+            // trên bàn tại chỗ — App quyết đích). Pose loại trừ nhau với
+            // zoom (2 tay xòe) và cầm 2 tay (1 nắm + 1 chụm) nên 3 tracker
+            // không tranh nhau; zoom đã về idle ở trên khi 2 tay chụm
+            // (bothOpen = false). Cổng hiệu năng 2 tay GĐ3 áp dụng nguyên
+            // vẹn: chưa bật 2 tay thì không có tay thứ hai để xoay.
+            // Vòng 51: nới cổng chụm sang isGrabPinch (P1, như lối vào cầm
+            // V47) thay cho pose 'pinch' cũ (đòi cả 3 ngón xòe — loại chụm
+            // thật khi vặn). Nắm đấm vẫn loại (isGrabPinch loại fist).
+            // G5.3 (đối xứng): twist chỉ vào rotate-intent khi viewport-
+            // rotate đang idle (không chen ngang lúc khung nhìn đang xoay).
+            // Logic TRƯỚC, trực quan SAU trong cùng tick: phát HandEvent
+            // 'rotate' cho App quyết đích + gửi target cho viewport trước,
+            // rồi mới dispatch CustomEvent để viewport kịp áp delta ngay
+            // khung đầu tiên (không mất 1 khung).
+            const bothPinching =
+              (lmA ? isGrabPinch(lmA) : false) && (lmB ? isGrabPinch(lmB) : false);
+            const handMissing = lm9A === null || lm9B === null;
+            const psi = lm9A && lm9B ? rotateAngleFromHands(lm9A, lm9B) : NaN;
+            const wasRotating = st.rotating;
+            const ru = st.rotate.update({
+              bothPinching: bothPinching && st.twoHandsOn && st.viewport.current === 'idle',
+              psiRad: psi,
+              nowMs,
+              handMissing,
+            });
+            st.rotating = ru.state === 'rotating';
+            if (ru.state === 'rotating' && ru.deltaYawDeg !== 0 && pointA && pointB) {
+              const deltaYawRad = (ru.deltaYawDeg * Math.PI) / 180;
+              emitHandEvent({ type: 'rotate', deltaYawRad, pointA, pointB });
+              window.dispatchEvent(
+                new CustomEvent<HandRotateDetail>('openlab:hand-rotate', {
+                  detail: { deltaYawRad, pointA, pointB },
+                }),
+              );
+            }
+            if (wasRotating && ru.state !== 'rotating') {
+              // Kết thúc xoay (1 tay buông/mất dấu quá cửa sổ): App commit
+              // góc cuối + xóa đích; góc giữ nguyên, không quay về.
+              emitHandEvent({ type: 'rotate-end' });
+            }
+
+            // Vòng 51: xoay KHUNG NHÌN 2 tay (kiểu Iron Man) — 1 tay đẩy
+            // tới + tay kia kéo lui theo chiều sâu (P = d_phải − d_trái,
+            // d = ln(s/sRef) tay thô — xem handMath). P > 0 → quẹo phải,
+            // P < 0 → quẹo trái; khung cảnh quay, VẬT vẫn đứng yên. Điều
+            // kiện: 2 tay xòe (cùng pose 'mở' với zoom) + độ sâu 2 tay đều
+            // tin cậy (không freezeZ) + KHÔNG cầm vật (G6 — đang cầm thì
+            // reset; deliver() còn hủy ngay khi nhận 'grab' giữa lúc xoay,
+            // M5h). Khóa chéo zoom ↔ viewport-rotate (G5, xem handMath):
+            // confirm trước thì khóa, hòa cùng khung thì zoom thắng; zoom
+            // bị khóa thì tracker zoom reset ở dưới (không dispatch thêm).
+            // Không dùng point.z (lag ~0,32 s) — P chỉ từ s thô (G3).
+            if (st.holding) {
+              // Đang cầm vật thì không xoay khung nhìn — reset tracker.
+              endViewportRotate();
+              st.viewport.reset();
+              st.viewportRotating = false;
+              st.viewportDir = null;
+              st.viewportEdgeHintShown = false;
+            } else {
+              const bothOpenViewport =
+                (lmA ? isZoomOpenPose(lmA) : false) && (lmB ? isZoomOpenPose(lmB) : false);
+              const viewportTrusted = (resA?.trusted ?? false) && (resB?.trusted ?? false);
+              const viewportHandMissing = lm9A === null || lm9B === null;
+              const wasViewportRotating = st.viewportRotating;
+              // G5.3: viewport-rotate chỉ vào intent khi twist đang idle.
+              const viewportAllowed =
+                (st.arbiter.current === null || st.arbiter.current === 'viewport') &&
+                st.rotate.current === 'idle';
+              const dtMsViewport = st.viewportLastFrameMs > 0 ? nowMs - st.viewportLastFrameMs : 33;
+              st.viewportLastFrameMs = nowMs;
+              let vu = st.viewport.update({
+                p: pDiff,
+                bothOpen: bothOpenViewport,
+                trusted: viewportTrusted,
+                handMissing: viewportHandMissing,
+                bothMissing: false,
+                allowed: viewportAllowed,
+                nowMs,
+                dtMs: dtMsViewport,
+              });
+              // G12: máy yếu — median inference > 50 ms trong lúc xoay →
+              // dừng phiên (giữ góc) + 1 hint mỗi phiên camera. Vu này bị
+              // ép về idle để các nhánh dưới (end event, khóa chéo) xử lý
+              // như một lần kết thúc bình thường.
+              if (
+                vu.state === 'rotating' &&
+                Number.isFinite(handPerfStats.inferenceMedianMs) &&
+                handPerfStats.inferenceMedianMs > HAND_VIEWPORT_ROTATE_SLOW_MEDIAN_MS
+              ) {
+                st.viewport.reset();
+                vu = {
+                  state: 'idle',
+                  deltaYawDeg: 0,
+                  dir: null,
+                  atEdge: false,
+                  signalAbs: vu.signalAbs,
+                };
+                if (!st.viewportSlowHintShown) {
+                  st.viewportSlowHintShown = true;
+                  window.dispatchEvent(
+                    new CustomEvent<HandToastDetail>('openlab:toast', {
+                      detail: {
+                        message: translate(langRef.current, 'layout.handViewportRotateSlow'),
+                        tone: 'warning',
+                      },
+                    }),
+                  );
+                }
+              }
+              st.viewportRotating = vu.state === 'rotating';
+              st.viewportDir = vu.dir;
+              // Khóa chéo zoom ↔ viewport-rotate: confirm trước thì khóa,
+              // hòa cùng khung thì zoom thắng (xem handMath).
+              const arb = st.arbiter.update({
+                zoomState: st.zoom.current,
+                viewportState: vu.state,
+                zoomJustConfirmed: !wasZooming && st.zooming,
+                viewportJustConfirmed: !wasViewportRotating && vu.state === 'rotating',
+                zoomSignal: Math.abs((zu?.spanRatio ?? 1) - 1),
+                viewportSignal: vu.signalAbs,
+                handsPresent: lm9A !== null && lm9B !== null,
+              });
+              if (arb.viewportLockedOut) {
+                st.viewport.reset();
+                vu = {
+                  state: 'idle',
+                  deltaYawDeg: 0,
+                  dir: null,
+                  atEdge: false,
+                  signalAbs: vu.signalAbs,
+                };
+                st.viewportRotating = false;
+                st.viewportDir = null;
+              }
+              if (arb.zoomLockedOut) {
+                st.zoom.reset();
+                st.zooming = false;
+              }
+              if (vu.state === 'rotating' && vu.deltaYawDeg !== 0) {
+                window.dispatchEvent(
+                  new CustomEvent<HandViewportRotateDetail>('openlab:hand-viewport-rotate', {
+                    detail: { deltaYawDeg: vu.deltaYawDeg },
+                  }),
+                );
+              }
+              // Lần đầu kích hoạt thành công trong phiên camera → 1 hint
+              // phá ảo giác "vật đang trôi" (thiết kế §4.1).
+              if (vu.state === 'rotating' && !wasViewportRotating && !st.viewportFirstHintShown) {
+                st.viewportFirstHintShown = true;
+                window.dispatchEvent(
+                  new CustomEvent<HandToastDetail>('openlab:toast', {
+                    detail: {
+                      message: translate(langRef.current, 'layout.handViewportRotateFirst'),
+                      tone: 'info',
+                    },
+                  }),
+                );
+              }
+              // Chạm biên ±120° → 1 hint mỗi phiên xoay.
+              if (vu.state === 'rotating' && vu.atEdge && !st.viewportEdgeHintShown) {
+                st.viewportEdgeHintShown = true;
+                window.dispatchEvent(
+                  new CustomEvent<HandToastDetail>('openlab:toast', {
+                    detail: {
+                      message: translate(langRef.current, 'layout.handViewportRotateEdge'),
+                      tone: 'info',
+                    },
+                  }),
+                );
+              }
+              // Kết thúc phiên xoay → phát 'viewport-rotate-end' (viewport
+              // xóa home + ẩn chip sau ~1 s); reset cờ hint biên cho phiên sau.
+              if (wasViewportRotating && vu.state !== 'rotating') {
+                window.dispatchEvent(new CustomEvent('openlab:hand-viewport-rotate-end'));
+                st.viewportEdgeHintShown = false;
+              }
+              if (vu.state === 'idle') {
+                st.viewportEdgeHintShown = false;
+              }
+            }
+
+            // GĐ1: máy trạng thái ý định từng tay (chụm/nắm/buông/mất tay).
+            // Vòng 47: vào bằng grabPinch (P1) + kèm điểm thô cho 'grab'
+            // (findNearest đánh giá 2 ứng viên — vật kệ bằng điểm đã dính,
+            // vật bàn bằng điểm thô).
+            const outA = st.slotA.intent.update({
+              hasHand: lm9A !== null,
+              pose: poseA,
+              pinchRatio: ratioA,
+              grabPinch: lmA ? isGrabPinch(lmA) : false,
+              point: pointA ?? { x: 0, z: 0, heightM: 0 },
+              rawPoint: resA?.rawPoint,
+              nowMs,
+            });
+            const outB = st.slotB.intent.update({
+              hasHand: lm9B !== null,
+              pose: poseB,
+              pinchRatio: ratioB,
+              grabPinch: lmB ? isGrabPinch(lmB) : false,
+              point: pointB ?? { x: 0, z: 0, heightM: 0 },
+              rawPoint: resB?.rawPoint,
+              nowMs,
+            });
+            // GĐ3: định tuyến phát sự kiện — luật ưu tiên lộ trình §3.4:
+            // đang cầm thì chỉ tay DẪN được phát, tay kia bị bỏ qua hoàn toàn
+            // (tay đầu tiên thắng); 'grab' khi đang cầm thì không phát (App
+            // sẽ cầm lại vật khác nếu nhận grab thứ hai); 'release'/'tap'/
+            // 'tracking-lost' của tay dẫn chỉ phát khi cầm 1 tay — cầm 2
+            // tay/neo giữ thì tracker giữ quyền rơi; 'place' của tay dẫn
+            // luôn phát (G4: nắm tay lúc đang cầm = đặt xuống nhẹ).
+            const deliver = (slot: 'A' | 'B', em: HandIntentEmission) => {
+              // Vòng 30b (GĐ5b, G8): 2 tay cùng chụm = xoay, không phải cầm
+              // mới — máy trạng thái tay vẫn phát 'grab' sau 150 ms giữ
+              // chụm, nhưng App không được cầm vật khi tay đang xoay (vật
+              // xoay tại chỗ trên bàn, không nhấc lên). Đang cầm rồi thì
+              // 'grab' tay 2 đã bị chặn bởi luật holding ở dưới.
+              if (em.type === 'grab' && st.rotate.current !== 'idle') return;
+              if (st.holding) {
+                if (slot !== st.guideSlot) return;
+                if (em.type === 'grab') return;
+                if (
+                  (em.type === 'release' || em.type === 'tap' || em.type === 'tracking-lost') &&
+                  st.grabMode !== 'single'
+                ) {
+                  return;
+                }
+              } else if (em.type === 'grab') {
+                st.guideSlot = slot;
+                st.holding = true;
+                st.velocity.reset();
+                // Vòng 51 (G6/M5h): cầm vật giữa lúc xoay KHUNG NHÌN → dừng
+                // xoay ngay (giữ góc). Bổ sung cho cổng holding ở block
+                // viewport (chạy trước intent machine) — deliver() là nơi
+                // 'grab' được phát nên hủy ở đây là hủy trong cùng khung.
+                endViewportRotate();
+              }
+              if (em.type === 'release') {
+                emitHandEvent({
+                  type: 'release',
+                  point: em.point,
+                  velocity: st.velocity.velocity(),
+                });
+                endHold();
+              } else if (em.type === 'grab') {
+                emitHandEvent({ type: 'grab', point: em.point, rawPoint: em.rawPoint });
+              } else if (em.type === 'place') {
+                emitHandEvent({ type: 'place', point: em.point });
+                endHold();
+              } else if (em.type === 'tap') {
+                emitHandEvent({ type: 'tap', point: em.point });
+              } else if (em.type === 'tracking-lost') {
+                emitHandEvent({ type: 'tracking-lost', point: em.point });
+                endHold();
+              }
+            };
+            for (const em of outA.emits) deliver('A', em);
+            for (const em of outB.emits) deliver('B', em);
+
+            // GĐ3 (G9): tracker cầm 2 tay — tay dẫn = tay đã cầm (guideSlot),
+            // tay neo = tay còn lại. Chưa cầm thì neo là tay đang nắm (nếu có).
+            const anchorSlot: 'A' | 'B' | null = st.holding
+              ? st.guideSlot === 'A'
+                ? 'B'
+                : 'A'
+              : poseA === 'fist'
+                ? 'A'
+                : poseB === 'fist'
+                  ? 'B'
+                  : null;
+            // Vòng 51: nới guidePinching sang isGrabPinch (P1) như cả cổng
+            // cầm 2 tay — chụm thật (ngón cuộn, classify 'other') vẫn giữ
+            // vật trong chế độ 2 tay thay vì làm rơi; nắm đấm vẫn loại.
+            // guidePose không còn dùng sau khi nới nên bỏ luôn (anchorPose
+            // vẫn dùng cho anchorFisted).
+            const guideLm = st.guideSlot === 'A' ? lmA : st.guideSlot === 'B' ? lmB : null;
+            const guidePresent = st.guideSlot === 'A' ? lm9A !== null : st.guideSlot === 'B' ? lm9B !== null : false;
+            const anchorPose = anchorSlot === 'A' ? poseA : anchorSlot === 'B' ? poseB : 'other';
+            const anchorPresent = anchorSlot === 'A' ? lm9A !== null : anchorSlot === 'B' ? lm9B !== null : false;
+            const tr = st.grab2.update({
+              holding: st.holding,
+              guidePinching: guideLm ? isGrabPinch(guideLm) : false,
+              guidePresent,
+              anchorPresent,
+              anchorFisted: anchorPose === 'fist',
+              nowMs,
+            });
+            st.grabMode = tr.mode;
+            if (tr.drop) {
+              const p =
+                (st.guideSlot === 'A' ? pointA : st.guideSlot === 'B' ? pointB : null) ??
+                (anchorSlot === 'A' ? pointA : anchorSlot === 'B' ? pointB : null) ??
+                { x: 0, z: 0, heightM: 0 };
+              emitHandEvent({ type: 'release', point: p, velocity: { x: 0, y: 0, z: 0 } });
+              endHold();
+            }
+
+            // Vận tốc tay theo điểm tay DẪN khi đang cầm, tay chính khi chưa cầm.
+            const guidePoint =
+              st.guideSlot === 'A' ? pointA : st.guideSlot === 'B' ? pointB : null;
+            const movePoint = st.holding ? guidePoint : pointA ?? pointB;
+            if (movePoint) {
+              st.velocity.add(movePoint, nowMs);
+              emitHandEvent({ type: 'move', point: movePoint });
+            }
+            const isHolding = st.holding;
+            if (isHolding !== st.lastGrabbing) {
+              st.lastGrabbing = isHolding;
+              setGrabbing(isHolding);
+            }
+            // Vòng 46 (cảnh báo mép khung): tay gần mép ảnh thì viền video
+            // chuyển vàng (dấu cảnh báo sớm); tay quay vào giữa thì hết.
+            // Chỉ đổi state khi trạng thái đổi (tránh setState mỗi khung).
+            const nearEdge = isHandNearFrameEdge(lm9A) || isHandNearFrameEdge(lm9B);
+            if (nearEdge !== frameEdgeRef.current) {
+              frameEdgeRef.current = nearEdge;
+              setFrameEdge(nearEdge);
+            }
+            // Chỉ setStatus khi chuỗi đổi (tránh setState mỗi khung hình).
+            // Ưu tiên: cầm 2 tay > neo giữ > đang xoay VẬT > đang xoay
+            // KHUNG NHÌN (Vòng 51) > đang zoom > đang cầm > lơ lửng.
+            const nextStatus = translate(
+              langRef.current,
+              isHolding && st.grabMode === 'two-hand'
+                ? 'layout.handTwoHandGrab'
+                : isHolding && st.grabMode === 'anchor-hold'
+                  ? 'layout.handAnchor'
+                  : st.rotating
+                    ? 'layout.handRotating'
+                    : st.viewportRotating && st.viewportDir === 'right'
+                      ? 'layout.handViewportRotatingRight'
+                      : st.viewportRotating && st.viewportDir === 'left'
+                        ? 'layout.handViewportRotatingLeft'
+                        : st.zooming
+                          ? 'layout.handZooming'
+                          : isHolding
+                            ? 'layout.handHolding'
+                            : 'layout.handHover',
+            );
+            if (nextStatus !== st.lastStatus) {
+              st.lastStatus = nextStatus;
+              setStatus(nextStatus);
+            }
+            // GĐ1 (§2.9): tầng trực quan theo khung hình — dispatch vị trí
+            // tay đã lọc + landmark để viewport vẽ tay ảo/bóng đáp/dẫn vật.
+            // GĐ3: thêm tay 2 + heldPoint (điểm tay dẫn) để viewport dẫn
+            // đúng vật đang cầm (tay dẫn có thể là tay 2).
+            const grabbingA =
+              isHolding && (st.guideSlot === 'A' || st.grabMode !== 'single');
+            const grabbingB =
+              isHolding && (st.guideSlot === 'B' || st.grabMode !== 'single');
+            window.dispatchEvent(
+              new CustomEvent<HandCursorDetail>('openlab:hand-cursor', {
+                detail: {
+                  point: pointA,
+                  grabbing: grabbingA,
+                  // Vòng 47: màu cam khi chụm CẦM THẬT (isGrabPinch, P1) —
+                  // đồng bộ với lối vào máy ý định (pose 'pinch' cũ loại
+                  // chụm thật nên tay không cam khi chụm — xem doc V47).
+                  pinching: lmA ? isGrabPinch(lmA) : false,
+                  landmarks: lmA,
+                  frameAtMs: nowMs,
+                  point2: pointB,
+                  grabbing2: grabbingB,
+                  pinching2: lmB ? isGrabPinch(lmB) : false,
+                  landmarks2: lmB,
+                  heldPoint: isHolding ? guidePoint : null,
+                },
+              }),
+            );
+            // GĐ3: tay neo (để vẽ màu cam trên canvas) = tay còn lại khi
+            // đang cầm 2 tay/neo giữ; không thì null.
+            const anchorSide: HandSide | null =
+              isHolding && st.grabMode !== 'single' && st.primarySide !== null
+                ? st.guideSlot === 'A'
+                  ? st.primarySide === 'Left'
+                    ? 'Right'
+                    : 'Left'
+                  : st.primarySide
+                : null;
+            drawThrottled(
+              lmA && pointA ? { landmarks: lmA, point: pointA } : null,
+              lmB && pointB ? { landmarks: lmB, point: pointB } : null,
+              anchorSide,
+            );
           },
           (msg) => {
             if (!cancelled) onError(msg);
           },
-        );
+          // Vòng 16 §6 (HAND-02): máy yếu phải hạ cấp — hiện ở dòng trạng
+          // thái của panel (không phải lỗi nên không đi qua onError).
+          // GĐ4 (thắng 6): setStatus chỉ khi chuỗi đổi (như mọi chỗ khác
+          // trong panel — trước đây callback này gọi trực tiếp, mỗi lần hạ
+          // cấp chỉ 1 lần nên không lộ, nhưng nấc cuối gọi thêm 1 lần nữa
+          // nên khóa lại cho đúng luật). Nấc cuối (kind 'ultra') hiện thêm
+          // toast "máy yếu" qua 'openlab:toast' (App đẩy vào hàng đợi Z2).
+          (msg, kind) => {
+            if (cancelled) return;
+            if (msg !== st.lastStatus) {
+              st.lastStatus = msg;
+              setStatus(msg);
+            }
+            if (kind === 'ultra') {
+              window.dispatchEvent(
+                new CustomEvent<HandToastDetail>('openlab:toast', {
+                  detail: {
+                    message: translate(langRef.current, 'layout.handWeakMachine'),
+                    tone: 'warning',
+                  },
+                }),
+              );
+            }
+          },
+          // GĐ3: cổng hiệu năng 2 tay — bật khi median < 60 ms trong 5 s.
+          // Đang cầm vật thì hoãn tới lúc buông (chuyển 1↔2 tay chỉ khi
+          // không cầm); máy yếu lại thì ép về 1 tay ngay.
+          // Vòng 50 (P6): ghi lại trạng thái cổng cho toast cổng đóng.
+          (enabled) => {
+            if (cancelled) return;
+            st.gateEnabled = enabled;
+            if (enabled) {
+              if (st.holding) {
+                st.pendingTwoHands = true;
+                return;
+              }
+              applyTwoHands(true);
+            } else {
+              st.pendingTwoHands = false;
+              applyTwoHands(false);
+            }
+          },
+        ).then(() => {
+          // GĐ4 (thắng 7): báo camera đã bật để App/viewport tự thu gọn
+          // panel mạng nơ-ron + thẻ chỉ dẫn (tiền lệ Vòng 19: mở panel
+          // Neural thì guide thành pill — một cột chỉ một panel mở rộng).
+          if (!cancelled) {
+            window.dispatchEvent(
+              new CustomEvent<HandCameraStateDetail>('openlab:hand-camera-state', {
+                detail: { on: true },
+              }),
+            );
+          }
+        });
       })
       .catch(() => {
         if (!cancelled) onError('Không nạp được mô hình nhận diện tay — kiểm tra mạng rồi thử lại');
@@ -175,31 +1644,290 @@ export function HandCameraPanel({ onHandEvent, onError }: Props) {
 
     return () => {
       cancelled = true;
+      // Vòng 50 (P6): tắt camera/unmount → reset cờ cổng để phiên sau đo lại.
+      // Vòng 51: reset luôn cờ hint xoay khung nhìn.
+      stateRef.current.gateEnabled = false;
+      stateRef.current.cameraStartedAtMs = 0;
+      stateRef.current.sawTwoHands = false;
+      stateRef.current.gateToastShown = false;
+      stateRef.current.viewportFirstHintShown = false;
+      stateRef.current.viewportEdgeHintShown = false;
+      stateRef.current.viewportSlowHintShown = false;
+      // GĐ4 (thắng 7): báo camera đã tắt để viewport mở lại thẻ chỉ dẫn
+      // theo lựa chọn tay (guideForceCollapsed hết hiệu lực) và App biết.
+      window.dispatchEvent(
+        new CustomEvent<HandCameraStateDetail>('openlab:hand-camera-state', {
+          detail: { on: false },
+        }),
+      );
+      // Vòng 30b (GĐ5b, G8): đang xoay mà tắt camera/unmount → kết thúc
+      // xoay (commit góc cuối) TRƯỚC khi buông nhẹ vật đang cầm, để vật
+      // rơi với đúng góc vừa xoay.
+      if (stateRef.current.rotate.current !== 'idle') {
+        stateRef.current.rotate.reset();
+        stateRef.current.rotating = false;
+        onHandEventRef.current({ type: 'rotate-end' });
+      }
+      // Vòng 51: đang xoay KHUNG NHÌN mà tắt camera/unmount → kết thúc
+      // phiên (giữ góc) để viewport xóa home + ẩn chip; khóa chéo cũng reset.
+      if (stateRef.current.viewport.current !== 'idle') {
+        stateRef.current.viewport.reset();
+        stateRef.current.viewportRotating = false;
+        stateRef.current.viewportDir = null;
+        stateRef.current.arbiter.reset();
+        window.dispatchEvent(new CustomEvent('openlab:hand-viewport-rotate-end'));
+      } else {
+        stateRef.current.arbiter.reset();
+      }
+      // GĐ1 (§2.7): tắt camera / unmount giữa lúc cầm → buông nhẹ trước
+      // khi dừng track (không để vật lơ lửng). GĐ3: kiểm cả 2 máy trạng thái.
+      const intentStateA = stateRef.current.slotA.intent.current;
+      const intentStateB = stateRef.current.slotB.intent.current;
+      if (
+        intentStateA === 'dragging' ||
+        intentStateA === 'grab-intent' ||
+        intentStateB === 'dragging' ||
+        intentStateB === 'grab-intent'
+      ) {
+        const p =
+          (stateRef.current.guideSlot === 'B'
+            ? stateRef.current.slotB.lastPoint
+            : stateRef.current.slotA.lastPoint) ?? { x: 0, z: 0, heightM: 0 };
+        onHandEventRef.current({ type: 'tracking-lost', point: p });
+        window.dispatchEvent(
+          new CustomEvent<HandCursorDetail>('openlab:hand-cursor', {
+            detail: {
+              point: null,
+              grabbing: false,
+              pinching: false,
+              landmarks: null,
+              frameAtMs: performance.now(),
+              point2: null,
+              grabbing2: false,
+              pinching2: false,
+              landmarks2: null,
+              heldPoint: null,
+            },
+          }),
+        );
+      }
       controller.stop();
     };
     // Chỉ chạy 1 lần khi panel được gắn vào; onHandEvent/onError ổn định từ App.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // GĐ2: bắt đầu hiệu chuẩn tay — thu 15 mẫu cỡ tay (~0,5 s ở 30 fps)
+  // trong lúc tay ổn định; bấm lại nút thì s_ref mới thay số cũ ngay.
+  // Nút chỉ bấm được khi thấy tay (đang thu mẫu hoặc chưa thấy tay thì khóa).
+  // Vòng 49 (NCKH #3 §5.2): đã hiệu chuẩn 2 điểm rồi mà bấm lại → làm lại
+  // từ bước 1 (xóa depthCal + mốc gần). Bước 2 (đã lưu mốc gần) thì bấm để
+  // thu mốc xa; bấm lại sau khi xong bước 2 thì hiệu chuẩn lại từ đầu.
+  const startCalibration = () => {
+    const st = stateRef.current;
+    if (st.calib.active || !handSeenRef.current) return;
+    if (st.depthCal != null) {
+      st.depthCal = null;
+      st.calib.sNear = null;
+      st.calib.step = 1;
+      setCalibStep(1);
+    }
+    st.calib.active = true;
+    st.calib.samples = [];
+    setCalibrating(true);
+    const s = translate(langRef.current, 'layout.handCalibrating');
+    if (s !== st.lastCalibLine) {
+      st.lastCalibLine = s;
+      setCalibLine(s);
+    }
+  };
+
+  // Vòng 53: lớp phủ con trỏ-tay→DOM — chip "Về bàn" + vòng tròn tím +
+  // vòng tiến trình dwell. Render trong cả 2 dạng panel (thu gọn/đầy đủ);
+  // vị trí con trỏ/vòng dwell cập nhật trực tiếp qua ref (không qua React
+  // state mỗi khung), còn hiện/ẩn do state cursorMode quản lý.
+  const cursorOverlay = (
+    <>
+      {cursorMode && (
+        <button
+          type="button"
+          data-hand-clickable="cursor-exit"
+          onClick={exitCursorMode}
+          aria-label={t('layout.handCursorExit')}
+          title={t('layout.handCursorChip')}
+          className="fixed left-1/2 top-3 z-[60] -translate-x-1/2 cursor-pointer rounded-full bg-[#7C3AED] px-4 py-2 text-[13px] font-bold text-white shadow-lg"
+        >
+          {t('layout.handCursorChip')} · {t('layout.handCursorExit')}
+        </button>
+      )}
+      <div
+        ref={cursorDotRef}
+        aria-hidden="true"
+        className="pointer-events-none fixed left-0 top-0 z-[100]"
+        style={{ display: cursorMode ? 'block' : 'none' }}
+      >
+        <svg width="44" height="44" viewBox="0 0 44 44" className="block">
+          <circle cx="22" cy="22" r="18" fill="rgba(167,139,250,0.15)" stroke="#A78BFA" strokeWidth="2" />
+          <circle
+            ref={cursorArcRef}
+            cx="22"
+            cy="22"
+            r="18"
+            fill="none"
+            stroke="#7C3AED"
+            strokeWidth="3"
+            strokeDasharray={2 * Math.PI * 18}
+            strokeDashoffset={2 * Math.PI * 18}
+            strokeLinecap="round"
+            transform="rotate(-90 22 22)"
+          />
+          <circle cx="22" cy="22" r="4" fill="#A78BFA" />
+        </svg>
+        <span
+          ref={cursorLabelRef}
+          className="absolute left-[48px] top-1/2 -translate-y-1/2 whitespace-nowrap rounded-md bg-[#7C3AED]/90 px-2 py-0.5 text-[11px] font-bold text-white"
+        />
+      </div>
+    </>
+  );
+
+  // Vòng 19 (§6.4): mini preview 96×72 px khi thu gọn — video + canvas vẫn
+  // gắn (nhận diện tiếp tục chạy), chỉ nhỏ lại; toast không còn đè lên nữa
+  // vì toast đã dời lên hàng đợi Z2.
+  if (minimized) {
+    return (
+      <div
+        className={`fixed bottom-3 right-3 z-50 w-[96px] rounded-[10px] border border-[#48D6A0]/40 bg-[#0B1930]/95 p-1 shadow-[0_0_20px_rgba(72,214,160,0.25)]${
+          cursorMode ? ' ring-2 ring-purple-400' : ''
+        }`}
+        role="region"
+        aria-label={t('layout.cameraMini')}
+      >
+        {cursorOverlay}
+        {/* Vòng 46: viền video đổi màu theo vị trí tay — vàng khi tay gần
+            mép khung (cảnh báo sớm), đỏ khi tay đã ra khỏi khung. */}
+        <div
+          className={`relative overflow-hidden rounded-[6px] bg-black ${
+            frameOut ? 'ring-2 ring-red-400' : frameEdge ? 'ring-2 ring-amber-400' : ''
+          }`}
+        >
+          <video ref={videoRef} className="block h-[72px] w-full -scale-x-100 object-cover" muted playsInline />
+          <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 h-full w-full -scale-x-100" />
+          <span
+            className={`absolute left-1 top-1 w-2 h-2 rounded-full ${
+              grabbing ? 'bg-[#F5C542]' : handSeen ? 'bg-emerald-400' : 'bg-slate-500'
+            }`}
+          />
+          {grabbing && (
+            <span className="absolute right-1 top-1 rounded-full bg-[#F5C542] px-1 py-0 text-[9px] font-bold text-black">
+              {t('layout.cameraGrabbingShort')}
+            </span>
+          )}
+          {twoHands && (
+            <span className="absolute bottom-1 left-1 rounded-full bg-sky-500/90 px-1 py-0 text-[9px] font-bold text-white">
+              2 TAY
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          data-hand-clickable="camera-expand"
+          onClick={() =>
+            setMinimized(updateAnnotationPrefs({ cameraMinimized: false }).cameraMinimized)
+          }
+          aria-label={t('layout.cameraExpand')}
+          title={t('layout.cameraExpand')}
+          className="mt-1 w-full rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-bold text-emerald-200 py-0.5 cursor-pointer"
+        >
+          ⤢ {t('layout.cameraExpand')}
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div
-      className="fixed bottom-3 right-3 z-50 w-[280px] rounded-[12px] border border-[#48D6A0]/40 bg-[#0B1930]/95 p-2 shadow-[0_0_20px_rgba(72,214,160,0.25)]"
+      className={`fixed bottom-3 right-3 z-50 w-[280px] rounded-[12px] border border-[#48D6A0]/40 bg-[#0B1930]/95 p-2 shadow-[0_0_20px_rgba(72,214,160,0.25)]${
+        cursorMode ? ' ring-2 ring-purple-400' : ''
+      }`}
       role="region"
       aria-label="Camera nhận diện bàn tay"
     >
-      <div className="relative overflow-hidden rounded-[8px] bg-black">
+      {cursorOverlay}
+      <div className="flex items-center justify-between gap-2 pb-1.5">
+        <span className="text-[12px] font-bold text-emerald-200">{t('layout.cameraTitle')}</span>
+        <button
+          type="button"
+          data-hand-clickable="camera-minimize"
+          onClick={() =>
+            setMinimized(updateAnnotationPrefs({ cameraMinimized: true }).cameraMinimized)
+          }
+          aria-label={t('layout.minimize')}
+          title={t('layout.minimize')}
+          className="px-1.5 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-slate-200 text-[11px] font-bold cursor-pointer"
+        >
+          —
+        </button>
+      </div>
+      {/* Vòng 46: viền video đổi màu theo vị trí tay — vàng khi tay gần
+          mép khung (cảnh báo sớm), đỏ khi tay đã ra khỏi khung. */}
+      <div
+        className={`relative overflow-hidden rounded-[8px] bg-black ${
+          frameOut ? 'ring-2 ring-red-400' : frameEdge ? 'ring-2 ring-amber-400' : ''
+        }`}
+      >
         <video ref={videoRef} className="block h-[180px] w-full -scale-x-100 object-cover" muted playsInline />
         <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 h-full w-full -scale-x-100" />
         {grabbing && (
           <span className="absolute left-2 top-2 rounded-full bg-[#F5C542] px-2 py-0.5 text-[11px] font-bold text-black">
-            ĐANG CẦM
+            {t('layout.cameraGrabbingShort')}
+          </span>
+        )}
+        {twoHands && (
+          <span className="absolute right-2 top-2 rounded-full bg-sky-500/90 px-2 py-0.5 text-[11px] font-bold text-white">
+            2 TAY
           </span>
         )}
       </div>
-      <p className="mt-2 text-[12px] leading-snug text-[#A8BCD5]">{status}</p>
-      {modelSource && <p className="text-[11px] text-[#6B7F99]">{modelSource}</p>}
-      <p className="mt-1 text-[11px] leading-snug text-[#6B7F99]">
-        Chụm ngón cái + ngón trỏ để cầm, buông ra để thả rơi. Chụm nhanh để chạm mở thiết bị. Video chỉ xử lý trên máy, không gửi đi đâu.
+      <p className="mt-2 text-[12px] leading-snug text-[#A8BCD5]">
+        {cursorMode ? t('layout.handCursorMode') : status}
+      </p>
+      {modelSource && <p className="text-[11px] text-[#94A3B8]">{modelSource}</p>}
+      {/* GĐ2: hiệu chuẩn tay — nút một chạm + dòng trạng thái/gợi ý. Chưa hiệu
+          chuẩn thì hiện gợi ý (chức năng vẫn chạy bằng s_ref mặc định). */}
+      <div className="mt-2 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={startCalibration}
+          disabled={calibrating || !handSeen}
+          aria-label={t('layout.handCalibrate')}
+          title={t('layout.handCalibrate')}
+          className="shrink-0 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-bold text-emerald-200 px-2 py-1 cursor-pointer"
+        >
+          {t(calibStep === 1 ? 'layout.handCalibStep1' : 'layout.handCalibStep2')}
+        </button>
+        {/* Vòng 53: vào chế độ con trỏ bằng nút DOM (đường vào thứ hai cho
+            người dùng chuột); đang cầm vật thì khóa (không mang vật sang
+            chế độ con trỏ). */}
+        <button
+          type="button"
+          onClick={enterCursorMode}
+          disabled={grabbing}
+          aria-label={t('layout.handCursorEnter')}
+          title={t('layout.handCursorEnterHint')}
+          className="shrink-0 rounded-md bg-violet-500/20 hover:bg-violet-500/30 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-bold text-violet-200 px-2 py-1 cursor-pointer"
+        >
+          {t('layout.handCursorEnter')}
+        </button>
+        <span className="text-[11px] leading-snug text-[#94A3B8]">
+          {calibLine ?? t('layout.handCalibHint')}
+        </span>
+      </div>
+      <p className="mt-1 text-[11px] leading-snug text-[#94A3B8]">
+        Chụm ngón cái + ngón trỏ để cầm, buông ra để thả rơi. Chụm nhanh để chạm mở thiết bị. Xòe 2 tay rồi mở ra để phóng to khung nhìn (khi máy đủ mạnh). Chụm 2 tay rồi vặn như vô-lăng để xoay vật. Đẩy một tay tới, kéo tay kia lui để xoay khung nhìn. Giơ 1 tay mở lên cao, giữ yên 1 giây để điều khiển con trỏ bấm nút bằng tay. Video chỉ xử lý trên máy, không gửi đi đâu.
+      </p>
+      <p className="mt-1 text-[11px] leading-snug text-[#94A3B8]">
+        {twoHands ? t('layout.handTwoHandsOn') : t('layout.handOneHandOnly')}
       </p>
     </div>
   );

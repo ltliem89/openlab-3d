@@ -233,10 +233,27 @@ async function runTests() {
     console.log('[PASS] Test #11: Escape / nút đóng xóa Pinned và đóng panel');
   }
 
-  // Test #13 & Kiểm chứng 16 file ảnh thực tế trong /public/libraries3DLab đều tồn tại và đúng chuẩn
+  // Test #13 & Kiểm chứng các thiết bị có ảnh thực tế trong /public/libraries3DLab đều tồn tại và đúng chuẩn
+  // (Vòng 17) Số lượng KHÔNG hardcode: đếm động số thư mục trong public/libraries3DLab
+  // có file ảnh thật (assets/*.{webp,png,jpg,jpeg}) rồi so với số entry trong map.
+  // Trước Vòng 17 assert cứng === 16, stale từ Vòng 4 (map tăng 16 → 19 khi thêm module STR).
   {
+    const libRoot = path.resolve('public/libraries3DLab');
+    const imageExts = new Set(['.webp', '.png', '.jpg', '.jpeg']);
+    const foldersWithRealPhoto = fs
+      .readdirSync(libRoot, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .filter((d) => {
+        const assetsDir = path.join(libRoot, d.name, 'assets');
+        if (!fs.existsSync(assetsDir)) return false;
+        return fs.readdirSync(assetsDir).some((f) => imageExts.has(path.extname(f).toLowerCase()));
+      })
+      .map((d) => d.name);
     const count = Object.keys(PREINSTALLED_LIBRARY_REAL_PHOTOS).length;
-    assert(count === 16, `Phải có đúng 16 thiết bị có ảnh thực tế trong libraries3DLab, hiện có ${count}`);
+    assert(
+      count === foldersWithRealPhoto.length,
+      `Số thiết bị có ảnh thực tế trong map (${count}) phải bằng số thư mục libraries3DLab có file ảnh thật (${foldersWithRealPhoto.length}): ${foldersWithRealPhoto.join(', ')}`,
+    );
     for (const [assetId, info] of Object.entries(PREINSTALLED_LIBRARY_REAL_PHOTOS)) {
       const safeId = assetId.replace(/[^a-zA-Z0-9_-]/g, '_');
       const safeSlug = info.slug.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -250,7 +267,7 @@ async function runTests() {
       const stat = fs.statSync(imgFile);
       assert(stat.size > 1000, `File ảnh quá nhỏ bất thường: ${imgFile}`);
     }
-    console.log('[PASS] Test #13: Toàn bộ 16 gói thiết bị trong /public/libraries3DLab có đủ ảnh 240×240 (1:1 contain) và manifest.json');
+    console.log(`[PASS] Test #13: Toàn bộ ${count} gói thiết bị trong /public/libraries3DLab có đủ ảnh 240×240 (1:1 contain) và manifest.json`);
   }
 
   // Test #14: Ảnh lỗi hoặc URL hỏng -> có placeholder, log rõ gồm moduleId, src, reason

@@ -52,12 +52,45 @@ check('laser bật, góc 40° (preset) -> fail', guard('WF-07', 2, [inst(LSR, { 
 const g245 = guard('WF-07', 2, [inst(LSR, { isPoweredOn: true }), inst(SLB, { incidentAngleDeg: 45 })]);
 check('laser bật, góc 45° -> pass', g245.isPassed, true, g245.reasonVi);
 
-console.log('--- WF-07 step 3: r, n tính từ i ---');
+console.log('--- WF-07 step 3: r đọc tay, n ± U(n) (Vòng 16 c.2) ---');
 check('laser tắt -> fail', guard('WF-07', 3, [inst(LSR, { isPoweredOn: false }), inst(SLB, { incidentAngleDeg: 45 })]).isPassed, false);
 check('góc 30° -> fail', guard('WF-07', 3, [inst(LSR, { isPoweredOn: true }), inst(SLB, { incidentAngleDeg: 30 })]).isPassed, false);
-const g345 = guard('WF-07', 3, [inst(LSR, { isPoweredOn: true }), inst(SLB, { incidentAngleDeg: 45 })]);
-check('góc 45° -> pass, r=28.1 n=1.50', g345.isPassed, true, g345.reasonVi);
+check(
+  'chưa nhập r (readRefractedAngleDeg undefined) -> fail s3e',
+  (() => {
+    const g = guard('WF-07', 3, [inst(LSR, { isPoweredOn: true }), inst(SLB, { incidentAngleDeg: 45 })]);
+    return !g.isPassed && g.reasonKey === 'guard.wf07.s3e';
+  })(),
+  true,
+);
+check(
+  'r đọc 35° (lệch lý thuyết 28,1° hơn 3°) -> fail s3f',
+  (() => {
+    const g = guard('WF-07', 3, [inst(LSR, { isPoweredOn: true }), inst(SLB, { incidentAngleDeg: 45, readRefractedAngleDeg: 35 })]);
+    return !g.isPassed && g.reasonKey === 'guard.wf07.s3f';
+  })(),
+  true,
+);
+check(
+  'r đọc 24° (lệch 4,1° < -3°) -> fail s3f',
+  (() => {
+    const g = guard('WF-07', 3, [inst(LSR, { isPoweredOn: true }), inst(SLB, { incidentAngleDeg: 45, readRefractedAngleDeg: 24 })]);
+    return !g.isPassed && g.reasonKey === 'guard.wf07.s3f';
+  })(),
+  true,
+);
+const g345 = guard('WF-07', 3, [inst(LSR, { isPoweredOn: true }), inst(SLB, { incidentAngleDeg: 45, readRefractedAngleDeg: 28.1 })]);
+check('góc 45°, r đọc 28,1° -> pass, n=1,50 ± 0,16', g345.isPassed, true, g345.reasonVi);
 console.log(`    reason: ${g345.reasonVi}`);
+check('reasonKey s3d + param p0=r, p1=n, p2=U(n), p3=i', g345.reasonKey === 'guard.wf07.s3d' && Math.abs(((g345.reasonParams?.p0 as number) ?? NaN) - 28.1) < 1e-9 && Math.abs(((g345.reasonParams?.p1 as number) ?? NaN) - 1.5) < 0.01 && Math.abs(((g345.reasonParams?.p2 as number) ?? NaN) - 0.16) < 0.01 && (g345.reasonParams?.p3 as number) === 45, true);
+check(
+  'r đọc 30° (lệch 1,9° trong ±3°) -> pass, n tính từ r đọc',
+  (() => {
+    const g = guard('WF-07', 3, [inst(LSR, { isPoweredOn: true }), inst(SLB, { incidentAngleDeg: 45, readRefractedAngleDeg: 30 })]);
+    return g.isPassed && Math.abs(((g.reasonParams?.p1 as number) ?? NaN) - 1.41) < 0.02;
+  })(),
+  true,
+);
 
 console.log('--- WF-08 step 1: đặt đòn bẩy ---');
 check('không có gì -> fail', guard('WF-08', 1, []).isPassed, false);

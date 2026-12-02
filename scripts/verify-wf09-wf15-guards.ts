@@ -44,6 +44,7 @@ const BKR = 'OL3D-EQP-BKR-0001';
 const THM = 'OL3D-EQP-THM-0001';
 const ALC = 'OL3D-EQP-ALC-0001';
 const STW = 'OL3D-EQP-STW-0001';
+const GRD = 'OL3D-EQP-GRD-0001';
 const FLK = 'OL3D-EQP-FLK-0001';
 const PHM = 'OL3D-EQP-PHM-0001';
 
@@ -95,14 +96,14 @@ check('CYL 100 ml (thừa) -> fail', guard('WF-10', 2, [inst(CYL, { baseLiquidLe
 console.log('--- WF-10 step 3: khuấy tan — KẸT (thiếu đũa khuấy) ---');
 check('có cốc 90 ml cũng fail (chưa có đũa/cảm biến)', guard('WF-10', 3, [inst(BKR, { baseLiquidLevelMl: 90 })]).isPassed, false);
 
-console.log('--- WF-11 step 1: cốc + nhiệt kế cắm trong + đèn sát cốc ---');
+console.log('--- WF-11 step 1: kiềng + lưới, cốc lên lưới, đèn dưới vòng (phương án A) ---');
 check('không có gì -> fail', guard('WF-11', 1, []).isPassed, false);
 check('chỉ có cốc -> fail', guard('WF-11', 1, [inst(BKR)]).isPassed, false);
 check('nhiệt kế chưa cắm vào cốc -> fail', guard('WF-11', 1, [inst(BKR), inst(THM), inst(ALC, {}, [0.1, 0, 0])]).isPassed, false);
 check('nhiệt kế cắm, chưa có đèn -> fail', guard('WF-11', 1, [inst(BKR), inst(THM, { attachedToInstanceId: 'test-' + BKR, attachmentSlot: 'inside-vessel' })]).isPassed, false);
-check('đủ đồ, đèn cách 0,5 m -> fail', guard('WF-11', 1, [inst(BKR), inst(THM, { attachedToInstanceId: 'test-' + BKR, attachmentSlot: 'inside-vessel' }), inst(ALC, {}, [0.5, 0, 0])]).isPassed, false);
-check('đủ đồ, đèn cách 0,35 m (biên) -> pass', guard('WF-11', 1, [inst(BKR), inst(THM, { attachedToInstanceId: 'test-' + BKR, attachmentSlot: 'inside-vessel' }), inst(ALC, {}, [0.35, 0, 0])]).isPassed, true);
-check('đủ đồ, đèn cách 0,1 m -> pass', guard('WF-11', 1, [inst(BKR), inst(THM, { attachedToInstanceId: 'test-' + BKR, attachmentSlot: 'inside-vessel' }), inst(ALC, {}, [0.1, 0, 0])]).isPassed, true);
+check('đủ đồ kiểu cũ, đèn cách 0,5 m, không lưới -> fail', guard('WF-11', 1, [inst(BKR), inst(THM, { attachedToInstanceId: 'test-' + BKR, attachmentSlot: 'inside-vessel' }), inst(ALC, {}, [0.5, 0, 0])]).isPassed, false);
+check('đủ đồ kiểu cũ (cốc trên bàn + đèn sát, không lưới) -> fail CÓ CHỦ Ý, WF-11 nay dùng lưới', guard('WF-11', 1, [inst(BKR, {}, [0, 0, 0]), inst(THM, { attachedToInstanceId: 'test-' + BKR, attachmentSlot: 'inside-vessel' }), inst(ALC, {}, [0.1, 0, 0])]).isPassed, false);
+check('đủ stack (lưới + cốc y=0,093 + đèn dưới vòng 0,04 m) -> pass', guard('WF-11', 1, [inst(BKR, {}, [0, 0.093, 0]), inst(THM, { attachedToInstanceId: 'test-' + BKR, attachmentSlot: 'inside-vessel' }), inst(ALC, {}, [0.04, 0, 0]), inst(GRD, {}, [0, 0, 0])]).isPassed, true);
 
 console.log('--- WF-11 step 2: châm lửa đèn cồn ---');
 check('không có gì -> fail', guard('WF-11', 2, []).isPassed, false);

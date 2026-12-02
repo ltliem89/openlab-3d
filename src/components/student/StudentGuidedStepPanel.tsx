@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AssetDefinition,
   ExperimentDefinition,
@@ -12,12 +12,21 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { RichMathText } from '../common/MathFormula';
+// Vòng 9 (3): skeleton + banner lỗi lần sơn đầu (file thuần, không KaTeX).
+import { CatalogMetaErrorBanner, ExperimentStepsSkeleton, LibraryLoadWarningBanner } from './ExperimentMetaStates';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 export type StudentGuidedStepNumber = 1 | 2 | 3 | 4 | 5;
 
 interface StudentGuidedStepPanelProps {
   experiments: ExperimentDefinition[];
   activeExperiment: ExperimentDefinition;
+  /** Vòng 9 (3): trạng thái tải catalogMeta — skeleton / lỗi / rỗng. */
+  catalogMetaReady?: boolean;
+  catalogMetaError?: boolean;
+  onRetryCatalogMeta?: () => void;
+  /** Vòng 44 (PHM): lỗi nạp thư viện dụng cụ ở lần nạp gần nhất — hiện banner cảnh báo. */
+  libraryLoadFailures?: Array<{ kind: 'index' | 'module'; assetId?: string; status?: number }>;
   guidedStep: StudentGuidedStepNumber;
   selectedAsset: AssetDefinition | null;
   selectedInstance: SceneInstance | null;
@@ -44,37 +53,8 @@ interface StudentGuidedStepPanelProps {
   onOpenVideoGuide?: () => void;
 }
 
-const FIVE_PRACTICE_STEPS: Array<{
-  step: StudentGuidedStepNumber;
-  title: string;
-  shortDesc: string;
-}> = [
-  {
-    step: 1,
-    title: 'Chuẩn bị',
-    shortDesc: 'Đặt cân, ống đong và vật mẫu lên bàn.',
-  },
-  {
-    step: 2,
-    title: 'Cân vật ($m$)',
-    shortDesc: 'Đặt vật lên đĩa cân để đọc khối lượng $m$.',
-  },
-  {
-    step: 3,
-    title: 'Đo thể tích ($V$)',
-    shortDesc: 'Thả ngập vật vào ống đong để đọc $V = V_2 - V_1$.',
-  },
-  {
-    step: 4,
-    title: 'Tính KLR ($\\rho$)',
-    shortDesc: 'Tính theo công thức $\\rho = \\frac{m}{V}$.',
-  },
-  {
-    step: 5,
-    title: 'Kết quả',
-    shortDesc: 'Kiểm tra bảng số liệu thực nghiệm bên dưới.',
-  },
-];
+// 5 bước thực hành đo KLR: tiêu đề/mô tả dùng chung key bot.step.* (vi giữ
+// nguyên từng chữ); riêng mô tả bước 5 dùng key guide.s5d.
 
 export const StudentGuidedStepPanel: React.FC<
   StudentGuidedStepPanelProps & {
@@ -83,6 +63,10 @@ export const StudentGuidedStepPanel: React.FC<
 > = ({
   experiments,
   activeExperiment,
+  catalogMetaReady = true,
+  catalogMetaError = false,
+  onRetryCatalogMeta,
+  libraryLoadFailures = [],
   guidedStep,
   isDarkMode = false,
   isCollapsed = false,
@@ -93,22 +77,48 @@ export const StudentGuidedStepPanel: React.FC<
   onPlaceAllRequiredForExperiment,
   onAssembleOpticalBench,
 }) => {
+  const { t, lang } = useLanguage();
+  // Vòng 19 (§6.7): mobile (< 1024 px) thành bottom sheet 3 nấc — mặc định
+  // 45% viewport, bấm tay cầm để mở 85% hoặc thu thành thanh 48 px; phòng
+  // thí nghiệm luôn còn thấy phía trên. Desktop giữ panel phải 305 px.
+  const [sheetSnap, setSheetSnap] = useState<'peek' | 'half' | 'full'>('half');
+  const cycleSheetSnap = () => {
+    setSheetSnap((prev) => (prev === 'half' ? 'full' : prev === 'full' ? 'peek' : 'half'));
+  };
+  const sheetSnapLabel =
+    sheetSnap === 'peek'
+      ? t('layout.sheetHalf')
+      : sheetSnap === 'half'
+        ? t('layout.sheetFull')
+        : t('layout.sheetPeek');
+  const fivePracticeSteps: Array<{
+    step: StudentGuidedStepNumber;
+    title: string;
+    shortDesc: string;
+  }> = [
+    { step: 1, title: t('bot.step.s1t'), shortDesc: t('bot.step.s1d') },
+    { step: 2, title: t('bot.step.s2t'), shortDesc: t('bot.step.s2d') },
+    { step: 3, title: t('bot.step.s3t'), shortDesc: t('bot.step.s3d') },
+    { step: 4, title: t('bot.step.s4t'), shortDesc: t('bot.step.s4d') },
+    { step: 5, title: t('bot.step.s5t'), shortDesc: t('gstep.s5d') },
+  ];
   if (isCollapsed) {
     return (
       <aside
         className="absolute right-1.5 top-11 z-20 flex items-center select-none"
-        aria-label="Mở tab Hướng dẫn"
+        aria-label={t('gstep.openAria')}
       >
         <button
           type="button"
+          data-hand-clickable="guide-show"
           onClick={onShowGuide}
           className={`h-8 px-2 rounded-l-[9px] rounded-r-[6px] border-[1.5px] flex items-center gap-1 shadow-md transition-all cursor-pointer backdrop-blur-md ${
             isDarkMode
               ? 'bg-[#071326]/90 hover:bg-[#4D8DFF] border-[#41D9F5]/75 text-[#E8F2FF]'
               : 'bg-white/85 hover:bg-[#1D63E8] hover:text-white border-[#88ADD8] text-[#051630]'
           }`}
-          title="Hiện tab Hướng dẫn thực hành"
-          aria-label="Hiện tab Hướng dẫn thực hành"
+          title={t('gstep.showTitle')}
+          aria-label={t('gstep.showTitle')}
         >
           <ChevronLeft className="w-4 h-4 stroke-[2.8] shrink-0" />
           <BookOpen className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
@@ -128,22 +138,47 @@ export const StudentGuidedStepPanel: React.FC<
     title: string;
     shortDesc: string;
   }> = isDensityExp
-    ? FIVE_PRACTICE_STEPS
+    ? fivePracticeSteps
     : activeExperiment.steps.slice(0, 5).map((s, idx) => ({
         step: ((idx + 1) as StudentGuidedStepNumber) || 1,
-        title: s.title.replace(/^Bước\s*\d+\s*:\s*/i, ''),
-        shortDesc: s.instructionDetail || s.description,
+        // Vòng 9 (2a): tiêu đề/bước song ngữ — strip cả "Bước N:" lẫn "Step N:".
+        title: s.title[lang].replace(/^(Bước|Step)\s*\d+\s*:\s*/i, ''),
+        shortDesc: s.instructionDetail[lang] || s.description[lang],
       }));
+
+  // Vòng 9 (3): phân biệt 3 trạng thái — chưa tải xong (skeleton), tải lỗi
+  // (banner + nút thử lại), tải xong nhưng thật sự không có bài (thông báo rỗng).
+  // FALLBACK_EXPERIMENT chỉ là fallback dữ liệu, không phải trạng thái UI.
+  const metaState: 'loading' | 'error' | 'empty' | 'ready' = !catalogMetaReady
+    ? catalogMetaError
+      ? 'error'
+      : 'loading'
+    : experiments.length === 0
+      ? 'empty'
+      : 'ready';
 
   return (
     <aside
-      className={`fixed inset-x-2 bottom-2 top-[56px] z-40 lg:static lg:inset-auto lg:w-[305px] lg:z-20 border-[1.5px] rounded-[12px] p-3.5 sm:p-4 flex flex-col justify-between lg:h-full shrink-0 select-none transition-colors safe-bottom backdrop-blur-2xl ${
+      className={`fixed inset-x-2 bottom-2 z-40 lg:static lg:inset-auto lg:w-[305px] lg:z-20 ${
+        sheetSnap === 'peek' ? 'h-12' : sheetSnap === 'full' ? 'h-[85dvh]' : 'h-[45dvh]'
+      } border-[1.5px] rounded-[12px] p-3.5 sm:p-4 flex flex-col justify-between lg:h-full shrink-0 select-none transition-colors safe-bottom backdrop-blur-2xl ${
         isDarkMode
           ? 'bg-[#071326]/92 lg:bg-[#071326] border-[#41D9F5]/35 text-[#E8F2FF] shadow-[0_16px_42px_rgba(3,8,20,0.72)] lg:shadow-[0_6px_22px_rgba(3,8,20,0.45)]'
           : 'bg-white/85 lg:bg-[#EBF2FA] border-white/90 lg:border-[#9BBBE0] text-[#051630] shadow-[0_16px_42px_rgba(9,30,58,0.28)] lg:shadow-[0_2px_10px_rgba(18,52,107,0.08)]'
       }`}
     >
-      <div className="flex flex-col min-h-0 flex-1">
+      {/* Vòng 19 (§6.7): tay cầm bottom sheet (chỉ mobile) — bấm để đổi nấc
+          45% → 85% → thanh 48 px → 45%. */}
+      <button
+        type="button"
+        onClick={cycleSheetSnap}
+        aria-label={sheetSnapLabel}
+        title={sheetSnapLabel}
+        className="lg:hidden shrink-0 -mt-1 mb-1 flex items-center justify-center py-1 cursor-pointer"
+      >
+        <span className="w-10 h-1.5 rounded-full bg-slate-400/70" />
+      </button>
+      <div className={`flex-col min-h-0 flex-1 ${sheetSnap === 'peek' ? 'max-lg:hidden' : 'flex'}`}>
         {/* Header: Biểu tượng quyển sách xanh ngọc + Tiêu đề “Hướng dẫn” + Nút thu gọn */}
         <div
           className={`flex items-center justify-between gap-2 pb-2.5 border-b shrink-0 ${
@@ -159,24 +194,41 @@ export const StudentGuidedStepPanel: React.FC<
                 isDarkMode ? 'text-[#E8F2FF]' : 'text-[#051630]'
               }`}
             >
-              Hướng dẫn thực hành
+              {t('gstep.title')}
             </h2>
           </div>
 
           {onHideGuide && (
             <button
               type="button"
+              data-hand-clickable="guide-hide"
               onClick={onHideGuide}
               className="h-7 px-2 rounded-[6px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[12px] font-extrabold flex items-center gap-0.5 transition-colors shrink-0 cursor-pointer shadow-xs"
-              title="Ẩn tab Hướng dẫn"
-              aria-label="Ẩn tab Hướng dẫn"
+              title={t('gstep.hideTitle')}
+              aria-label={t('gstep.hideTitle')}
             >
-              <span>Ẩn</span>
+              <span>{t('side.hide')}</span>
               <ChevronRight className="w-3.5 h-3.5 stroke-[2.6] text-white shrink-0" />
             </button>
           )}
         </div>
 
+        {/* Vòng 44 (PHM): cảnh báo nạp thư viện lỗi — hiện trên mọi trạng thái meta. */}
+        {libraryLoadFailures.length > 0 && (
+          <LibraryLoadWarningBanner failures={libraryLoadFailures} isDarkMode={isDarkMode} />
+        )}
+
+        {/* Vòng 9 (3): skeleton / lỗi / rỗng thay cho select + bước + nút đáy. */}
+        {metaState === 'loading' ? (
+          <ExperimentStepsSkeleton isDarkMode={isDarkMode} />
+        ) : metaState === 'error' ? (
+          <CatalogMetaErrorBanner isDarkMode={isDarkMode} onRetry={onRetryCatalogMeta} />
+        ) : metaState === 'empty' ? (
+          <div role="status" className={`py-2.5 text-[13.5px] font-bold leading-snug ${isDarkMode ? 'text-[#A8BCD5]' : 'text-[#152E4D]'}`}>
+            {t('gstep.empty')}
+          </div>
+        ) : (
+          <>
         {/* Chọn Bài thực hành */}
         <div className="py-2.5 shrink-0 space-y-1.5">
           <label
@@ -185,7 +237,7 @@ export const StudentGuidedStepPanel: React.FC<
               isDarkMode ? 'text-[#41D9F5]' : 'text-[#1E3A5F]'
             }`}
           >
-            Chọn bài thí nghiệm (SGK KHTN 9):
+            {t('gstep.selectLabel')}
           </label>
           <select
             id="student-experiment-select"
@@ -199,7 +251,7 @@ export const StudentGuidedStepPanel: React.FC<
           >
             {experiments.map((exp) => (
               <option key={exp.experimentId} value={exp.experimentId}>
-                {exp.title}
+                {exp.title[lang]}
               </option>
             ))}
           </select>
@@ -210,7 +262,7 @@ export const StudentGuidedStepPanel: React.FC<
               onClick={onAssembleOpticalBench}
               className="w-full py-2 px-3 rounded-[8px] bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-[13px] flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
             >
-              <span>⚡ Lắp ráp Bộ Thấu kính (Hình 8.12)</span>
+              <span>{t('gstep.assembleLens')}</span>
             </button>
           ) : (
             <button
@@ -222,7 +274,7 @@ export const StudentGuidedStepPanel: React.FC<
                   : 'bg-[#E2ECF8] hover:bg-[#CFE2FA] border-[#1D63E8]/60 text-[#051630]'
               }`}
             >
-              <span>Đặt đủ dụng cụ bài này xuống bàn</span>
+              <span>{t('gstep.placeAll')}</span>
             </button>
           )}
         </div>
@@ -237,6 +289,7 @@ export const StudentGuidedStepPanel: React.FC<
               <button
                 key={item.step}
                 type="button"
+                data-hand-clickable="step-jump"
                 onClick={() => onChangeGuidedStep(item.step)}
                 className={`w-full p-2.5 rounded-[10px] text-left transition-all flex items-start gap-2.5 border-[1.5px] cursor-pointer ${
                   isCurrent
@@ -292,16 +345,22 @@ export const StudentGuidedStepPanel: React.FC<
             );
           })}
         </div>
+          </>
+        )}
       </div>
 
-      {/* Nút ở đáy panel: “Tiếp theo” */}
+      {/* Nút ở đáy panel: “Tiếp theo” — ẩn khi chưa có bài (skeleton/lỗi/rỗng). */}
+      {metaState === 'ready' && (
       <div
         className={`pt-3 mt-2 border-t shrink-0 ${
+          sheetSnap === 'peek' ? 'max-lg:hidden' : ''
+        } ${
           isDarkMode ? 'border-[#41D9F5]/25' : 'border-[#88ADD8]'
         }`}
       >
         <button
           type="button"
+          data-hand-clickable="step-next"
           onClick={() =>
             onChangeGuidedStep(
               (guidedStep < displaySteps.length
@@ -312,11 +371,12 @@ export const StudentGuidedStepPanel: React.FC<
           className="w-full py-2.5 px-4 rounded-[9px] bg-[#1D63E8] hover:bg-[#1552C7] active:scale-[0.99] text-white font-extrabold text-[15.5px] flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
         >
           <span>
-            {guidedStep < displaySteps.length ? 'Tiếp theo' : 'Làm lại'}
+            {guidedStep < displaySteps.length ? t('gstep.next') : t('gstep.restart')}
           </span>
           <ArrowRight className="w-4.5 h-4.5 stroke-[2.5]" />
         </button>
       </div>
+      )}
     </aside>
   );
 };

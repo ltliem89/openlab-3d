@@ -63,6 +63,9 @@ export interface InstrumentMetrologySpec {
   unit: string;
   symbol?: string;
   equipmentCodeTT38?: string;
+  // Vòng 15: 'reported' = giá trị mô phỏng/danh nghĩa, cần phòng lab xác
+  // nhận (vắng = giá trị theo TT38/nhà sản xuất, đã xác minh).
+  status?: 'verified' | 'reported';
 }
 
 /**
@@ -156,6 +159,36 @@ export const TT38_METROLOGY_CATALOG: Record<string, InstrumentMetrologySpec> = {
     unit: 's',
     symbol: 't',
     equipmentCodeTT38: 'TB-KHTN-11',
+  },
+  // 12. Đồng hồ bấm giây trong MÔ PHỎNG (Vòng 15 A.0): chạy theo nhịp
+  // 450 ms của app nên ĐCNN sim là 0,45 s — CẤM dùng DIGITAL_STOPWATCH_001S
+  // (0,01 s, độ phân giải phần cứng thật) cho Δt WF-04.
+  SIM_DIGITAL_STOPWATCH: {
+    leastCount: 0.45,
+    instrumentalError: 0,
+    unit: 's',
+    symbol: 't',
+    status: 'reported',
+  },
+  // 13. Ray quang học 100 cm (Vòng 15 a.2): vạch chia 1 vạch/cm (nhãn mỗi
+  // 5 cm), đọc vị trí d và d′ trên ray. 'reported' vì chưa có số liệu
+  // thực nghiệm phòng lab.
+  OPTICAL_BENCH_RAIL_100CM: {
+    leastCount: 1.0,
+    instrumentalError: 0,
+    unit: 'cm',
+    symbol: 'x',
+    status: 'reported',
+  },
+  // 14. Đĩa chia độ tròn 360° trên SLB-0001 (Vòng 15 a.3): vạch nhỏ 5°,
+  // vạch lớn 10°. Dùng cho U(i) góc tới WF-07. 'reported' vì chưa có số
+  // liệu thực nghiệm phòng lab.
+  PROTRACTOR_360: {
+    leastCount: 5,
+    instrumentalError: 0,
+    unit: '°',
+    symbol: 'i',
+    status: 'reported',
   },
 };
 
@@ -471,5 +504,597 @@ export class IsoGUMMetrologyEngine {
       .replace(/[<>{}\\]/g, '') // Loại bỏ các ký tự điều khiển nguy hiểm
       .trim();
   }
+
+  // ==========================================
+  // 7. LAN TRUYỀN ĐỘ KHÔNG ĐẢM BẢO ĐO GIÁN TIẾP (Vòng 7 E — JCGM 100:2008 §5.1.2)
+  // ==========================================
+  //
+  // Phạm vi vòng này (KHÔNG làm lan truyền có tương quan đầy đủ, KHÔNG lan
+  // truyền qua đáp ứng động loadcell — chỉ dùng giá trị đã ổn định isSettled):
+  //  - `propagateUncertainty` pure, có tham số tương quan tùy chọn (Vòng 9):
+  //      u_c²(y) = ΣᵢΣⱼ cᵢcⱼ·u(xᵢ)u(xⱼ)·rᵢⱼ (JCGM 100:2008 §5.2, rᵢᵢ = 1).
+  //    Không truyền correlations → đúng như Vòng 7 (r = 0). Đầu vào nhận
+  //    expandedU = U95 (k = 2) → chia 2 thành u chuẩn, lan truyền, rồi nhân
+  //    2 trả lại U95 (k = 2).
+  //  - 3 helper chuyên biệt: ρ = m/V, R = U/I, C% = 100·m_tan/(m_nước+m_tan),
+  //    + F_A = P₁−P₂ (Vòng 9). Mỗi helper trả null khi thiếu đầu vào
+  //    (UI hiển thị "± chưa rõ", không bịa).
+  //  - CHỐT CHUẨN LÀM TRÒN (Vòng 9 — Vòng 6 và Vòng 7 từng mâu thuẫn nhau):
+  //    số đo TRỰC TIẾP làm tròn U95 LÊN theo ĐCNN (vd cân ±0,03 g, ống đong
+  //    ±1 ml); giá trị LAN TRUYỀN (ρ, R, C%, F_A) làm tròn tới GẦN NHẤT theo
+  //    ĐCNN của kết quả (quantizeToLeastCount). Chênh lệch tối đa 1 đơn vị
+  //    ĐCNN cuối giữa hai chuẩn — Vòng 9 chốt một chuẩn duy nhất này.
+  //  - U(V) của hiệu V₂−V₁ (Vòng 9, có tương quan): hai lần đọc cùng ống đong
+  //    chia sẻ sai số hệ thống (r_sys = +1) nên phần hệ thống TRIỆT TIÊU,
+  //    chỉ còn ngẫu nhiên: U(V) = 2√2·u_rand = 0,82 ml (thay vì 1,41 ml khi
+  //    coi độc lập). ρ: 2,70 ± 0,09 (bảo thủ r = 0 cho ±0,16 — ghi cả hai
+  //    biên trong doc, cần phòng lab xác nhận r_sys = +1). "±2 ml" chỉ là
+  //    cách hiển thị U(V) đã làm tròn lên theo ĐCNN 1 ml khi đứng một mình.
+  //  - R = U/I CÓ TÍNH VÒNG TRÒN TRONG SIM: currentA trong solver được tính từ
+  //    U/R (xem AssemblySystem.solveWiredCircuit) — helper này coi U, I
+  //    là 2 số đọc độc lập (giả định cần lab xác nhận), xem ghi chú ở helper.
+  //  - Nguồn gốc m_nước trong ChemicalSolutionSolver (state.waterMassG ??
+  //    state.liquidVolumeMl ?? 100.0) CHƯA XÁC NHẬN là cân hay ống đong —
+  //    helper chỉ nhận khối lượng đã có, không suy đoán nguồn.
+
+  /**
+   * Lan truyền độ không đảm bảo đo (JCGM 100:2008 §5.1.2 + §5.2 có tương quan):
+   * u_c²(y) = ΣᵢΣⱼ cᵢcⱼ·u(xᵢ)u(xⱼ)·rᵢⱼ, với cᵢ = ∂f/∂xᵢ, rᵢᵢ = 1.
+   * Đầu vào nhận expandedU = U95 (k = 2) → chia 2 thành u chuẩn, lan truyền,
+   * rồi nhân 2 trả lại U95. Tham số thứ 2 `correlations` tùy chọn: mỗi cặp
+   * {i, j, r} là hệ số tương quan giữa đầu vào i và j (r ∈ [−1, 1]); không
+   * truyền → đúng như Vòng 7 (r = 0, caller cũ không đổi kết quả).
+   * Bảo vệ: r ngoài [−1, 1] thì clamp + console.warn ở dev; cặp i === j bị
+   * bỏ qua (đường chéo đã tính); chỉ số ngoài mảng bị bỏ qua; phương sai âm
+   * (do làm tròn) kẹp về 0, không NaN. Số hạng không hữu hạn tính là 0 để
+   * giữ đúng chỉ số cho correlations. Hàm pure, không ném lỗi.
+   */
+  public static propagateUncertainty(
+    partials: Array<{ partialDerivative: number; expandedU: number }>,
+    correlations?: Array<{ i: number; j: number; r: number }>,
+  ): { expandedU95: number } {
+    const coverageK = 2.0;
+    const terms: number[] = [];
+    for (const p of partials ?? []) {
+      if (!Number.isFinite(p.partialDerivative) || !Number.isFinite(p.expandedU)) {
+        terms.push(0);
+        continue;
+      }
+      terms.push((p.partialDerivative * p.expandedU) / coverageK);
+    }
+    let variance = 0.0;
+    for (const t of terms) variance += t * t;
+    for (const c of correlations ?? []) {
+      if (c.i === c.j) continue;
+      const a = terms[c.i];
+      const b = terms[c.j];
+      if (a === undefined || b === undefined) continue;
+      if (!Number.isFinite(c.r)) continue;
+      let r = c.r;
+      if (r < -1 || r > 1) {
+        if (typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production') {
+          console.warn(`[GUM] hệ số tương quan r = ${r} ngoài [−1, 1] — clamp về biên`);
+        }
+        r = Math.max(-1, Math.min(1, r));
+      }
+      variance += 2 * a * b * r;
+    }
+    if (!(variance >= 0)) variance = 0;
+    return { expandedU95: coverageK * Math.sqrt(variance) };
+  }
+
+  /**
+   * Tách độ không đảm bảo đo chuẩn (k = 1) của một dụng cụ thành phần hệ
+   * thống và phần ngẫu nhiên (JCGM 100:2008 §4.3–4.4, theo TT38):
+   * u_sys = sai số dụng cụ / √3 (phân bố đều, cùng một dụng cụ thì giống
+   * nhau ở mọi lần đọc → tương quan hoàn toàn r_sys = +1);
+   * u_rand = ĐCNN / (2√3) (sai số đọc vạch, độc lập giữa các lần đọc).
+   * Trả null khi entry thiếu leastCount/instrumentalError. Pure, không ném lỗi.
+   */
+  public static splitSystematicRandom(
+    entry: InstrumentMetrologySpec | null | undefined,
+  ): { uSys: number; uRand: number; uCombined: number; unit: string } | null {
+    if (
+      !entry ||
+      !Number.isFinite(entry.leastCount) ||
+      !Number.isFinite(entry.instrumentalError)
+    ) {
+      return null;
+    }
+    const uSys = entry.instrumentalError / Math.sqrt(3);
+    const uRand = entry.leastCount / (2 * Math.sqrt(3));
+    return {
+      uSys,
+      uRand,
+      uCombined: Math.sqrt(uSys * uSys + uRand * uRand),
+      unit: entry.unit,
+    };
+  }
+
+  /**
+   * U95 của hiệu y = x₂ − x₁ khi hai lần đọc dùng CÙNG một dụng cụ.
+   * Sai số hệ thống (u_sys) giống nhau ở cả hai lần đọc nên tương quan hoàn
+   * toàn (r_sys = +1) và TRIỆT TIÊU trong hiệu; chỉ sai số ngẫu nhiên còn lại:
+   * u²(y) = 2·u_rand² → U95(y) = 2·√2·u_rand.
+   * Đầu vào uSys/uRand là độ không đảm bảo đo CHUẨN (k = 1, xem
+   * splitSystematicRandom); đầu ra U95 (k = 2). Tính qua propagateUncertainty
+   * để dùng chung máy tương quan: hai số hạng +1/−1, r giữa hai lần đọc =
+   * u_sys²/(u_sys²+u_rand²) (phần hệ thống chung). Trả null khi thiếu đầu vào.
+   * Pure, không ném lỗi.
+   */
+  public static propagateDifferenceUncertainty(
+    uSys: number | null | undefined,
+    uRand: number | null | undefined,
+  ): { expandedU95: number } | null {
+    if (
+      uSys === null ||
+      uSys === undefined ||
+      uRand === null ||
+      uRand === undefined ||
+      !Number.isFinite(uSys) ||
+      !Number.isFinite(uRand)
+    ) {
+      return null;
+    }
+    const uReading = Math.sqrt(uSys * uSys + uRand * uRand);
+    const r = uReading > 0 ? (uSys * uSys) / (uReading * uReading) : 0;
+    return IsoGUMMetrologyEngine.propagateUncertainty(
+      [
+        { partialDerivative: 1, expandedU: 2 * uReading },
+        { partialDerivative: -1, expandedU: 2 * uReading },
+      ],
+      [{ i: 0, j: 1, r }],
+    );
+  }
+
+  /**
+   * ρ = m/V — lan truyền GUM gián tiếp.
+   * Đạo hàm: ∂ρ/∂m = 1/V; ∂ρ/∂V = −m/V². U_m = ±0,03 g (BAL); U(V) của hiệu
+   * V₂−V₁ dùng propagateDifferenceUncertainty (Vòng 9, có tương quan):
+   * hai lần đọc cùng ống đong chia sẻ sai số hệ thống nên U(V) = 0,82 ml
+   * (thay vì 1,41 ml khi coi độc lập).
+   * Ví dụ kiểm chứng: m = 66,25 g, V = 24,5 cm³ → ρ = 2,70 g/cm³,
+   * U(ρ) = 0,09 g/cm³ → "ρ = 2,70 ± 0,09 g/cm³ (k = 2)".
+   * HAI BIÊN (ghi rõ cho phòng lab xác nhận giả định r_sys = +1):
+   * r = 0 (bảo thủ, Vòng 7) → ±0,16; r_sys = +1 (Vòng 9) → ±0,09.
+   * Trả null khi thiếu m/V, V ≤ 0, hoặc giá trị không hữu hạn (UI hiển thị
+   * "± chưa rõ", không bịa số).
+   */
+  public static propagateDensityUncertainty(
+    massG: number | null | undefined,
+    volumeCm3: number | null | undefined,
+  ): PropagatedUncertaintyResult | null {
+    if (
+      massG === null ||
+      massG === undefined ||
+      volumeCm3 === null ||
+      volumeCm3 === undefined ||
+      !Number.isFinite(massG) ||
+      !Number.isFinite(volumeCm3) ||
+      volumeCm3 <= 0
+    ) {
+      return null;
+    }
+    const value = massG / volumeCm3;
+    // Vòng 9: U(V) của hiệu V₂−V₁ — hai lần đọc cùng ống đong, sai số hệ
+    // thống triệt tiêu (r_sys = +1) → 0,82 ml. Fallback về 1,41 ml (r = 0,
+    // Vòng 7) nếu entry TT38 thiếu.
+    const cylSplit = IsoGUMMetrologyEngine.splitSystematicRandom(
+      TT38_METROLOGY_CATALOG.GRADUATED_CYLINDER_100ML,
+    );
+    const uVolumeMl =
+      IsoGUMMetrologyEngine.propagateDifferenceUncertainty(
+        cylSplit?.uSys,
+        cylSplit?.uRand,
+      )?.expandedU95 ?? GUM_U95_VOLUME_DIFF_ML;
+    const { expandedU95 } = IsoGUMMetrologyEngine.propagateUncertainty([
+      { partialDerivative: 1 / volumeCm3, expandedU: GUM_U95_BALANCE_G },
+      {
+        partialDerivative: -massG / (volumeCm3 * volumeCm3),
+        expandedU: uVolumeMl,
+      },
+    ]);
+    const leastCount = 0.01; // g/cm³ → 2 chữ số thập phân
+    return {
+      value,
+      expandedU95,
+      roundedU95: IsoGUMMetrologyEngine.quantizeToLeastCount(expandedU95, leastCount),
+      leastCount,
+      unit: 'g/cm³',
+      coverageFactorK: 2,
+    };
+  }
+
+  /**
+   * v = s/Δt — lan truyền GUM gián tiếp (Vòng 15 a.1, WF-04).
+   * Đạo hàm: ∂v/∂s = 1/Δt; ∂v/∂Δt = −s/Δt². U(s) = 0 (s = 0,50 m là giá
+   * trị danh nghĩa theo bố trí, không phải số đo); U(Δt) do caller truyền
+   * vào (U95, k = 2) — lấy từ entry SIM_DIGITAL_STOPWATCH qua
+   * splitSystematicRandom: u_rand = 0,45/(2√3) ≈ 0,13 s (chỉ có phần ngẫu
+   * nhiên do lượng tử tick; instrumentalError = 0 nên u_sys = 0) →
+   * U95(Δt) = 2·u_rand ≈ 0,26 s.
+   * Ví dụ kiểm chứng: s = 0,50 m, Δt = 1,35 s → v = 0,37 m/s,
+   * U(v) = 0,07 m/s → "v = 0,37 ± 0,07 m/s (k = 2)".
+   * GIỚI HẠN (ghi rõ, không bịa): U(v) chỉ tính từ lượng tử tick — thời
+   * gian phản ứng bấm tay của học sinh không có giá trị khả tín nên không
+   * cộng vào. Trả null khi thiếu s/Δt, Δt ≤ 0, hoặc giá trị không hữu hạn.
+   */
+  public static propagateVelocityUncertainty(
+    distanceM: number | null | undefined,
+    deltaTimeS: number | null | undefined,
+    uDeltaTimeS: number | null | undefined,
+  ): PropagatedUncertaintyResult | null {
+    if (
+      distanceM === null ||
+      distanceM === undefined ||
+      deltaTimeS === null ||
+      deltaTimeS === undefined ||
+      uDeltaTimeS === null ||
+      uDeltaTimeS === undefined ||
+      !Number.isFinite(distanceM) ||
+      !Number.isFinite(deltaTimeS) ||
+      !Number.isFinite(uDeltaTimeS) ||
+      deltaTimeS <= 0
+    ) {
+      return null;
+    }
+    const value = distanceM / deltaTimeS;
+    const { expandedU95 } = IsoGUMMetrologyEngine.propagateUncertainty([
+      { partialDerivative: 1 / deltaTimeS, expandedU: 0 },
+      {
+        partialDerivative: -distanceM / (deltaTimeS * deltaTimeS),
+        expandedU: uDeltaTimeS,
+      },
+    ]);
+    const leastCount = 0.01; // m/s → 2 chữ số thập phân
+    return {
+      value,
+      expandedU95,
+      roundedU95: IsoGUMMetrologyEngine.quantizeToLeastCount(expandedU95, leastCount),
+      leastCount,
+      unit: 'm/s',
+      coverageFactorK: 2,
+    };
+  }
+
+  /**
+   * f = d·d′/(d+d′) — lan truyền GUM gián tiếp (Vòng 15 a.2, WF-06).
+   * Đạo hàm: ∂f/∂d = d′²/(d+d′)²; ∂f/∂d′ = d²/(d+d′)². U(d) = U(d′) = U95
+   * của một lần đọc trên ray quang học (entry OPTICAL_BENCH_RAIL_100CM:
+   * vạch 1 vạch/cm → U95 = 2·1/(2√3) ≈ 0,58 cm). Giả định 2 lần đọc độc
+   * lập (cần lab xác nhận: cùng một ray, cùng mắt đọc).
+   * Ví dụ kiểm chứng: d = d′ = 20,0 cm → f = 10,00 cm, U(f) = 0,20 cm
+   * → "f = 10,00 ± 0,20 cm (k = 2)".
+   * GIỚI HẠN: dung sai nét ảnh của guard (0,8 cm) LỚN HƠN U95(d′) =
+   * 0,58 cm — vùng nét/mờ gần biên không phân giải được bằng số đo; đây
+   * là quyết định sư phạm, KHÔNG đổi dung sai. KHÔNG làm U cho
+   * computedMag (độ phóng đại tính từ d, d′ — không có số đọc riêng).
+   * Trả null khi thiếu d/d′, d+d′ = 0, hoặc giá trị không hữu hạn.
+   */
+  public static propagateLensUncertainty(
+    objectDistanceCm: number | null | undefined,
+    imageDistanceCm: number | null | undefined,
+  ): PropagatedUncertaintyResult | null {
+    if (
+      objectDistanceCm === null ||
+      objectDistanceCm === undefined ||
+      imageDistanceCm === null ||
+      imageDistanceCm === undefined ||
+      !Number.isFinite(objectDistanceCm) ||
+      !Number.isFinite(imageDistanceCm)
+    ) {
+      return null;
+    }
+    const sum = objectDistanceCm + imageDistanceCm;
+    if (sum === 0) return null;
+    const railSplit = IsoGUMMetrologyEngine.splitSystematicRandom(
+      TT38_METROLOGY_CATALOG.OPTICAL_BENCH_RAIL_100CM,
+    );
+    if (!railSplit) return null;
+    const uReading = 2 * railSplit.uCombined; // U95 một lần đọc trên ray
+    const value = (objectDistanceCm * imageDistanceCm) / sum;
+    const { expandedU95 } = IsoGUMMetrologyEngine.propagateUncertainty([
+      {
+        partialDerivative: (imageDistanceCm * imageDistanceCm) / (sum * sum),
+        expandedU: uReading,
+      },
+      {
+        partialDerivative: (objectDistanceCm * objectDistanceCm) / (sum * sum),
+        expandedU: uReading,
+      },
+    ]);
+    const leastCount = 0.01; // cm → 2 chữ số thập phân
+    return {
+      value,
+      expandedU95,
+      roundedU95: IsoGUMMetrologyEngine.quantizeToLeastCount(expandedU95, leastCount),
+      leastCount,
+      unit: 'cm',
+      coverageFactorK: 2,
+    };
+  }
+
+  /**
+   * n = sin i / sin r — lan truyền GUM gián tiếp (Vòng 16 c.2, WF-07).
+   * Đạo hàm (radian): ∂n/∂i = cos i / sin r; ∂n/∂r = −sin i·cos r / sin²r.
+   * u(i) = u(r) = u từ entry PROTRACTOR_360 qua splitSystematicRandom:
+   * vạch nhỏ 5° → u = 5/(2√3) ≈ 1,45° (U95 ≈ 2,9°, Vòng 15 a.3).
+   * KHÔNG TƯƠNG QUAN (r = 0): hai lần đọc i và r là hai lần đọc vạch độc
+   * lập của học sinh; phần hệ thống của đĩa (instrumentalError = 0 trong
+   * entry TT38, chưa có số lab) được coi bằng 0 nên không có thành phần
+   * chung để tương quan — cần lab xác nhận nếu đĩa có sai số hệ thống.
+   * Ví dụ kiểm chứng: i = 45°, r = 28,1° → n = 1,50, U(n) = 0,16
+   * → "n = 1,50 ± 0,16 (k = 2)".
+   * QUAN TRỌNG — KHÔNG tự tính r từ i: helper NHẬN rDeg (số đọc độc lập
+   * của học sinh) làm tham số; không có Math.asin(sin i / 1,5) bên trong.
+   * Tính r từ i rồi lan truyền U(n) sẽ là vòng tròn giả (Vòng 15 cấm —
+   * lệnh cấm chỉ dỡ có điều kiện với tên mới + r độc lập). Trả null khi
+   * thiếu i/r, sin r ≈ 0, hoặc giá trị không hữu hạn.
+   */
+  public static propagateRefractiveIndexUncertainty(
+    incidentDeg: number | null | undefined,
+    refractedDeg: number | null | undefined,
+  ): PropagatedUncertaintyResult | null {
+    if (
+      incidentDeg === null ||
+      incidentDeg === undefined ||
+      refractedDeg === null ||
+      refractedDeg === undefined ||
+      !Number.isFinite(incidentDeg) ||
+      !Number.isFinite(refractedDeg)
+    ) {
+      return null;
+    }
+    const iRad = (incidentDeg * Math.PI) / 180;
+    const rRad = (refractedDeg * Math.PI) / 180;
+    const sinI = Math.sin(iRad);
+    const sinR = Math.sin(rRad);
+    if (Math.abs(sinR) < 1e-9) return null;
+    const value = sinI / sinR;
+    if (!Number.isFinite(value)) return null;
+    const protSplit = IsoGUMMetrologyEngine.splitSystematicRandom(
+      TT38_METROLOGY_CATALOG.PROTRACTOR_360,
+    );
+    if (!protSplit) return null;
+    // u chuẩn (k = 1) theo độ → radian; expandedU truyền vào là U95 (k = 2).
+    const uRad = (protSplit.uCombined * Math.PI) / 180;
+    const { expandedU95 } = IsoGUMMetrologyEngine.propagateUncertainty([
+      {
+        partialDerivative: Math.cos(iRad) / sinR,
+        expandedU: 2 * uRad,
+      },
+      {
+        partialDerivative: (-sinI * Math.cos(rRad)) / (sinR * sinR),
+        expandedU: 2 * uRad,
+      },
+    ]);
+    const leastCount = 0.01; // n → 2 chữ số thập phân
+    return {
+      value,
+      expandedU95,
+      roundedU95: IsoGUMMetrologyEngine.quantizeToLeastCount(expandedU95, leastCount),
+      leastCount,
+      unit: '',
+      coverageFactorK: 2,
+    };
+  }
+
+  /**
+   * R = U/I — lan truyền GUM gián tiếp.
+   * Đạo hàm: ∂R/∂U = 1/I; ∂R/∂I = −U/I². U_U = ±0,03 V (VOL/DMM);
+   * U_I = ±0,03 A (TT38 DC_AMMETER_3A, xem GUM_U95_CURRENT_A).
+   * Ví dụ kiểm chứng: U = 6,00 V, I = 0,60 A → R = 10,00 Ω,
+   * U(R) = 0,50 Ω → "R = 10,00 ± 0,50 Ω (k = 2)".
+   *
+   * TRUNG THỰC — TÍNH VÒNG TRÒN TRONG SIM: currentA trong solver mạch được
+   * tính từ U/R (AssemblySystem.solveWiredCircuit), nên U và I KHÔNG thực
+   * sự độc lập. Helper này COI U, I LÀ 2 SỐ ĐỌC ĐỘC LẬP (giả định cần phòng
+   * lab xác nhận: đo U bằng DMM thang V, đo I bằng DMM thang A trên mạch thật).
+   * Trả null khi thiếu U/I, I = 0, hoặc giá trị không hữu hạn.
+   */
+  public static propagateResistanceUncertainty(
+    voltageV: number | null | undefined,
+    currentA: number | null | undefined,
+  ): PropagatedUncertaintyResult | null {
+    if (
+      voltageV === null ||
+      voltageV === undefined ||
+      currentA === null ||
+      currentA === undefined ||
+      !Number.isFinite(voltageV) ||
+      !Number.isFinite(currentA) ||
+      currentA === 0
+    ) {
+      return null;
+    }
+    const value = voltageV / currentA;
+    const { expandedU95 } = IsoGUMMetrologyEngine.propagateUncertainty([
+      { partialDerivative: 1 / currentA, expandedU: GUM_U95_VOLTAGE_V },
+      {
+        partialDerivative: -voltageV / (currentA * currentA),
+        expandedU: GUM_U95_CURRENT_A,
+      },
+    ]);
+    const leastCount = 0.01; // Ω → 2 chữ số thập phân
+    return {
+      value,
+      expandedU95,
+      roundedU95: IsoGUMMetrologyEngine.quantizeToLeastCount(expandedU95, leastCount),
+      leastCount,
+      unit: 'Ω',
+      coverageFactorK: 2,
+    };
+  }
+
+  /**
+   * F_A = P₁ − P₂ — lan truyền GUM gián tiếp (Vòng 9, WF-09 Archimedes).
+   * Hai lần đọc dùng CÙNG lực kế lò xo DYN nên sai số hệ thống triệt tiêu
+   * (r_sys = +1): U(F_A) = 2√2·u_rand = 0,08 N.
+   * Ví dụ kiểm chứng: P₁ = 0,65 N, P₂ = 0,41 N → F_A = 0,24 N,
+   * U(F_A) = 0,08 N → "F_A = 0,24 ± 0,08 N (k = 2)".
+   * HAI BIÊN: r = 0 (bảo thủ, coi độc lập) → ±0,18 N; r_sys = +1 → ±0,08 N.
+   * Cần phòng lab xác nhận giả định r_sys = +1 (cùng lực kế, cùng thang đo).
+   * Trả null khi thiếu P₁/P₂ hoặc giá trị không hữu hạn.
+   */
+  public static propagateArchimedesUncertainty(
+    p1N: number | null | undefined,
+    p2N: number | null | undefined,
+  ): PropagatedUncertaintyResult | null {
+    if (
+      p1N === null ||
+      p1N === undefined ||
+      p2N === null ||
+      p2N === undefined ||
+      !Number.isFinite(p1N) ||
+      !Number.isFinite(p2N)
+    ) {
+      return null;
+    }
+    const value = p1N - p2N;
+    const dynSplit = IsoGUMMetrologyEngine.splitSystematicRandom(
+      TT38_METROLOGY_CATALOG.SPRING_DYNAMOMETER_5N,
+    );
+    const expandedU95 =
+      IsoGUMMetrologyEngine.propagateDifferenceUncertainty(
+        dynSplit?.uSys,
+        dynSplit?.uRand,
+      )?.expandedU95 ??
+      // Fallback r = 0 (Vòng 7): √(U₁²+U₂²) với U một lần đọc ≈ 0,13 N.
+      Math.SQRT2 * GUM_U95_DYNAMOMETER_N;
+    const leastCount = 0.01; // N → 2 chữ số thập phân
+    return {
+      value,
+      expandedU95,
+      roundedU95: IsoGUMMetrologyEngine.quantizeToLeastCount(expandedU95, leastCount),
+      leastCount,
+      unit: 'N',
+      coverageFactorK: 2,
+    };
+  }
+
+  /**
+   * C% = 100·m_tan/(m_nước + m_tan) — lan truyền GUM gián tiếp.
+   * Đạo hàm: ∂C/∂m_tan = 100·m_nước/(m_nước+m_tan)²;
+   * ∂C/∂m_nước = −100·m_tan/(m_nước+m_tan)². U mỗi khối lượng ±0,03 g (BAL).
+   * Ví dụ kiểm chứng: 5,00 g / 95,00 g → C% = 5,00 %,
+   * U(C) = 0,03 % → "C% = 5,00 ± 0,03 % (k = 2)".
+   * Vòng 9: hai lần cân cùng cân BAL nên có tương quan r = u_sys²/u² ≈ 0,94
+   * (phần hệ thống chung); U(C) thô đổi 0,0285 → 0,0271 nhưng làm tròn tới
+   * gần nhất theo ĐCNN 0,01 % vẫn là ±0,03 % — tương quan KHÔNG đổi kết quả
+   * hiển thị (ghi rõ, không giấu).
+   *
+   * TRUNG THỰC — NGUỒN GỐC m_nước CHƯA XÁC NHẬN: ChemicalSolutionSolver lấy
+   * waterMassG từ state.waterMassG ?? state.liquidVolumeMl ?? 100.0
+   * (dòng 135) — chưa rõ đó là khối lượng đã cân hay thể tích ống đong đổi
+   * ra gam. Helper này chỉ nhận khối lượng đã có và gán U = ±0,03 g cho cả
+   * hai; nếu m_nước thực ra đo bằng ống đong thì U(C) phải tính lại.
+   * Trả null khi thiếu khối lượng, tổng khối lượng ≤ 0, hoặc không hữu hạn.
+   */
+  public static propagateMassPercentUncertainty(
+    soluteMassG: number | null | undefined,
+    waterMassG: number | null | undefined,
+  ): PropagatedUncertaintyResult | null {
+    if (
+      soluteMassG === null ||
+      soluteMassG === undefined ||
+      waterMassG === null ||
+      waterMassG === undefined ||
+      !Number.isFinite(soluteMassG) ||
+      !Number.isFinite(waterMassG) ||
+      soluteMassG + waterMassG <= 0
+    ) {
+      return null;
+    }
+    const totalG = soluteMassG + waterMassG;
+    const value = (100.0 * soluteMassG) / totalG;
+    // Vòng 9: hai lần cân cùng cân BAL — hệ số tương quan giữa hai lần cân
+    // r = u_sys²/(u_sys²+u_rand²) ≈ 0,94 (phần hệ thống chung). Kết quả hiển
+    // thị vẫn ±0,03 % (xem ghi chú ở docstring).
+    const balSplit = IsoGUMMetrologyEngine.splitSystematicRandom(
+      TT38_METROLOGY_CATALOG.DIGITAL_BALANCE_200G,
+    );
+    const rBal =
+      balSplit && balSplit.uCombined > 0
+        ? (balSplit.uSys * balSplit.uSys) / (balSplit.uCombined * balSplit.uCombined)
+        : 0;
+    const { expandedU95 } = IsoGUMMetrologyEngine.propagateUncertainty(
+      [
+        {
+          partialDerivative: (100.0 * waterMassG) / (totalG * totalG),
+          expandedU: GUM_U95_BALANCE_G,
+        },
+        {
+          partialDerivative: (-100.0 * soluteMassG) / (totalG * totalG),
+          expandedU: GUM_U95_BALANCE_G,
+        },
+      ],
+      [{ i: 0, j: 1, r: rBal }],
+    );
+    const leastCount = 0.01; // % → 2 chữ số thập phân
+    return {
+      value,
+      expandedU95,
+      roundedU95: IsoGUMMetrologyEngine.quantizeToLeastCount(expandedU95, leastCount),
+      leastCount,
+      unit: '%',
+      coverageFactorK: 2,
+    };
+  }
 }
+
+/**
+ * Một số hạng lan truyền: đạo hàm riêng ∂f/∂x_i và U95 (k = 2) của x_i.
+ */
+export interface PropagationInput {
+  /** Đạo hàm riêng ∂f/∂x_i tại điểm đo. */
+  partialDerivative: number;
+  /** Độ không đảm bảo đo mở rộng U95 (k = 2) của x_i, cùng đơn vị với x_i. */
+  expandedU: number;
+}
+
+/** Kết quả lan truyền GUM cho một đại lượng gián tiếp. */
+export interface PropagatedUncertaintyResult {
+  /** Giá trị tính được của đại lượng gián tiếp. */
+  value: number;
+  /** U95 thô (k = 2), chưa làm tròn theo ĐCNN. */
+  expandedU95: number;
+  /** U95 đã làm tròn bằng quantizeToLeastCount theo ĐCNN của kết quả. */
+  roundedU95: number;
+  /** ĐCNN hiển thị của kết quả (vd ρ: 0,01 g/cm³ → 2 chữ số thập phân). */
+  leastCount: number;
+  unit: string;
+  /** Hệ số phủ, luôn 2. */
+  coverageFactorK: number;
+}
+
+/** U95 cân điện tử BAL (Vòng 6, TT38 DIGITAL_BALANCE_200G): ±0,03 g. */
+export const GUM_U95_BALANCE_G = 0.03;
+/**
+ * U95 một lần đọc ống đong CYL (Vòng 6, TT38 GRADUATED_CYLINDER_100ML):
+ * ±1 ml.
+ */
+export const GUM_U95_CYLINDER_ML = 1.0;
+/**
+ * U95 của hiệu thể tích V = V₂−V₁: √(1²+1²) ≈ 1,41 ml — dùng giá trị gộp
+ * CHƯA làm tròn khi lan truyền; "±2 ml" chỉ là hiển thị đã làm tròn lên.
+ */
+export const GUM_U95_VOLUME_DIFF_ML = Math.SQRT2 * GUM_U95_CYLINDER_ML;
+/** U95 vôn kế / DMM thang DCV (Vòng 6, TT38 DIGITAL_MULTIMETER_DMM): ±0,03 V. */
+export const GUM_U95_VOLTAGE_V = 0.03;
+/**
+ * U95 ampe kế TT38 DC_AMMETER_3A (ĐCNN 0,02 A, sai số dụng cụ 0,02 A):
+ * U95 = 2×√((0,01/√3)² + (0,02/√3)²) ≈ 0,0258 A → làm tròn lên theo
+ * 2 chữ số thập phân của ĐCNN → ±0,03 A.
+ */
+export const GUM_U95_CURRENT_A = 0.03;
+/**
+ * U95 một lần đọc lực kế lò xo DYN (Vòng 9, TT38 SPRING_DYNAMOMETER_5N):
+ * 2·√(u_sys²+u_rand²) với u_sys = 0,1/√3, u_rand = 0,1/(2√3) → ≈ 0,13 N.
+ * Dùng làm fallback r = 0 cho F_A (√2 × 0,13 ≈ 0,18 N).
+ */
+export const GUM_U95_DYNAMOMETER_N =
+  2 *
+  (IsoGUMMetrologyEngine.splitSystematicRandom(
+    TT38_METROLOGY_CATALOG.SPRING_DYNAMOMETER_5N,
+  )?.uCombined ?? 0.0646);
 

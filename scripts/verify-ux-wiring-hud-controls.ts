@@ -61,19 +61,30 @@ const drawersFloating = labViewportCode.includes('FLOATING DRAWER POPOVER (KÍNH
 check('UX-04', 'Ngăn kéo Kính/Chỉnh/SGK là Popover nổi', 'HUD Layout', drawersFloating, 'Popover absolute bottom-[calc(100%+6px)]');
 
 // CHECK 5: Vicinity terminal detection on Lamp & PSU (within 6.5cm)
-const vicinityDetection = labViewportCode.includes('Nếu nhấp chuột gần cọc cắm của Đèn hoặc Nguồn (trong bán kính 6.5 cm)') &&
-  labViewportCode.includes('dPos < 0.065 || dNeg < 0.065');
-check('UX-05', 'Bắt nhạy cọc cắm 2 chiều trong 6.5cm', 'Wiring', vicinityDetection, 'Tự động snap vào cọc cắm khi click gần');
+// (Vòng 17) Viết lại theo implementation Vòng 13: phát hiện gần cọc bằng raycaster
+// (terminal_pos/terminal_neg + minD < 0.065) tại LabViewport3D.tsx:7299-7314.
+// Check cũ bám comment + biến dPos/dNeg đã bị Vòng 13 viết lại, fail dù hành vi còn nguyên.
+const vicinityDetection = labViewportCode.includes("instObj.getObjectByName('terminal_pos')") &&
+  labViewportCode.includes("instObj.getObjectByName('terminal_neg')") &&
+  labViewportCode.includes('if (minD < 0.065)');
+check('UX-05', 'Bắt nhạy cọc cắm 2 chiều trong 6.5cm', 'Wiring', vicinityDetection, 'Raycaster bắt cọc pos/neg trong 6.5cm (minD < 0.065)');
 
 // CHECK 6: Click-to-Connect on terminal tap
 const clickToConnect = labViewportCode.includes('Nhấp chuột vào chốt khi chưa cắm: Cắm dây tức thì (Click-to-Connect 2 chiều)');
 check('UX-06', 'Click-to-Connect chạm vào chốt cắm ngay', 'Wiring', clickToConnect, 'Tự động nối dây khi chạm vào terminal');
 
 // CHECK 7: Bật nguồn là đèn sáng luôn (Lamp lit immediately upon PSU switch on)
+// (Vòng 17) Viết lại theo implementation Vòng 14 (1g): handler toggle-psu-power
+// (LabViewport3D.tsx:8860-8890) bật nguồn thì cắm sẵn cả 2 dây đèn vào scene.circuitWires
+// (plugLampWire('pos') + plugLampWire('neg')) rồi đặt isLampLit: willLight với
+// willLight = nextOn && wiresClosed && psuV >= 2.5. KHÔNG khôi phục
+// wirePosConnected/nextCablesPlugged — code cũ đã xóa có chủ ý ở Vòng 14.
 const psuLightsLamp = labViewportCode.includes('BẬT NGUỒN LÀ ĐÈN SÁNG LUÔN') &&
+  labViewportCode.includes("plugLampWire('pos')") &&
+  labViewportCode.includes("plugLampWire('neg')") &&
   labViewportCode.includes('isLampLit: willLight') &&
-  labViewportCode.includes('wirePosConnected: nextCablesPlugged');
-check('UX-07', 'Bật nguồn đèn sáng ngay tức thì', 'Power Linkage', psuLightsLamp, 'PSU on -> Cáp tự động cắm -> Đèn sáng luôn');
+  labViewportCode.includes('wiresClosed && psuV >= 2.5');
+check('UX-07', 'Bật nguồn đèn sáng ngay tức thì', 'Power Linkage', psuLightsLamp, 'PSU on -> tự cắm 2 dây vào circuitWires -> đèn sáng khi wiresClosed && psuV >= 2.5');
 
 // CHECK 8: Lamp knob hitbox separated from terminals (radius <= 0.025m)
 const knobHitboxSeparated = labModelsCode.includes('SphereGeometry(0.024, 12, 12)') &&

@@ -10,12 +10,12 @@ import { fileURLToPath } from 'node:url';
 import { EXPERIMENT_WORKFLOWS } from '../src/experiments/ExperimentWorkflows';
 import { matchesRequiredArchetype } from '../src/experiments/ExperimentWorkflowEngine';
 import {
-  solveResistiveCircuit,
-  solveMultiBranchCircuit,
+  solveWiredCircuit,
+  stampWiredCircuitReadings,
 } from '../src/three-runtime/AssemblySystem';
 import { resolveDefaultModuleControls } from '../src/three-runtime/HtmlEquipmentModuleRegistry';
 import { MOCK_EQUIPMENT_ASSETS } from '../src/data/mockCatalog';
-import type { SceneInstance } from '../src/domain/types';
+import type { SceneInstance, CircuitWire } from '../src/domain/types';
 
 function inst(
   assetId: string,
@@ -73,51 +73,79 @@ const LIT = 'OL3D-EQP-LIT-0001';
 const PHM = 'OL3D-EQP-PHM-0001';
 
 // ---------- Solver mạch điện trở (WF-12) ----------
-console.log('--- Solver mạch điện trở ---');
+// Vòng 14 (1f): solveResistiveCircuit đã XOÁ — mạch WF-12 giờ chỉ tính qua
+// solveWiredCircuit với dây nối thật (backbone PSU+→RHE→RES→PSU−).
+console.log('--- Solver mạch điện trở (wired) ---');
 const psuOn = (v = 6) => inst(PSU, { isPoweredOn: true, voltageSetting: v });
 const res10 = inst(RES, { resistanceOhms: 10 });
 const rhe10 = inst(RHE, { rheostatOhms: 10, rheostatAdjusted: false });
-const nodes = [
-  { instance: psuOn(6), role: 'psu' as const, resistanceOhms: 0 },
-  { instance: res10, role: 'resistor' as const, resistanceOhms: 10 },
-  { instance: rhe10, role: 'rheostat' as const, resistanceOhms: 10 },
-];
-const s1 = solveResistiveCircuit(nodes);
+function wire(a: SceneInstance, at: string, b: SceneInstance, bt: string): CircuitWire {
+  return {
+    id: `w-${a.instanceId}-${at}-${b.instanceId}-${bt}`,
+    from: { instanceId: a.instanceId, terminalId: at },
+    to: { instanceId: b.instanceId, terminalId: bt },
+    color: 'red',
+  };
+}
+const psu6 = psuOn(6);
+const s1 = solveWiredCircuit([psu6, res10, rhe10], [
+  wire(psu6, 'pos', rhe10, 'a'),
+  wire(rhe10, 'b', res10, 'a'),
+  wire(res10, 'b', psu6, 'neg'),
+]);
 check('mạch kín U=6 R=20', s1.isCircuitClosed, true);
+check('backbone kín', s1.backboneClosed, true);
 checkClose('I = 6/20 = 0.30 A', s1.currentA, 0.3);
 checkClose('U_RES = 3.0 V', s1.voltageAtResistorV, 3.0);
-checkClose('U_RHE = 3.0 V', s1.voltageAtRheostatV, 3.0);
-checkClose('P = 1.8 W', s1.powerW, 1.8);
-const sOff = solveResistiveCircuit([
-  { instance: inst(PSU, { isPoweredOn: false, voltageSetting: 6 }), role: 'psu' as const, resistanceOhms: 0 },
-  { instance: res10, role: 'resistor' as const, resistanceOhms: 10 },
-  { instance: rhe10, role: 'rheostat' as const, resistanceOhms: 10 },
+checkClose('R_total = 20 Ω', s1.resistanceTotalOhms, 20);
+const psuOff6 = inst(PSU, { isPoweredOn: false, voltageSetting: 6 });
+const sOff = solveWiredCircuit([psuOff6, res10, rhe10], [
+  wire(psuOff6, 'pos', rhe10, 'a'),
+  wire(rhe10, 'b', res10, 'a'),
+  wire(res10, 'b', psuOff6, 'neg'),
 ]);
 check('PSU tắt -> mạch hở', sOff.isCircuitClosed, false);
 checkClose('PSU tắt vẫn đọc được R_total = 20 (đo Ω)', sOff.resistanceTotalOhms, 20);
-const sNoRes = solveResistiveCircuit([
-  { instance: psuOn(6), role: 'psu' as const, resistanceOhms: 0 },
-]);
+const sNoRes = solveWiredCircuit([psu6], []);
 check('thiếu RES/RHE -> mạch hở', sNoRes.isCircuitClosed, false);
 
 // ---------- Solver mạch 2 bóng (WF-13) ----------
-console.log('--- Solver mạch 2 bóng ---');
+// Vòng 14 (1f): solveMultiBranchCircuit đã XOÁ — mạch 2 bóng giờ chỉ tính
+// qua solveWiredCircuit với dây nối thật (3 dây nối tiếp / 4 dây song song).
+console.log('--- Solver mạch 2 bóng (wired) ---');
 const socA = inst(SOC, { bulbResistanceOhms: 12 }, [0, 0, 0]);
 const socB = inst(SOC, { bulbResistanceOhms: 12 }, [0.2, 0, 0]);
-const mSeries = solveMultiBranchCircuit(psuOn(6), [socA, socB], 'series');
-check('nối tiếp: mạch kín', mSeries.isCircuitClosed, true);
-checkClose('nối tiếp: I = 6/24 = 0.25 A', mSeries.totalCurrentA, 0.25);
-checkClose('nối tiếp: U1 = 3.0 V', mSeries.branches[0].voltageV, 3.0);
-checkClose('nối tiếp: U2 = 3.0 V', mSeries.branches[1].voltageV, 3.0);
-check('nối tiếp: cả 2 sáng', mSeries.branches.every((b) => b.isLit), true);
-const mPar = solveMultiBranchCircuit(psuOn(6), [socA, socB], 'parallel');
-checkClose('song song: U1 = 6 V', mPar.branches[0].voltageV, 6);
-checkClose('song song: U2 = 6 V', mPar.branches[1].voltageV, 6);
-checkClose('song song: I_total = 1.0 A', mPar.totalCurrentA, 1.0);
-const mOff = solveMultiBranchCircuit(inst(PSU, { isPoweredOn: false, voltageSetting: 6 }), [socA, socB], 'series');
+const psu6b = psuOn(6);
+const seriesWires = [
+  wire(psu6b, 'pos', socA, 'a'),
+  wire(socA, 'b', socB, 'a'),
+  wire(socB, 'b', psu6b, 'neg'),
+];
+const mSeries = solveWiredCircuit([psu6b, socA, socB], seriesWires);
+// Lưu ý: isCircuitClosed/currentA là dòng backbone WF-12 (PSU+→RHE→RES→PSU−)
+// nên mạch chỉ có 2 bóng thì backbone hở — dòng đọc từ branches, không phải
+// currentA. Guard WF-13 cũng không đọc 2 trường này (xem thiết kế §1b).
+check('nối tiếp: backbone WF-12 hở (không RHE/RES)', mSeries.backboneClosed, false);
+check('nối tiếp: wiredTopology series', mSeries.wiredTopology, 'series');
+checkClose('nối tiếp: I nhánh = 6/24 = 0.25 A', mSeries.branches[socA.instanceId].currentA, 0.25);
+checkClose('nối tiếp: U1 = 3.0 V', mSeries.branches[socA.instanceId].voltageV, 3.0);
+checkClose('nối tiếp: U2 = 3.0 V', mSeries.branches[socB.instanceId].voltageV, 3.0);
+check('nối tiếp: cả 2 sáng', mSeries.branches[socA.instanceId].isLit && mSeries.branches[socB.instanceId].isLit, true);
+const parallelWires = [
+  wire(psu6b, 'pos', socA, 'a'),
+  wire(socA, 'b', psu6b, 'neg'),
+  wire(psu6b, 'pos', socB, 'a'),
+  wire(socB, 'b', psu6b, 'neg'),
+];
+const mPar = solveWiredCircuit([psu6b, socA, socB], parallelWires);
+check('song song: wiredTopology parallel', mPar.wiredTopology, 'parallel');
+checkClose('song song: U1 = 6 V', mPar.branches[socA.instanceId].voltageV, 6);
+checkClose('song song: U2 = 6 V', mPar.branches[socB.instanceId].voltageV, 6);
+checkClose('song song: I_total = I1+I2 = 1.0 A', mPar.branches[socA.instanceId].currentA + mPar.branches[socB.instanceId].currentA, 1.0);
+const mOff = solveWiredCircuit([inst(PSU, { isPoweredOn: false, voltageSetting: 6 }), socA, socB], seriesWires);
 check('PSU tắt -> mạch 2 bóng hở', mOff.isCircuitClosed, false);
-const mOne = solveMultiBranchCircuit(psuOn(6), [socA], 'series');
-check('chỉ 1 bóng -> mạch hở', mOne.isCircuitClosed, false);
+const mOne = solveWiredCircuit([psu6b, socA], [wire(psu6b, 'pos', socA, 'a'), wire(socA, 'b', psu6b, 'neg')]);
+check('chỉ 1 bóng -> wiredTopology none', mOne.wiredTopology, 'none');
 
 // ---------- WF-10 b.1: cân 10,0 g NaCl ----------
 console.log('--- WF-10 b.1: cân 10,0 g NaCl ---');
@@ -142,35 +170,191 @@ check('khuấy 5 s -> fail', guard('WF-10', 3, [...b1b2ok, inst(STR, { stirTimeS
 check('khuấy 10 s -> pass', guard('WF-10', 3, [...b1b2ok, inst(STR, { stirTimeS: 10 })]).isPassed, true);
 
 // ---------- WF-12 ----------
+// Vòng 13 (1e): fixture WF-12 có dây — mô phỏng App reconcile: solve +
+// stamp meterWiring/wiredCircuit + ghi multimeterValue từ wired solver.
+function w12wire(from: SceneInstance, fromT: string, to: SceneInstance, toT: string): CircuitWire {
+  return {
+    id: `w-${from.instanceId}-${fromT}-${to.instanceId}-${toT}`,
+    from: { instanceId: from.instanceId, terminalId: fromT },
+    to: { instanceId: to.instanceId, terminalId: toT },
+    color: 'red',
+  };
+}
+function wiredUp12(instances: SceneInstance[], wires: CircuitWire[]): SceneInstance[] {
+  const wired = solveWiredCircuit(instances, wires);
+  const stamped = stampWiredCircuitReadings(instances, wired);
+  return stamped.map((i) => {
+    const meter = wired.meters[i.instanceId];
+    if (!meter) return i;
+    const mode = i.instanceState.multimeterMode;
+    const val =
+      mode === 'A' || mode === 'DCA' ? meter.measuredCurrentA : meter.measuredVoltageV;
+    if (typeof val !== 'number') return i;
+    return { ...i, instanceState: { ...i.instanceState, multimeterValue: val } };
+  });
+}
+function withValue12(instances: SceneInstance[], assetId: string, value: number): SceneInstance[] {
+  return instances.map((i) =>
+    i.assetId === assetId
+      ? { ...i, instanceState: { ...i.instanceState, multimeterValue: value } }
+      : i,
+  );
+}
 console.log('--- WF-12 b.1: lắp mạch ---');
+const w12psu = psuOn(6);
+const w12res = res10;
+const w12rhe = rhe10;
+const w12amp = inst(AMP, { multimeterMode: 'DCA' }, [0.6, 0, 0]);
+const w12backboneAmpSeries = [
+  w12wire(w12psu, 'pos', w12rhe, 'a'),
+  w12wire(w12rhe, 'b', w12res, 'a'),
+  w12wire(w12res, 'b', w12amp, 'com'),
+  w12wire(w12amp, '10a', w12psu, 'neg'),
+];
 check('bàn trống -> fail', guard('WF-12', 1, []).isPassed, false);
 check('thiếu ampe kế -> fail', guard('WF-12', 1, [psuOn(6), res10, rhe10]).isPassed, false);
-check('PSU tắt -> fail', guard('WF-12', 1, [inst(PSU, { isPoweredOn: false, voltageSetting: 6 }), res10, rhe10, inst(AMP, { multimeterMode: 'DCA' })]).isPassed, false);
-check('đủ thiết bị, PSU 6V bật -> pass', guard('WF-12', 1, [psuOn(6), res10, rhe10, inst(AMP, { multimeterMode: 'DCA' })]).isPassed, true);
+const w12psuOff = inst(PSU, { isPoweredOn: false, voltageSetting: 6 });
+check('PSU tắt (dây đủ) -> fail', guard('WF-12', 1, wiredUp12(
+  [w12psuOff, res10, rhe10, w12amp],
+  [
+    w12wire(w12psuOff, 'pos', rhe10, 'a'),
+    w12wire(rhe10, 'b', res10, 'a'),
+    w12wire(res10, 'b', w12amp, 'com'),
+    w12wire(w12amp, '10a', w12psuOff, 'neg'),
+  ],
+)).isPassed, false);
+check('đủ thiết bị, PSU 6V bật, dây đầy đủ -> pass', guard('WF-12', 1, wiredUp12([w12psu, w12res, w12rhe, w12amp], w12backboneAmpSeries)).isPassed, true);
+check('thiếu 1 dây backbone -> fail', guard('WF-12', 1, wiredUp12([w12psu, w12res, w12rhe, w12amp], w12backboneAmpSeries.slice(0, 3))).isPassed, false);
+check('AMP song song qua RES -> fail', guard('WF-12', 1, wiredUp12([w12psu, w12res, w12rhe, w12amp], [
+  w12wire(w12psu, 'pos', w12rhe, 'a'),
+  w12wire(w12rhe, 'b', w12res, 'a'),
+  w12wire(w12res, 'b', w12psu, 'neg'),
+  w12wire(w12res, 'a', w12amp, 'com'),
+  w12wire(w12amp, '10a', w12res, 'b'),
+])).isPassed, false);
 console.log('--- WF-12 b.2: vôn kế đọc U_RES ---');
 const wf12base = [psuOn(6), res10, rhe10];
+const w12vol = inst(VOL, { multimeterMode: 'V' }, [0.1, 0, 0.2]);
+const w12backbonePlain = [
+  w12wire(w12psu, 'pos', w12rhe, 'a'),
+  w12wire(w12rhe, 'b', w12res, 'a'),
+  w12wire(w12res, 'b', w12psu, 'neg'),
+];
+const w12volAcrossRes = wiredUp12([w12psu, w12res, w12rhe, w12vol], [
+  ...w12backbonePlain,
+  w12wire(w12res, 'a', w12vol, 'com'),
+  w12wire(w12vol, 'v', w12res, 'b'),
+]);
 check('vôn kế sai thang (A) -> fail', guard('WF-12', 2, [...wf12base, inst(VOL, { multimeterMode: 'A', multimeterValue: 3 }, [0.1, 0, 0])]).isPassed, false);
-check('vôn kế xa RES (> 0,35 m) -> fail', guard('WF-12', 2, [...wf12base, inst(VOL, { multimeterMode: 'V', multimeterValue: 3 }, [1.0, 0, 0])]).isPassed, false);
-check('vôn kế đọc 3,00 V gần RES -> pass', guard('WF-12', 2, [...wf12base, inst(VOL, { multimeterMode: 'V', multimeterValue: 3 }, [0.1, 0, 0])]).isPassed, true);
-check('vôn kế đọc 2,50 V (lệch 0,5) -> fail', guard('WF-12', 2, [...wf12base, inst(VOL, { multimeterMode: 'V', multimeterValue: 2.5 }, [0.1, 0, 0])]).isPassed, false);
+check('vôn kế chưa nối dây -> fail', guard('WF-12', 2, wiredUp12([w12psu, w12res, w12rhe, w12vol], w12backbonePlain)).isPassed, false);
+check('vôn kế nối tiếp (chèn RHE–RES) -> fail', guard('WF-12', 2, wiredUp12([w12psu, w12res, w12rhe, w12vol], [
+  w12wire(w12psu, 'pos', w12rhe, 'a'),
+  w12wire(w12rhe, 'b', w12vol, 'com'),
+  w12wire(w12vol, 'v', w12res, 'a'),
+  w12wire(w12res, 'b', w12psu, 'neg'),
+])).isPassed, false);
+check('vôn kế song song qua PSU (đo U nguồn) -> fail', guard('WF-12', 2, wiredUp12([w12psu, w12res, w12rhe, w12vol], [
+  ...w12backbonePlain,
+  w12wire(w12psu, 'pos', w12vol, 'com'),
+  w12wire(w12vol, 'v', w12psu, 'neg'),
+])).isPassed, false);
+check('vôn kế song song qua biến trở -> fail', guard('WF-12', 2, wiredUp12([w12psu, w12res, w12rhe, w12vol], [
+  ...w12backbonePlain,
+  w12wire(w12rhe, 'a', w12vol, 'com'),
+  w12wire(w12vol, 'v', w12rhe, 'b'),
+])).isPassed, false);
+check('vôn kế đọc 3,00 V qua 2 đầu RES -> pass', guard('WF-12', 2, w12volAcrossRes).isPassed, true);
+check('vôn kế đọc 2,50 V (lệch 0,5) -> fail', guard('WF-12', 2, withValue12(w12volAcrossRes, VOL, 2.5)).isPassed, false);
 console.log('--- WF-12 b.3: vặn biến trở + kiểm chứng Ôm ---');
-check('chưa vặn biến trở -> fail', guard('WF-12', 3, [psuOn(6), res10, inst(RHE, { rheostatOhms: 10, rheostatAdjusted: false }), inst(AMP, { multimeterMode: 'DCA', multimeterValue: 0.3 })]).isPassed, false);
-check('đã vặn, I đo = 0,30 A (U=6, R=20) -> pass', guard('WF-12', 3, [psuOn(6), res10, inst(RHE, { rheostatOhms: 10, rheostatAdjusted: true }), inst(AMP, { multimeterMode: 'DCA', multimeterValue: 0.3 })]).isPassed, true);
-check('đã vặn RHE=0, I đo = 0,60 A (U=6, R=10) -> pass', guard('WF-12', 3, [psuOn(6), res10, inst(RHE, { rheostatOhms: 0, rheostatAdjusted: true }), inst(AMP, { multimeterMode: 'DCA', multimeterValue: 0.6 })]).isPassed, true);
-check('I đo sai 20% -> fail', guard('WF-12', 3, [psuOn(6), res10, inst(RHE, { rheostatOhms: 10, rheostatAdjusted: true }), inst(AMP, { multimeterMode: 'DCA', multimeterValue: 0.36 })]).isPassed, false);
+const w12rheAdj = inst(RHE, { rheostatOhms: 10, rheostatAdjusted: true }, [0.2, 0, 0]);
+const w12s3pass = wiredUp12([w12psu, w12res, w12rheAdj, w12amp], [
+  w12wire(w12psu, 'pos', w12rheAdj, 'a'),
+  w12wire(w12rheAdj, 'b', w12res, 'a'),
+  w12wire(w12res, 'b', w12amp, 'com'),
+  w12wire(w12amp, '10a', w12psu, 'neg'),
+]);
+check('chưa vặn biến trở -> fail', guard('WF-12', 3, wiredUp12([w12psu, w12res, w12rhe, w12amp], w12backboneAmpSeries)).isPassed, false);
+check('đã vặn, I đo ≈ 0,30 A (U=6, R=20) -> pass', guard('WF-12', 3, w12s3pass).isPassed, true);
+const w12rhe0 = inst(RHE, { rheostatOhms: 0, rheostatAdjusted: true }, [0.2, 0, 0]);
+check('đã vặn RHE=0, I đo ≈ 0,60 A (U=6, R=10) -> pass', guard('WF-12', 3, wiredUp12(
+  [w12psu, w12res, w12rhe0, w12amp],
+  [
+    w12wire(w12psu, 'pos', w12rhe0, 'a'),
+    w12wire(w12rhe0, 'b', w12res, 'a'),
+    w12wire(w12res, 'b', w12amp, 'com'),
+    w12wire(w12amp, '10a', w12psu, 'neg'),
+  ],
+)).isPassed, true);
+check('I đo sai 20% -> fail', guard('WF-12', 3, withValue12(w12s3pass, AMP, 0.36)).isPassed, false);
+check('AMP song song -> fail (lý do mắc sai)', guard('WF-12', 3, wiredUp12([w12psu, w12res, w12rheAdj, w12amp], [
+  w12wire(w12psu, 'pos', w12rheAdj, 'a'),
+  w12wire(w12rheAdj, 'b', w12res, 'a'),
+  w12wire(w12res, 'b', w12psu, 'neg'),
+  w12wire(w12res, 'a', w12amp, 'com'),
+  w12wire(w12amp, '10a', w12res, 'b'),
+])).isPassed, false);
 
 // ---------- WF-13 ----------
+// Vòng 14 (1d): fixture có dây — mô phỏng App reconcile (solve + stamp).
+// Nối tiếp = 3 dây, song song = 4 dây; vôn kế nối dây qua 2 đầu 1 bóng.
 console.log('--- WF-13 b.1: nối tiếp ---');
+const w13psu = psuOn(6);
+const w13socA = inst(SOC, { bulbResistanceOhms: 12 }, [0, 0, 0]);
+const w13socB = inst(SOC, { bulbResistanceOhms: 12 }, [0.2, 0, 0]);
+const w13series = [
+  w12wire(w13psu, 'pos', w13socA, 'a'),
+  w12wire(w13socA, 'b', w13socB, 'a'),
+  w12wire(w13socB, 'b', w13psu, 'neg'),
+];
+const w13parallel = [
+  w12wire(w13psu, 'pos', w13socA, 'a'),
+  w12wire(w13socA, 'b', w13psu, 'neg'),
+  w12wire(w13psu, 'pos', w13socB, 'a'),
+  w12wire(w13socB, 'b', w13psu, 'neg'),
+];
 check('chỉ 1 bóng -> fail', guard('WF-13', 1, [psuOn(6), socA]).isPassed, false);
-check('topology song song -> fail', guard('WF-13', 1, [inst(PSU, { isPoweredOn: true, voltageSetting: 6, circuitTopology: 'parallel' }), socA, socB]).isPassed, false);
-check('nối tiếp 6V, 2 bóng sáng -> pass', guard('WF-13', 1, [psuOn(6), socA, socB]).isPassed, true);
-check('nối tiếp 3V (U nhánh 1,5 V < 2,5 V) -> fail', guard('WF-13', 1, [psuOn(3), socA, socB]).isPassed, false);
+check('song song -> fail (b.1 cần nối tiếp)', guard('WF-13', 1, wiredUp12([w13psu, w13socA, w13socB], w13parallel)).isPassed, false);
+check('nối tiếp 6V, 2 bóng sáng -> pass', guard('WF-13', 1, wiredUp12([w13psu, w13socA, w13socB], w13series)).isPassed, true);
+const w13psu3 = psuOn(3);
+check('nối tiếp 3V (U nhánh 1,5 V < 2,5 V) -> fail', guard('WF-13', 1, wiredUp12([w13psu3, w13socA, w13socB], [
+  w12wire(w13psu3, 'pos', w13socA, 'a'),
+  w12wire(w13socA, 'b', w13socB, 'a'),
+  w12wire(w13socB, 'b', w13psu3, 'neg'),
+])).isPassed, false);
 console.log('--- WF-13 b.2: vôn kế đọc nhánh ---');
-check('vôn kế đọc 3,00 V (nhánh nối tiếp) -> pass', guard('WF-13', 2, [psuOn(6), socA, socB, inst(VOL, { multimeterMode: 'V', multimeterValue: 3 }, [0.1, 0, 0])]).isPassed, true);
-check('vôn kế đọc 5,00 V (không khớp nhánh) -> fail', guard('WF-13', 2, [psuOn(6), socA, socB, inst(VOL, { multimeterMode: 'V', multimeterValue: 5 }, [0.1, 0, 0])]).isPassed, false);
+const w13vol = inst(VOL, { multimeterMode: 'V' }, [0.1, 0, 0.2]);
+const w13s2pass = wiredUp12([w13psu, w13socA, w13socB, w13vol], [
+  ...w13series,
+  w12wire(w13socA, 'a', w13vol, 'com'),
+  w12wire(w13vol, 'v', w13socA, 'b'),
+]);
+check('vôn kế đọc 3,00 V qua 2 đầu bóng 1 -> pass', guard('WF-13', 2, w13s2pass).isPassed, true);
+check('vôn kế đọc 5,00 V (không khớp nhánh) -> fail', guard('WF-13', 2, withValue12(w13s2pass, VOL, 5)).isPassed, false);
+check('vôn kế chưa nối dây -> fail', guard('WF-13', 2, wiredUp12([w13psu, w13socA, w13socB, w13vol], w13series)).isPassed, false);
+check('vôn kế bắc qua PSU (đo U nguồn) -> fail', guard('WF-13', 2, wiredUp12([w13psu, w13socA, w13socB, w13vol], [
+  ...w13series,
+  w12wire(w13psu, 'pos', w13vol, 'com'),
+  w12wire(w13vol, 'v', w13psu, 'neg'),
+])).isPassed, false);
+check('vôn kế nối tiếp (chèn giữa 2 bóng) -> fail', guard('WF-13', 2, wiredUp12([w13psu, w13socA, w13socB, w13vol], [
+  w12wire(w13psu, 'pos', w13socA, 'a'),
+  w12wire(w13socA, 'b', w13vol, 'com'),
+  w12wire(w13vol, 'v', w13socB, 'a'),
+  w12wire(w13socB, 'b', w13psu, 'neg'),
+])).isPassed, false);
 console.log('--- WF-13 b.3: song song ---');
-check('topology nối tiếp -> fail', guard('WF-13', 3, [psuOn(6), socA, socB]).isPassed, false);
-check('song song 6V -> pass', guard('WF-13', 3, [inst(PSU, { isPoweredOn: true, voltageSetting: 6, circuitTopology: 'parallel' }), socA, socB]).isPassed, true);
+check('nối tiếp -> fail (b.3 cần song song)', guard('WF-13', 3, wiredUp12([w13psu, w13socA, w13socB], w13series)).isPassed, false);
+check('song song 6V -> pass', guard('WF-13', 3, wiredUp12([w13psu, w13socA, w13socB], w13parallel)).isPassed, true);
+const w13amp = inst(AMP, { multimeterMode: 'DCA' }, [0.6, 0, 0]);
+const w13s3amp = wiredUp12([w13psu, w13socA, w13socB, w13amp], [
+  w12wire(w13psu, 'pos', w13socA, 'a'),
+  w12wire(w13socA, 'b', w13amp, 'com'),
+  w12wire(w13amp, '10a', w13psu, 'neg'),
+  w12wire(w13psu, 'pos', w13socB, 'a'),
+  w12wire(w13socB, 'b', w13psu, 'neg'),
+]);
+check('song song + AMP nối tiếp 1 nhánh đọc 0,5 A -> pass (s3e)', guard('WF-13', 3, w13s3amp).isPassed, true);
+check('song song + AMP đọc sai 0,9 A -> fail (s3e)', guard('WF-13', 3, withValue12(w13s3amp, AMP, 0.9)).isPassed, false);
 
 // ---------- WF-14 b.2/b.3 ----------
 console.log('--- WF-14 b.2: cắm cành ---');
@@ -212,8 +396,8 @@ const litNoColor = inst(LIT, { attachedToInstanceId: tubeAcid.instanceId, attach
 check('giấy nhúng nhưng chưa có màu -> fail', guard('WF-15', 2, [tubeAcid, litNoColor]).isPassed, false);
 
 // ---------- Catalog + module defaults ----------
-console.log('--- Catalog 51 asset + defaultValue "chưa đo" ---');
-check('catalog có 51 asset', MOCK_EQUIPMENT_ASSETS.length, 51);
+console.log('--- Catalog 53 asset + defaultValue "chưa đo" ---');
+check('catalog có 53 asset (Vòng 35 thêm SWT-0001)', MOCK_EQUIPMENT_ASSETS.length, 53);
 for (const id of ['OL3D-EQP-STR-0001', 'OL3D-EQP-NAC-0001', 'OL3D-EQP-AMP-0001', 'OL3D-EQP-VOL-0001', 'OL3D-EQP-RES-0001', 'OL3D-EQP-RHE-0001', 'OL3D-EQP-SOC-0001', 'OL3D-EQP-TWG-0001', 'OL3D-EQP-TWG-0002', 'OL3D-EQP-LIT-0001']) {
   check(`catalog có ${id}`, MOCK_EQUIPMENT_ASSETS.some((a) => a.assetId === id), true);
 }

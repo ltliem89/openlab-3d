@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- QTI 2.1 assessmentItem — sinh từ SOCRATIC_MISCONCEPTIONS_PRESET (MISCONCEPTION_LAMP_NO_POWER).
+     triggerCondition trong app: "lamp_no_power" — KHÔNG có tương đương
+     trong QTI; điều kiện kích hoạt giữ lại trong app, file này chỉ là ngân hàng item. -->
+<assessmentItem xmlns="http://www.imsglobal.org/xsd/imsqti_v2p1"
+                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                xsi:schemaLocation="http://www.imsglobal.org/xsd/imsqti_v2p1 http://www.imsglobal.org/xsd/imsqti_v2p1.xsd"
+                identifier="MISCONCEPTION_LAMP_NO_POWER"
+                title="Đèn chiếu quang học không phát sáng!"
+                adaptive="false" timeDependent="false">
+  <responseDeclaration identifier="RESPONSE" cardinality="single" baseType="identifier">
+    <correctResponse>
+      <value>opt2</value>
+    </correctResponse>
+  </responseDeclaration>
+  <outcomeDeclaration identifier="SCORE" cardinality="single" baseType="float">
+    <defaultValue>
+      <value>0</value>
+    </defaultValue>
+  </outcomeDeclaration>
+  <outcomeDeclaration identifier="FEEDBACK" cardinality="single" baseType="identifier" />
+  <itemBody>
+    <p>Bóng đèn halogen trên ray quang học vẫn chưa sáng. Theo em, để sợi đốt vonfram phát ra chùm tia sáng trắng, đèn cần điều kiện gì?</p>
+    <choiceInteraction responseIdentifier="RESPONSE" shuffle="true" maxChoices="1">
+      <prompt>Chọn một đáp án:</prompt>
+      <simpleChoice identifier="opt1">Chỉ cần gạt công tắc trên thân đèn là đèn tự sáng nhờ pin bên trong.</simpleChoice>
+      <simpleChoice identifier="opt2">Cần nối 2 dây cáp vào Hộp Nguồn điện DC (6V-12V) và bật công tắc nguồn.</simpleChoice>
+    </choiceInteraction>
+  </itemBody>
+  <responseProcessing>
+    <responseCondition>
+      <responseIf>
+        <match>
+          <variable identifier="RESPONSE" />
+          <correct identifier="RESPONSE" />
+        </match>
+        <setOutcomeValue identifier="SCORE">
+          <baseValue baseType="float">1</baseValue>
+        </setOutcomeValue>
+      </responseIf>
+      <responseElse>
+        <setOutcomeValue identifier="SCORE">
+          <baseValue baseType="float">0</baseValue>
+        </setOutcomeValue>
+      </responseElse>
+    </responseCondition>
+    <setOutcomeValue identifier="FEEDBACK">
+      <variable identifier="RESPONSE" />
+    </setOutcomeValue>
+  </responseProcessing>
+  <modalFeedback outcomeIdentifier="FEEDBACK" identifier="opt1" showHide="show">
+    <p>Đèn chiếu quang học chuẩn thí nghiệm không chứa pin bên trong để tránh rò rỉ axit và đảm bảo công suất quang học lớn. Em hãy kéo Hộp Nguồn điện DC (3V-12V) lên bàn và cắm 2 dây dẫn bắp chuối Ø4mm vào đèn nhé!</p>
+  </modalFeedback>
+  <modalFeedback outcomeIdentifier="FEEDBACK" identifier="opt2" showHide="show">
+    <p>Chính xác! Đèn cần dòng điện khép kín từ Hộp nguồn để cấp hiệu điện thế đủ vượt ngưỡng phát quang (U ≥ 2.5V). Bật công tắc nguồn điện để chùm tia sáng chiếu qua các thấu kính! Bản chất mạch kín: Đèn halogen là tải tiêu thụ điện. Cần có nguồn cấp điện áp hiệu dụng $U$ thỏa mãn $P = U \cdot I$ để nung nóng tim vonfram lên $2500^\circ\text{C}$ phát quang phổ liên tục.</p>
+  </modalFeedback>
+</assessmentItem>

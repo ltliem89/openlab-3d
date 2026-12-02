@@ -2750,6 +2750,138 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
       };
     },
   },
+
+  // =========================================================================
+  // 38. MẪU MUỐI ĂN NaCl — LỌ ĐỰNG + MUỐI (G04) — Vòng 18 (1)
+  // =========================================================================
+  // Vòng 18 (1): lọ NAC-0001 trước đây không có profile nên inspector rơi
+  // vào nhánh "chưa có bảng điều khiển chuyên biệt" và học sinh không có
+  // thanh trượt khối lượng mẫu 0–20 g (thiết kế Vòng 4 đã ghi, catalog
+  // mockCatalog.ts đã hẹn). Profile này chỉ thêm thanh trượt sampleMassG;
+  // khối lượng chuẩn của lọ (60 g, referenceMass) không nằm ở đây — nó vẫn
+  // hiển thị ở ô "Khối lượng chuẩn" và chip KL như trước.
+  'OL3D-EQP-NAC-0001': {
+    deviceId: 'OL3D-EQP-NAC-0001',
+    archetype: 'chemical-sample',
+    titleVi: 'Mẫu muối ăn NaCl (lọ đựng + muối)',
+    group: 'G04',
+    curriculumLessonVi: 'KHTN 8 · Bài 4: Dung dịch và nồng độ — Pha chế dung dịch muối ăn',
+    technicalStandardVi: 'SGK KHTN 8 · Bài 4 · Thông tư 38/2021/TT-BGDĐT',
+    initialState: {
+      sampleMassG: 0,
+    },
+    stateSchema: {
+      sampleMassG: 'number',
+    },
+    transitions: [],
+    parts: [
+      {
+        partId: 'sample_mass_slider',
+        nodeName: 'body',
+        nameVi: 'Khối lượng muối đã xúc',
+        role: 'Xúc muối bằng thanh trượt khối lượng mẫu (0–20 g) sau khi đã trừ bì lọ',
+        controlType: 'slider',
+        stateKey: 'sampleMassG',
+        limits: { min: 0, max: 20, step: 0.1, unit: 'g' },
+        defaultValue: 0,
+        helpId: 'help-nac-sample-mass',
+        help: {
+          title: 'Thanh trượt khối lượng mẫu muối',
+          partNameVi: 'Khối lượng muối đã xúc (0–20 g)',
+          functionVi: 'Tăng khối lượng muối NaCl đã xúc ra khỏi lọ; reconcile cộng đúng số này vào khối lượng trên đĩa cân (sau khi đã TARE trừ bì lọ).',
+          operationGuideVi: 'Đặt lọ muối lên đĩa cân, bấm TARE trừ bì lọ, rồi kéo thanh trượt tới 10,0 g để pha dung dịch 10%.',
+          expectedFeedbackVi: 'Số chỉ trên cân tăng đúng bằng khối lượng mẫu đã xúc; guard WF-10 bước 1 chỉ pass khi khối lượng tịnh là 10,0 g (± 0,2 g).',
+          commonErrorsVi: 'Quên bấm TARE trước khi xúc khiến khối lượng tịnh bị cộng dồn khối lượng lọ 60 g.',
+          safetyNotesVi: 'Muối ăn không độc; không nếm thử hóa chất trong phòng thí nghiệm.',
+        },
+      },
+    ],
+    equations: [
+      {
+        id: 'eq-nac-1',
+        latex: 'm_{\\\\text{NaCl}} = 10.00\\\\,\\\\text{g}',
+        meaningVi: 'Khối lượng muối cần xúc để pha dung dịch NaCl 10,0% (10,0 g muối + 90,0 g nước)',
+      },
+    ],
+    outputs: [
+      { key: 'sampleMassG', labelVi: 'Khối lượng muối đã xúc', unit: 'g', formulaTex: 'm_{\\\\text{NaCl}}', formatDecimals: 1 },
+    ],
+    safetyRules: ['Không nếm thử hóa chất trong phòng thí nghiệm.'],
+    testCases: [
+      { id: 'TC-NAC-01', name: 'Sample slider default', expected: 'Mặc định sampleMassG = 0 g (chưa xúc)' },
+      { id: 'TC-NAC-02', name: 'Sample slider range', expected: 'Thanh trượt 0–20 g, bước 0,1 g, đạt được 10,0 g' },
+    ],
+    evaluateOutputs: (state) => ({
+      sampleMassG: state.sampleMassG ?? 0,
+    }),
+  },
+
+  // =========================================================================
+  // 39. BIẾN TRỞ CON CHẠY 0–20 Ω (G05) — Vòng 18 (2)
+  // =========================================================================
+  // Vòng 18 (2): biến trở RHE-0001 trước đây không có profile nên inspector
+  // rơi vào nhánh "chưa có bảng điều khiển chuyên biệt" và học sinh không có
+  // thanh trượt điện trở — trong khi solver WF-12 đọc rheostatOhms thật và
+  // guard WF-12 bước 3 đòi rheostatAdjusted = true sau lần vặn đầu tiên
+  // (App.tsx ghi cờ này khi patch rheostatOhms đổi giá trị). Profile này chỉ
+  // thêm thanh trượt rheostatOhms 0–20 Ω; không đổi solver hay guard.
+  'OL3D-EQP-RHE-0001': {
+    deviceId: 'OL3D-EQP-RHE-0001',
+    archetype: 'rheostat',
+    titleVi: 'Biến trở con chạy 0–20 Ω',
+    group: 'G05',
+    curriculumLessonVi: 'KHTN 9 · Bài 9: Định luật Ôm — Điều chỉnh điện trở toàn mạch',
+    technicalStandardVi: 'SGK KHTN 9 · Bài 9 · Thông tư 38/2021/TT-BGDĐT',
+    initialState: {
+      rheostatOhms: 10,
+      rheostatAdjusted: false,
+    },
+    stateSchema: {
+      rheostatOhms: 'number',
+      rheostatAdjusted: 'boolean',
+    },
+    transitions: [],
+    parts: [
+      {
+        partId: 'rheostat_slider',
+        nodeName: 'knob',
+        nameVi: 'Điện trở biến trở',
+        role: 'Vặn núm con chạy để thay đổi điện trở toàn mạch (0–20 Ω)',
+        controlType: 'slider',
+        stateKey: 'rheostatOhms',
+        limits: { min: 0, max: 20, step: 0.1, unit: 'Ω' },
+        defaultValue: 10,
+        helpId: 'help-rhe-slider',
+        help: {
+          title: 'Thanh trượt biến trở 0–20 Ω',
+          partNameVi: 'Núm con chạy biến trở',
+          functionVi: 'Thay đổi điện trở của biến trở trong mạch kín; solver mạch (solveWiredCircuit) đọc giá trị thật này để tính dòng điện theo định luật Ôm.',
+          operationGuideVi: 'Kéo thanh trượt sang một giá trị khác 10 Ω rồi đọc lại dòng điện trên ampe kế.',
+          expectedFeedbackVi: 'Điện trở thay đổi, dòng điện trong mạch thay đổi theo U = I·R; guard WF-12 bước 3 ghi nhận đã vặn biến trở.',
+          commonErrorsVi: 'Để nguyên 10 Ω mặc định khiến guard WF-12 bước 3 báo chưa vặn biến trở.',
+          safetyNotesVi: 'Không vặn quá mạnh làm trượt con chạy khỏi ray dây mayso.',
+        },
+      },
+    ],
+    equations: [
+      {
+        id: 'eq-rhe-1',
+        latex: 'I = \\\\frac{U}{R_{\\\\text{toàn mạch}}}',
+        meaningVi: 'Định luật Ôm: dòng điện tỉ lệ nghịch với điện trở toàn mạch khi hiệu điện thế không đổi',
+      },
+    ],
+    outputs: [
+      { key: 'rheostatOhms', labelVi: 'Điện trở biến trở', unit: 'Ω', formulaTex: 'R', formatDecimals: 1 },
+    ],
+    safetyRules: ['Không vặn quá mạnh làm trượt con chạy khỏi ray dây mayso.'],
+    testCases: [
+      { id: 'TC-RHE-01', name: 'Rheostat slider default', expected: 'Mặc định rheostatOhms = 10 Ω, rheostatAdjusted = false' },
+      { id: 'TC-RHE-02', name: 'Rheostat slider range', expected: 'Thanh trượt 0–20 Ω, bước 0,1 Ω' },
+    ],
+    evaluateOutputs: (state) => ({
+      rheostatOhms: state.rheostatOhms ?? 10,
+    }),
+  },
 };
 
 /**

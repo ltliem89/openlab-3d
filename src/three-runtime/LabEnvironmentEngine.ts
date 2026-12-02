@@ -1252,6 +1252,24 @@ export interface LabClockState {
   };
 }
 
+/**
+ * Vòng 9 (2g): tham số dịch tóm tắt log. summaryVi GIỮ NGUYÊN verbatim
+ * (audit trail — không viết lại lịch sử). Log mới có thể kèm summaryKey +
+ * summaryParams để UI dịch lúc hiển thị; log cũ không có key thì UI hiển thị
+ * summaryVi kèm tag "(vi)".
+ */
+export interface LabEventLogSummaryParams {
+  wf?: string;
+  step?: number;
+  /** Khóa reasonKey của guard (dịch lồng 2 tầng ở UI). */
+  reasonKey?: string;
+  reasonParams?: Record<string, number | string | undefined>;
+  /** Vòng 11 (a): tham số phẳng của tóm tắt xác nhận số đọc ống đong. */
+  v?: number;
+  angle?: number;
+  dv?: number;
+}
+
 export interface LabEventLog {
   eventId: string;
   eventType: string;
@@ -1261,6 +1279,8 @@ export interface LabEventLog {
   actorId?: string;
   targetId?: string;
   summaryVi: string;
+  summaryKey?: string;
+  summaryParams?: LabEventLogSummaryParams;
   payload?: Record<string, unknown>;
 }
 
@@ -1272,6 +1292,15 @@ export interface LabEventLog {
 export const LAB_EVENT_WORKFLOW_STEP_FAIL = 'WORKFLOW_STEP_FAIL';
 export const LAB_EVENT_WORKFLOW_STEP_PASS = 'WORKFLOW_STEP_PASS';
 export const LAB_EVENT_GUIDE_HINT_SHOWN = 'GUIDE_HINT_SHOWN';
+
+// Vòng 11 (a): học sinh bấm "Xác nhận số đọc" ở ống đong — log mọi lần
+// bấm (accepted = |θ| < 7,5°) để chấm điểm thị sai meniscus.
+export const LAB_EVENT_VOLUME_READING_CONFIRMED = 'VOLUME_READING_CONFIRMED';
+
+// Vòng 16 §3 (C-20): ngộ nhận Socrates kích hoạt — autoGrader trừ điểm
+// theo loại ngộ nhận (payload { condition }). Ghi 1 lần/mount nhờ
+// tryTriggerMisconceptionOnce (engine) nên log này không bị trùng.
+export const LAB_EVENT_MISCONCEPTION_TRIGGERED = 'MISCONCEPTION_TRIGGERED';
 
 export function formatVietnamDateTime(date: Date = new Date()): {
   epochMs: number;

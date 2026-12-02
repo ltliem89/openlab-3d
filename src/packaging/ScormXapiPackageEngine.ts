@@ -5,15 +5,28 @@
 
 import { ExperimentWorkflowDefinition } from '../experiments/ExperimentWorkflows';
 
+/**
+ * Vòng 9 (5): actor xAPI có 2 dạng định danh — mbox (email, khi có) hoặc
+ * account (khi LMS không cấp email: homePage = platform issuer, name = sub).
+ * KHÔNG bịa email. Ít nhất một trong hai phải có.
+ */
 export interface XApiActor {
   name: string;
-  mbox: string;
+  mbox?: string;
+  account?: {
+    homePage: string;
+    name: string;
+  };
 }
 
 export interface XApiStatement {
   actor: {
     name: string;
-    mbox: string;
+    mbox?: string;
+    account?: {
+      homePage: string;
+      name: string;
+    };
     objectType?: string;
   };
   verb: {
@@ -115,7 +128,11 @@ export class ScormXapiPackageEngine {
     return {
       actor: {
         name: actor.name,
-        mbox: actor.mbox.startsWith('mailto:') ? actor.mbox : `mailto:${actor.mbox}`,
+        ...(actor.mbox
+          ? { mbox: actor.mbox.startsWith('mailto:') ? actor.mbox : `mailto:${actor.mbox}` }
+          : actor.account
+            ? { account: { ...actor.account } }
+            : {}),
         objectType: 'Agent',
       },
       verb: {

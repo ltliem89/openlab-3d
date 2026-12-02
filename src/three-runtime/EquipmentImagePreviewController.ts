@@ -544,6 +544,59 @@ export async function formatImageToSquare240DataUrl(
   });
 }
 
+/**
+ * Vòng 6 (D): nén ảnh custom trước khi lưu vào localStorage, giới hạn 200 KB/ảnh.
+ * Vẽ lại tối đa 1024 px, thử chất lượng WebP 0,92 → 0,7 → 0,5 rồi thu nhỏ dần
+ * cho tới khi vừa giới hạn. Trả về data URL gốc nếu không nén được.
+ */
+export const MAX_CUSTOM_PHOTO_BYTES = 200 * 1024;
+
+export async function compressPhotoDataUrl(
+  dataUrl: string,
+  maxBytes: number = MAX_CUSTOM_PHOTO_BYTES,
+): Promise<string> {
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image')) return dataUrl;
+  if (dataUrl.length <= maxBytes * 1.4) return dataUrl; // base64 ≈ 4/3 kích thước nhị phân
+  return new Promise<string>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      let w = img.naturalWidth || img.width;
+      let h = img.naturalHeight || img.height;
+      const scale = Math.min(1, 1024 / Math.max(w, h));
+      w = Math.max(1, Math.round(w * scale));
+      h = Math.max(1, Math.round(h * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(dataUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      for (const q of [0.85, 0.7, 0.5, 0.35]) {
+        const out = canvas.toDataURL('image/webp', q);
+        if (out.length <= maxBytes * 1.4) {
+          resolve(out);
+          return;
+        }
+      }
+      // Vẫn quá lớn: thu nhỏ một nửa rồi thử lại ở chất lượng thấp nhất.
+      canvas.width = Math.max(1, Math.round(w / 2));
+      canvas.height = Math.max(1, Math.round(h / 2));
+      const ctx2 = canvas.getContext('2d');
+      if (!ctx2) {
+        resolve(dataUrl);
+        return;
+      }
+      ctx2.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/webp', 0.5));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 class EquipmentImagePreviewControllerImpl implements EquipmentImagePreviewController {
   private mode: PreviewMode = 'hidden';
   private activeModuleId: string | null = null;
