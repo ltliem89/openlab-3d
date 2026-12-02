@@ -13,10 +13,16 @@ import {
 import { cognitiveNeuralEngine, SocraticDialogState } from '../../domain/CognitiveNeuralEngine';
 import { SocraticMisconception } from '../../domain/cognitiveTopology';
 import { RichMathText } from '../common/MathFormula';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 export const SocraticTutorModal: React.FC = () => {
+  const { lang, t } = useLanguage();
   const [state, setState] = useState<SocraticDialogState>(cognitiveNeuralEngine.getSocraticState());
-  const [feedback, setFeedback] = useState<{ isCorrect: boolean; feedbackVi: string; actionVi: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ isCorrect: boolean; feedbackVi: string; actionVi: string; feedbackEn: string; actionEn: string } | null>(null);
+
+  // Vòng 11 (c): chọn bản En khi lang === 'en' và trường En có nội dung;
+  // fallback về Vi, không bao giờ render trống.
+  const pick = (vi: string, en: string): string => (lang === 'en' && en ? en : vi);
 
   useEffect(() => {
     return cognitiveNeuralEngine.subscribe(() => {
@@ -52,21 +58,21 @@ export const SocraticTutorModal: React.FC = () => {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-amber-400">Trợ Lý Nhận Thức Socrates</span>
+                <span className="text-xs font-bold uppercase tracking-wider text-amber-400">{t('socratic.title')}</span>
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-950 border border-cyan-500/40 text-cyan-300 font-mono">
-                  Phản Xạ An Toàn 3D
+                  {t('socratic.badge')}
                 </span>
               </div>
               <h2 className="text-base font-semibold text-slate-100 flex items-center gap-1.5 mt-0.5">
                 <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-                {misconception.hazardTitleVi}
+                {pick(misconception.hazardTitleVi, misconception.hazardTitleEn)}
               </h2>
             </div>
           </div>
           <button
             onClick={handleClose}
             className="w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 text-slate-400 hover:text-slate-100 flex items-center justify-center transition-colors"
-            title="Đóng hội thoại"
+            title={t('socratic.closeTitle')}
           >
             <X className="w-4 h-4" />
           </button>
@@ -79,10 +85,10 @@ export const SocraticTutorModal: React.FC = () => {
             <HelpCircle className="w-5 h-5 text-cyan-400 shrink-0 mt-0.5" />
             <div>
               <p className="text-xs font-bold text-cyan-300 uppercase tracking-wider mb-1">
-                Câu hỏi chẩn đoán tư duy:
+                {t('socratic.questionLabel')}
               </p>
               <div className="text-sm font-medium text-slate-200 leading-relaxed">
-                <RichMathText text={misconception.socraticQuestionVi} />
+                <RichMathText text={pick(misconception.socraticQuestionVi, misconception.socraticQuestionEn)} />
               </div>
             </div>
           </div>
@@ -90,7 +96,7 @@ export const SocraticTutorModal: React.FC = () => {
           {/* Options list */}
           <div className="space-y-2.5">
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-              Chọn cách em hiểu về hiện tượng này:
+              {t('socratic.chooseLabel')}
             </p>
             {misconception.options.map((opt, idx) => {
               const isSelected = state.selectedOptionId === opt.id;
@@ -116,7 +122,7 @@ export const SocraticTutorModal: React.FC = () => {
                     {String.fromCharCode(65 + idx)}
                   </span>
                   <div className="flex-1 text-sm font-normal leading-relaxed">
-                    <RichMathText text={opt.answerTextVi} />
+                    <RichMathText text={pick(opt.answerTextVi, opt.answerTextEn)} />
                   </div>
                   {isSelected && (
                     opt.isCorrectUnderstanding
@@ -143,11 +149,11 @@ export const SocraticTutorModal: React.FC = () => {
                 )}
                 <div className="space-y-2 flex-1">
                   <div className="text-sm font-medium leading-relaxed">
-                    <RichMathText text={feedback.feedbackVi} />
+                    <RichMathText text={pick(feedback.feedbackVi, feedback.feedbackEn)} />
                   </div>
                   <div className="pt-2 border-t border-slate-700/50 flex items-center gap-2 text-xs font-bold text-cyan-300">
                     <ArrowRight className="w-4 h-4 text-cyan-400 shrink-0" />
-                    <span>Hành động khắc phục: <RichMathText text={feedback.actionVi} className="inline font-normal text-slate-200" /></span>
+                    <span>{t('socratic.actionLabel')} <RichMathText text={pick(feedback.actionVi, feedback.actionEn)} className="inline font-normal text-slate-200" /></span>
                   </div>
                 </div>
               </div>
@@ -157,10 +163,10 @@ export const SocraticTutorModal: React.FC = () => {
           {/* Scientific Insight Section */}
           <div className="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800 text-xs text-slate-400 space-y-1">
             <span className="font-bold text-slate-300 uppercase tracking-wider block">
-              Góc nhìn Khoa học ViSEF & Sư phạm:
+              {t('socratic.insightLabel')}
             </span>
             <div className="leading-relaxed text-slate-300">
-              <RichMathText text={misconception.scientificInsightVi} />
+              <RichMathText text={pick(misconception.scientificInsightVi, misconception.scientificInsightEn)} />
             </div>
           </div>
         </div>
@@ -168,13 +174,13 @@ export const SocraticTutorModal: React.FC = () => {
         {/* Footer */}
         <div className="px-6 py-3.5 bg-slate-900/80 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
           <span className="italic">
-            Phương pháp phản vấn Socrates — Tự học sinh nhận diện và khắc phục ngộ nhận tư duy.
+            {t('socratic.footer')}
           </span>
           <button
             onClick={handleClose}
             className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold transition-colors"
           >
-            Đã hiểu & Tiếp tục thí nghiệm
+            {t('socratic.understood')}
           </button>
         </div>
       </div>

@@ -1,6 +1,9 @@
 import React, { useState, useMemo, useEffect, useSyncExternalStore } from 'react';
-import { AssetDefinition, SceneInstance } from '../../domain/types';
+import { AssetDefinition, QuantityValue, SceneInstance } from '../../domain/types';
 import { deviceControlEngine } from '../../device-control/DeviceControlEngine';
+// Vòng 7 (E): lan truyền GUM gián tiếp R = U/I + hiển thị formatWithUncertainty.
+import { IsoGUMMetrologyEngine } from '../../core-physics/IsoGUMMetrologyEngine';
+import { formatWithUncertainty } from '../../core-physics/measurementDisplay';
 // Vòng 5 (B): env live từ kho môi trường để solver nhận g thật.
 import {
   getEnvironmentSnapshot,
@@ -8,6 +11,8 @@ import {
 } from '../../three-runtime/environmentStore';
 import { neuralConnectionEngine } from '../../domain/neuralConnectionEngine';
 import { MathFormula, RichMathText } from '../common/MathFormula';
+// Vòng 16 (c.1): nhãn ô nhập góc khúc xạ r đọc trên đĩa (slb.readR).
+import { useLanguage } from '../../i18n/LanguageContext';
 import {
   Sliders,
   RotateCcw,
@@ -78,6 +83,8 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
   const [activeHelpPartId, setActiveHelpPartId] = useState<string | null>(null);
   const [isNeuralSectionOpen, setIsNeuralSectionOpen] = useState<boolean>(true);
   const [showDetailedHelp, setShowDetailedHelp] = useState<boolean>(false);
+  // Vòng 16 (c.1): dịch nhãn ô nhập r (slb.readR / slb.readRNote).
+  const { t } = useLanguage();
   const [guideActive, setGuideActive] = useState<boolean>(() => isNeuralGuideEnabled ?? neuralConnectionEngine.isGuideEnabled);
 
   useEffect(() => {
@@ -132,6 +139,60 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
       liveEnv as unknown as Record<string, number>,
     );
   }, [profile, currentState, liveEnv]);
+
+  // Vòng 7 (E): R = U/I + lan truyền GUM — chỉ khi đang chọn DMM
+  // (digital-multimeter). U lấy từ số đọc DMM thang V; nếu DMM đang ở thang A
+  // thì U lấy từ điện áp đặt của nguồn (ghi rõ nguồn). I chỉ lấy từ số đọc
+  // DMM thang A — thiếu một trong hai thì trả null (hiển thị "± chưa rõ",
+  // không bịa số). TRUNG THỰC: trong sim, currentA được tính từ U/R nên U, I
+  // không thực sự độc lập — helper coi là 2 số đọc độc lập, cần lab xác nhận.
+  const resistanceGum = useMemo(() => {
+    if (selectedAsset.geometry.proceduralArchetype !== 'digital-multimeter') {
+      return null;
+    }
+    const mode = String(
+      currentState.multimeterMode ?? currentState.dialMode ?? 'V',
+    );
+    const isVoltageMode =
+      mode === 'V' || mode === 'DCV' || mode.startsWith('DCV');
+    const isCurrentMode =
+      mode === 'A' || mode === 'DCA' || mode.startsWith('DCA');
+    const dmmReading =
+      typeof currentState.multimeterValue === 'number'
+        ? currentState.multimeterValue
+        : null;
+    let voltageV: number | null = isVoltageMode ? dmmReading : null;
+    let voltageSourceVi: string | null = isVoltageMode
+      ? 'số đọc DMM thang V'
+      : null;
+    if (voltageV === null) {
+      const psu = (allSceneInstances ?? []).find(
+        (i) =>
+          assetsMap
+            ?.get(i.assetId)
+            ?.geometry.proceduralArchetype === 'optical-power-supply',
+      );
+      const psuRaw = psu
+        ? Number(
+            psu.instanceState.voltageSetting ??
+              psu.instanceState.supplyVoltageV ??
+              NaN,
+          )
+        : NaN;
+      if (Number.isFinite(psuRaw)) {
+        voltageV = psuRaw;
+        voltageSourceVi = 'điện áp đặt của nguồn (chưa phải số đọc DMM)';
+      }
+    }
+    const currentA = isCurrentMode ? dmmReading : null;
+    if (voltageV === null || currentA === null) return null;
+    const gum = IsoGUMMetrologyEngine.propagateResistanceUncertainty(
+      voltageV,
+      currentA,
+    );
+    if (!gum) return null;
+    return { gum, voltageV, currentA, voltageSourceVi };
+  }, [selectedAsset, currentState, allSceneInstances, assetsMap]);
 
   if (!profile) {
     return (
@@ -430,6 +491,101 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
         )}
       </div>
 
+      {/* Vòng 7 (E): ĐIỆN TRỞ R = U/I + lan truyền GUM — chỉ hiện khi chọn DMM. */}
+      {selectedAsset.geometry.proceduralArchetype === 'digital-multimeter' && (
+        <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/15 backdrop-blur-md space-y-1.5 shadow-xs">
+          <div className="text-[11px] font-black uppercase tracking-wider text-sky-300">
+            Điện trở R = U / I (GUM, k = 2)
+          </div>
+          {resistanceGum ? (
+            <div className="space-y-1">
+              <div className="text-[13px] font-mono font-black text-cyan-300">
+                R ={' '}
+                {formatWithUncertainty(
+                  {
+                    value: resistanceGum.gum.value,
+                    unit: resistanceGum.gum.unit,
+                    uncertainty: resistanceGum.gum.roundedU95,
+                    status: 'verified',
+                  } as QuantityValue,
+                  resistanceGum.gum.leastCount,
+                )}
+              </div>
+              <div className="text-[10px] text-slate-400 leading-relaxed">
+                Từ U = {resistanceGum.voltageV.toFixed(2)} V (
+                {resistanceGum.voltageSourceVi}) và I ={' '}
+                {resistanceGum.currentA.toFixed(2)} A (số đọc DMM thang A).
+                Coi U, I là 2 số đọc độc lập — trong sim I được tính từ U/R,
+                cần lab xác nhận.
+              </div>
+            </div>
+          ) : (
+            <div className="text-[10.5px] text-slate-300 leading-relaxed">
+              R = ± chưa rõ Ω — cần cả 2 số đọc: U (chuyển DMM sang thang V,
+              hoặc lấy điện áp đặt của nguồn) và I (chuyển DMM sang thang A).
+              Không bịa số.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Vòng 15 (A.0): Nút Bắt đầu/Dừng/Đặt lại cho đồng hồ bấm giây — chuỗi
+          đo Δt của WF-04 chạy bằng tay (effect riêng trong App.tsx, chỉ khi
+          isTimerRunning). Không tạo panel mới; 3 nút tối thiểu tại đây. */}
+      {selectedAsset.geometry.proceduralArchetype === 'digital-stopwatch' && (
+        <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/15 backdrop-blur-md space-y-1.5 shadow-xs">
+          <div className="text-[11px] font-black uppercase tracking-wider text-sky-300">
+            Đồng hồ bấm giây (Δt)
+          </div>
+          <div className="text-[13px] font-mono font-black text-cyan-300">
+            Δt ={' '}
+            {(typeof currentState.recordedTimeS === 'number'
+              ? currentState.recordedTimeS
+              : 0
+            ).toFixed(2)}{' '}
+            s{currentState.isTimerRunning === true ? ' · đang chạy' : ' · đã dừng'}
+          </div>
+          <div className="text-[10px] text-slate-400 leading-relaxed">
+            Đồng hồ chạy theo nhịp 0,45 s/lần bấm trong mô phỏng (ĐCNN sim
+            0,45 s). Bấm Bắt đầu rồi thả vật / đun nước, bấm Dừng để ghi Δt.
+          </div>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              disabled={currentState.isTimerRunning === true}
+              onClick={() =>
+                onUpdateInstanceState(selectedInstance.instanceId, { isTimerRunning: true })
+              }
+              className="flex-1 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-xs font-bold disabled:opacity-40"
+            >
+              ▶ Bắt đầu
+            </button>
+            <button
+              type="button"
+              disabled={currentState.isTimerRunning !== true}
+              onClick={() =>
+                onUpdateInstanceState(selectedInstance.instanceId, { isTimerRunning: false })
+              }
+              className="flex-1 h-8 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-bold disabled:opacity-40"
+            >
+              ⏸ Dừng
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateInstanceState(selectedInstance.instanceId, {
+                  recordedTimeS: 0,
+                  isTimerRunning: false,
+                })
+              }
+              className="flex-1 h-8 rounded-lg bg-slate-500/20 border border-slate-400/50 text-slate-200 text-xs font-bold"
+            >
+              ↺ Đặt lại
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 3. BẢNG THAO TÁC THỰC HÀNH (PARTS CONTROLS) */}
       <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/15 backdrop-blur-md space-y-2.5 shadow-xs">
         <div className="text-[11px] font-black uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
@@ -613,6 +769,58 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
           })}
         </div>
       </div>
+
+      {/* Vòng 16 (c.1): Ô nhập góc khúc xạ r ĐỌC TRÊN ĐĨA cho bản bán trụ
+          (SLB-0001) — đặt ngay dưới mục thao tác (cạnh thanh trượt góc tới
+          i). r nhập tay là số đo ĐỘC LẬP của học sinh, dùng cho guard WF-07
+          s3 + lan truyền U(n); KHÁC số refractedAngleDeg tính sẵn trong
+          mục outputs phía trên (số đó KHÔNG bị ẩn — học sinh vẫn xem được,
+          nhưng guard không dùng nó). Chưa nhập → null → guard fail s3e. */}
+      {selectedAsset.geometry.proceduralArchetype === 'semicircular-slab' && (
+        <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/15 backdrop-blur-md space-y-1.5 shadow-xs">
+          <label
+            htmlFor="slb-read-r"
+            className="text-[11px] font-black uppercase tracking-wider text-sky-300 block"
+          >
+            {t('slb.readR')}
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              id="slb-read-r"
+              type="number"
+              min={0}
+              max={90}
+              step={0.5}
+              inputMode="decimal"
+              value={
+                typeof currentState.readRefractedAngleDeg === 'number'
+                  ? String(currentState.readRefractedAngleDeg)
+                  : ''
+              }
+              placeholder="—"
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw === '') {
+                  onUpdateInstanceState(selectedInstance.instanceId, {
+                    readRefractedAngleDeg: undefined,
+                  });
+                  return;
+                }
+                const v = parseFloat(raw);
+                if (!Number.isFinite(v)) return;
+                onUpdateInstanceState(selectedInstance.instanceId, {
+                  readRefractedAngleDeg: Math.max(0, Math.min(90, v)),
+                });
+              }}
+              className="w-24 bg-slate-900/80 text-cyan-300 text-sm font-mono font-black rounded-lg px-2.5 py-1.5 border border-white/15 focus:outline-none focus:border-sky-400"
+            />
+            <span className="text-[13px] font-mono font-black text-cyan-300">°</span>
+          </div>
+          <div className="text-[10px] text-slate-400 leading-relaxed">
+            {t('slb.readRNote')}
+          </div>
+        </div>
+      )}
 
       {/* 4. QUY TẮC AN TOÀN THỰC HÀNH */}
       {profile.safetyRules.length > 0 && (

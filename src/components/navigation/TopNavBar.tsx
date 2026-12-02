@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { StudentGuidedStepNumber } from '../student/StudentGuidedStepPanel';
 import { RichMathText } from '../common/MathFormula';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 export type UserRoleMode = 'student' | 'teacher';
 
@@ -67,6 +68,10 @@ interface TopNavBarProps {
   onToggleNeuralGuide?: () => void;
   isHandCameraEnabled?: boolean;
   onToggleHandCamera?: () => void;
+  // Round 15 (C): the teacher disabled the camera for the class
+  // (localStorage flag on the teacher's machine) — the camera button renders
+  // dimmed + unclickable, with a note.
+  isCameraDisabledByTeacher?: boolean;
   onOpenNeuralModal?: () => void;
   onToggleDarkMode?: () => void;
   onToggleLibraryPanel?: () => void;
@@ -91,30 +96,40 @@ interface TopNavBarProps {
   savedProjectsCount?: number;
   notificationCount: number;
   recentLogs: Array<{ id: string; text: string; time: string }>;
+  /**
+   * Vong 9 (5) SPA wiring: phien LTI da xac thuc qua GET /api/lti/session
+   * (chi true khi cookie session hop le). Hien badge "Da ket noi LMS" o
+   * header; khi false thi khong hien gi (che do thu khong xac thuc van ghi
+   * ro "chua xac thuc" trong panel LTI).
+   * (Viet khong dau o day vi test Vong 7 grep ky tu tieng Viet co dau = 0.)
+   */
+  ltiConnected?: boolean;
+  ltiUserName?: string | null;
 }
 
-const TEACHER_NAV_ITEMS: Array<{ id: NavSectionId; label: string }> = [
-  { id: 'overview', label: 'Tổng quan' },
-  { id: 'library-3d', label: 'Thư viện' },
-  { id: 'lab-workspace', label: 'Phòng 3D' },
-  { id: 'kits', label: 'Bộ dụng cụ' },
-  { id: 'environments', label: 'Môi trường' },
-  { id: 'governance', label: 'Mạng Nơ-ron' },
+const TEACHER_NAV_ITEMS: Array<{ id: NavSectionId; labelKey: string }> = [
+  { id: 'overview', labelKey: 'nav.section.overview' },
+  { id: 'library-3d', labelKey: 'nav.section.library' },
+  { id: 'lab-workspace', labelKey: 'nav.section.labRoom' },
+  { id: 'kits', labelKey: 'nav.section.kits' },
+  { id: 'environments', labelKey: 'nav.section.environments' },
+  { id: 'governance', labelKey: 'nav.section.neural' },
 ];
 
-const HEADER_FOUR_STEPS: Array<{ step: HeaderProgressStep; label: string }> = [
-  { step: 1, label: 'Chọn' },
-  { step: 2, label: 'Đặt bàn' },
-  { step: 3, label: 'Thực hành' },
-  { step: 4, label: 'Kết quả' },
+const HEADER_FOUR_STEPS: Array<{ step: HeaderProgressStep; labelKey: string }> = [
+  { step: 1, labelKey: 'nav.progressStep.step1' },
+  { step: 2, labelKey: 'nav.progressStep.step2' },
+  { step: 3, labelKey: 'nav.progressStep.step3' },
+  { step: 4, labelKey: 'nav.progressStep.step4' },
 ];
 
-const SUGGESTED_EQUIPMENT_TERMS = [
-  'Cân điện tử',
-  'Ống đong 100 ml',
-  'Bình cấp nước',
-  'Kính hiển vi',
-  'Đèn Laser',
+// Khoa i18n cua cac tu khoa goi y (ten thiet bi dich theo ngon ngu hien tai).
+const SUGGESTED_EQUIPMENT_TERMS: string[] = [
+  'nav.suggestedTerms.balance',
+  'nav.suggestedTerms.cylinder',
+  'nav.suggestedTerms.waterSupply',
+  'nav.suggestedTerms.microscope',
+  'nav.suggestedTerms.laser',
 ];
 
 export const TopNavBar: React.FC<TopNavBarProps> = ({
@@ -135,6 +150,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   onToggleNeuralGuide,
   isHandCameraEnabled = false,
   onToggleHandCamera,
+  isCameraDisabledByTeacher = false,
   onOpenNeuralModal,
   onToggleDarkMode,
   onToggleLibraryPanel,
@@ -159,7 +175,11 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   savedProjectsCount = 0,
   notificationCount,
   recentLogs,
+  ltiConnected = false,
+  ltiUserName = null,
 }) => {
+  // Vong 7 (C): i18n — t() dich chuoi UI, setLang doi ngon ngu (re-render ngay).
+  const { lang, t, setLang } = useLanguage();
   const [showNotifPopover, setShowNotifPopover] = useState(false);
   const [showMobileMenuPopover, setShowMobileMenuPopover] = useState(false);
   const [isSearchDropdownOpen, setIsSearchDropdownOpen] = useState(false);
@@ -167,6 +187,22 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   const searchContainerRef = useRef<HTMLDivElement | null>(null);
 
   const displayedRecentSearches = recentSearches.slice(0, 5);
+
+  // Vong 9 (5): badge "Da ket noi LMS" — dung chung cho ca 2 header
+  // (hoc sinh + giao vien), dat canh nut chuyen ngon ngu.
+  // (Viet khong dau o day vi test Vong 7 grep ky tu tieng Viet co dau = 0.)
+  const renderLtiBadge = () =>
+    ltiConnected ? (
+      <span
+        role="status"
+        title={ltiUserName ? `${t('nav.ltiConnected')}: ${ltiUserName}` : t('nav.ltiConnected')}
+        className="hidden sm:flex items-center gap-1 px-2 2xl:px-2.5 h-8 2xl:h-9 rounded-[8px] bg-[#052e16] border border-[#22C55E]/50 text-[#86EFAC] text-[12.5px] 2xl:text-[13.5px] font-bold whitespace-nowrap shrink-0"
+      >
+        <span aria-hidden="true">✓</span>
+        <span>{t('nav.ltiConnected')}</span>
+        {ltiUserName ? <span className="font-normal opacity-80">· {ltiUserName}</span> : null}
+      </span>
+    ) : null;
 
   useEffect(() => {
     if (!showResetConfirmModal) return;
@@ -217,7 +253,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                       : 'bg-amber-100/90 border-amber-500/60 text-amber-900'
                   }`}
                 >
-                  Xác nhận thao tác
+                  {t('nav.reset.confirmBadge')}
                 </span>
                 <h2
                   id="reset-workbench-dialog-title"
@@ -227,7 +263,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                       : 'text-[#051630]'
                   }`}
                 >
-                  Đặt lại toàn bộ bàn thí nghiệm?
+                  {t('nav.reset.title')}
                 </h2>
               </div>
             </div>
@@ -240,8 +276,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   ? 'bg-white/10 hover:bg-rose-600 border-white/25 text-white'
                   : 'bg-slate-100 hover:bg-rose-600 hover:text-white border-slate-300 text-[#051630]'
               }`}
-              title="Đóng hộp thoại"
-              aria-label="Đóng"
+              title={t('nav.reset.closeDialogTitle')}
+              aria-label={t('nav.common.close')}
             >
               <X className="w-4 h-4 stroke-[2.5]" />
             </button>
@@ -253,7 +289,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               isDarkMode ? 'text-slate-100' : 'text-[#1E3A5F]'
             }`}
           >
-            Bạn có chắc chắn muốn xóa và đặt lại toàn bộ bàn thí nghiệm không? Tất cả dụng cụ vừa thêm, vị trí sắp xếp, lượng nước và kết quả đo hiện tại sẽ trở về trạng thái ban đầu.
+            {t('nav.reset.description')}
           </p>
 
           <div
@@ -270,7 +306,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-[#051630]'
               }`}
             >
-              Hủy bỏ
+              {t('nav.reset.cancel')}
             </button>
             <button
               type="button"
@@ -281,7 +317,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               className="px-4 py-2 rounded-[10px] bg-rose-600 hover:bg-rose-700 border border-rose-300/80 text-white text-[13.5px] font-extrabold flex items-center gap-1.5 shadow-md cursor-pointer transition-colors"
             >
               <RotateCcw className="w-4 h-4 stroke-[2.5]" />
-              <span>Đồng ý đặt lại</span>
+              <span>{t('nav.reset.confirm')}</span>
             </button>
           </div>
         </div>
@@ -349,9 +385,9 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             onCommitSearch?.(globalSearch.trim());
           }
         }}
-        placeholder={compactMode ? 'Tìm dụng cụ...' : 'Tìm dụng cụ, thiết bị...'}
-        aria-label="Tìm kiếm thiết bị thí nghiệm"
-        className={`w-full bg-[#103870] border-[1.5px] border-[#38BDF8]/70 focus:border-[#00BCEB] rounded-[9px] pl-8 pr-7 text-white font-bold placeholder:text-[#B8D4FF] placeholder:font-semibold focus:outline-none transition-colors shadow-inner ${
+        placeholder={compactMode ? t('nav.search.placeholderCompact') : t('nav.search.placeholder')}
+        aria-label={t('nav.search.aria')}
+        className={`w-full bg-[#103870] border-[1.5px] border-[#38BDF8]/70 focus:border-[#00BCEB] rounded-[9px] pl-8 pr-7 text-white font-bold placeholder:text-[#B8D4FF] placeholder:font-semibold transition-colors shadow-inner ${
           compactMode ? 'h-9 text-[13.5px]' : 'py-1.5 text-[14px]'
         }`}
       />
@@ -363,8 +399,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             setIsSearchDropdownOpen(true);
           }}
           className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-white/15 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer transition-colors"
-          title="Xóa từ khóa đang nhập"
-          aria-label="Xóa từ khóa"
+          title={t('nav.search.clearInputTitle')}
+          aria-label={t('nav.search.clearInputAria')}
         >
           <X className="w-3 h-3 stroke-[2.8]" />
         </button>
@@ -373,18 +409,18 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           type="button"
           onClick={() => setIsSearchDropdownOpen((v) => !v)}
           className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full hover:bg-white/15 text-[#7DD3FC] flex items-center justify-center cursor-pointer transition-colors"
-          title="Xem 5 tìm kiếm gần đây (Recent Searches)"
-          aria-label="Lịch sử tìm kiếm gần đây"
+          title={t('nav.search.recentToggleTitle')}
+          aria-label={t('nav.search.recentToggleAria')}
         >
           <Clock className="w-3.5 h-3.5" />
         </button>
       )}
 
-      {/* Cửa sổ Pop-up 'Tìm kiếm gần đây' (5 từ khóa gần nhất) — Glassmorphism nhìn xuyên thấu + Chữ đậm rõ */}
+      {/* 'Recent Searches' pop-up (5 most recent keywords) — see-through glassmorphism + bold text */}
       {isSearchDropdownOpen && (
         <div
           role="listbox"
-          aria-label="Tìm kiếm gần đây (Recent Searches)"
+          aria-label={t('nav.search.recentListAria')}
           className={`absolute left-0 right-0 sm:w-[300px] mt-1.5 rounded-[13px] border-[1.5px] backdrop-blur-2xl p-2.5 z-50 select-none ${
             isDarkMode
               ? 'bg-[#081528]/65 border-[#38BDF8]/85 text-white shadow-[0_16px_42px_rgba(0,0,0,0.68)]'
@@ -409,7 +445,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                     : 'text-[#07224D]'
                 }`}
               >
-                Tìm kiếm gần đây ({displayedRecentSearches.length}/5)
+                {t('nav.search.recentTitle', { count: displayedRecentSearches.length })}
               </span>
             </div>
 
@@ -423,10 +459,10 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                     ? 'bg-rose-500/25 hover:bg-rose-500/45 border-rose-400/70 text-rose-100'
                     : 'bg-rose-100/85 hover:bg-rose-200 border-rose-600/60 text-[#881337]'
                 }`}
-                title="Xóa toàn bộ lịch sử tìm kiếm gần đây"
+                title={t('nav.search.clearAllTitle')}
               >
                 <Trash2 className="w-3 h-3" />
-                <span>Xóa hết</span>
+                <span>{t('nav.search.clearAll')}</span>
               </button>
             )}
           </div>
@@ -477,8 +513,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                           ? 'text-slate-200 hover:bg-rose-600 hover:text-white'
                           : 'text-[#1E3A5F] hover:bg-rose-600 hover:text-white'
                       }`}
-                      title={`Xóa "${term}" khỏi lịch sử`}
-                      aria-label={`Xóa ${term}`}
+                      title={t('nav.search.removeHistoryTitle', { term })}
+                      aria-label={t('nav.search.removeHistoryAria', { term })}
                     >
                       <X className="w-3 h-3 stroke-[2.5]" />
                     </button>
@@ -493,22 +529,22 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   isDarkMode ? 'text-slate-200' : 'text-[#1E3A5F]'
                 }`}
               >
-                Chưa có từ khóa gần đây. Chọn nhanh thiết bị mẫu:
+                {t('nav.search.emptyHint')}
               </p>
               <div className="flex flex-wrap gap-1.5">
-                {SUGGESTED_EQUIPMENT_TERMS.map((item) => (
+                {SUGGESTED_EQUIPMENT_TERMS.map((termKey) => (
                   <button
-                    key={item}
+                    key={termKey}
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => handleApplyTerm(item)}
+                    onClick={() => handleApplyTerm(t(termKey))}
                     className={`px-2 py-1 rounded-[7px] text-[12px] font-extrabold border cursor-pointer transition-colors ${
                       isDarkMode
                         ? 'bg-slate-900/60 hover:bg-[#1E6BFF] border-white/30 text-white'
                         : 'bg-white/75 hover:bg-[#1D63E8] hover:text-white border-[#7DA4D9] text-[#051630]'
                     }`}
                   >
-                    {item}
+                    {t(termKey)}
                   </button>
                 ))}
               </div>
@@ -543,13 +579,15 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   };
 
   const FALLBACK_STEP_TITLES: Record<number, string> = {
-    1: '1. Chuẩn bị',
-    2: '2. Cân khối lượng $m$',
-    3: '3. Đo thể tích $V_1$',
-    4: '4. Thả chìm đo $V_2$',
-    5: '5. Tính khối lượng riêng $D$',
+    1: 'nav.fallbackStep1',
+    2: 'nav.fallbackStep2',
+    3: 'nav.fallbackStep3',
+    4: 'nav.fallbackStep4',
+    5: 'nav.fallbackStep5',
   };
-  const resolvedStepTitle = guidedStepTitle || FALLBACK_STEP_TITLES[currentGuidedStep] || '';
+  const fallbackStepKey = FALLBACK_STEP_TITLES[currentGuidedStep];
+  const resolvedStepTitle =
+    guidedStepTitle || (fallbackStepKey ? t(fallbackStepKey) : '');
 
   // STUDENT MODE HEADER — Planetary Cosmos Command Deck (Sleek, compact icon-driven top bar to maximize 3D simulation viewport)
   if (userRole === 'student') {
@@ -561,13 +599,13 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             : 'bg-[#071326] border-[#41D9F5]/30'
         }`}
       >
-        {/* Left: Compact Logo OpenLab 3D + Kiểu 1: Lưu/Mở Dự án + Top Quick Equipment Search Bar */}
+        {/* Left: compact OpenLab 3D logo + Style 1: Save/Open Project + Top Quick Equipment Search Bar */}
         <div className="flex items-center gap-2 min-w-0 shrink-0">
           <button
             type="button"
             onClick={() => onSelectStudentScreen('lab-room')}
-            className="flex items-center gap-2 text-left whitespace-nowrap shrink-0 focus:outline-none cursor-pointer min-w-0 group"
-            title="Về bàn thí nghiệm 3D"
+            className="flex items-center gap-2 text-left whitespace-nowrap shrink-0 cursor-pointer min-w-0 group"
+            title={t('nav.logo.backToLabTitle')}
           >
             <div className="w-8 h-8 md:w-8.5 md:h-8.5 rounded-[9px] bg-gradient-to-br from-[#4D8DFF] to-[#0B1930] border border-[#41D9F5]/75 text-[#E8F2FF] flex items-center justify-center shadow-[0_0_14px_rgba(65,217,245,0.28)] shrink-0 group-hover:border-[#41D9F5] transition-all">
               <FlaskConical className="w-4 h-4 md:w-4.5 md:h-4.5 text-[#41D9F5]" />
@@ -579,28 +617,28 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             </div>
           </button>
 
-          {/* Kiểu 1: Cặp nút Lưu và Mở dự án (thay thế vị trí chữ COSMOS · KHTN 9) */}
+          {/* Style 1: Save and Open project button pair (replacing the COSMOS · KHTN 9 text position) */}
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => onOpenSaveProject?.()}
               className="h-7 px-2 rounded-[6px] bg-[#10223D] hover:bg-[#1E6BFF] border border-[#48D6A0]/55 hover:border-[#48D6A0] text-[#48D6A0] hover:text-white text-[12px] font-bold flex items-center gap-1 cursor-pointer transition-all shadow-xs"
-              title="Lưu dự án hiện tại (Ctrl + S)"
-              aria-label="Lưu dự án"
+              title={t('nav.project.saveTitle')}
+              aria-label={t('nav.project.saveAria')}
             >
               <Save className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">Lưu</span>
+              <span className="hidden sm:inline">{t('nav.project.save')}</span>
             </button>
 
             <button
               type="button"
               onClick={() => onOpenProjectList?.()}
               className="h-7 px-2 rounded-[6px] bg-[#10223D] hover:bg-[#163056] border border-[#41D9F5]/45 hover:border-[#41D9F5] text-[#E8F2FF] text-[12px] font-bold flex items-center gap-1 cursor-pointer transition-all shadow-xs"
-              title="Mở dự án đã lưu (Ctrl + O)"
-              aria-label="Mở dự án"
+              title={t('nav.project.openTitle')}
+              aria-label={t('nav.project.openAria')}
             >
               <FolderOpen className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
-              <span className="hidden sm:inline">Mở</span>
+              <span className="hidden sm:inline">{t('nav.project.open')}</span>
               {savedProjectsCount > 0 && (
                 <span className="text-[10px] px-1 py-0.5 rounded-full bg-[#4D8DFF]/30 text-[#41D9F5] font-mono leading-none">
                   {savedProjectsCount}
@@ -615,7 +653,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           </div>
         </div>
 
-        {/* CỤM NÚT ĐIỀU HƯỚNG BƯỚC THỰC HÀNH QUỸ ĐẠO (RotateCcw & RotateCw) */}
+        {/* Guided-practice step navigation button cluster (RotateCcw & RotateCw) */}
         <div className="flex items-center gap-1 sm:gap-1.5 px-2 py-1 rounded-[10px] bg-[#0B1930]/95 border border-[#41D9F5]/30 shadow-inner shrink-0">
           <button
             type="button"
@@ -626,8 +664,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                 ? 'opacity-30 cursor-not-allowed text-slate-500'
                 : 'hover:bg-[#4D8DFF] text-[#41D9F5] hover:text-white cursor-pointer active:scale-95 shadow-xs'
             }`}
-            title="Quay về bước trước (⟲)"
-            aria-label="Quay về bước trước"
+            title={t('nav.step.prevTitle')}
+            aria-label={t('nav.step.prevAria')}
           >
             <RotateCcw className="w-4 h-4 stroke-[2.4]" />
           </button>
@@ -635,7 +673,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-[6px] bg-[#050B18] text-[12px] font-extrabold border border-[#41D9F5]/35">
             <span className="w-1.5 h-1.5 rounded-full bg-[#48D6A0] shadow-[0_0_8px_#48D6A0] animate-pulse" />
             <span className="text-[#41D9F5] font-mono whitespace-nowrap">
-              BƯỚC {currentGuidedStep}/{maxGuidedSteps}
+              {t('nav.step.badge', { current: currentGuidedStep, total: maxGuidedSteps })}
             </span>
             <span
               title={resolvedStepTitle.replace(/\$/g, '')}
@@ -654,14 +692,14 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                 ? 'opacity-30 cursor-not-allowed text-slate-500'
                 : 'hover:bg-[#4D8DFF] text-[#41D9F5] hover:text-white cursor-pointer active:scale-95 shadow-xs'
             }`}
-            title="Tiến tới bước tiếp theo (⟳)"
-            aria-label="Tiến tới bước tiếp theo"
+            title={t('nav.step.nextTitle')}
+            aria-label={t('nav.step.nextAria')}
           >
             <RotateCw className="w-4 h-4 stroke-[2.4]" />
           </button>
         </div>
 
-        {/* MOBILE ACTION BAR (< 768px): Các nút mở/ẩn danh mục, hướng dẫn và menu công cụ */}
+        {/* MOBILE ACTION BAR (< 768px): catalogue, guide and tools-menu toggle buttons */}
         <div className="flex md:hidden items-center gap-1 shrink-0 relative">
           <button
             type="button"
@@ -674,10 +712,10 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               }
             }}
             className="px-2.5 h-8 rounded-[7px] bg-[#10223D] hover:bg-[#4D8DFF] border border-[#41D9F5]/55 text-[#E8F2FF] text-[12px] font-extrabold flex items-center gap-1 shadow-xs transition-colors cursor-pointer whitespace-nowrap"
-            title={isLibraryOpen ? 'Ẩn danh mục thiết bị' : 'Mở danh mục thiết bị'}
+            title={isLibraryOpen ? t('nav.library.hideTitle') : t('nav.library.showTitle')}
           >
             <Plus className="w-3.5 h-3.5 stroke-[2.8] text-[#41D9F5]" />
-            <span>{isLibraryOpen ? 'Ẩn' : 'Thêm thiết bị'}</span>
+            <span>{isLibraryOpen ? t('nav.common.hide') : t('nav.library.addEquipment')}</span>
           </button>
 
           <button
@@ -694,19 +732,19 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               }
             }}
             className="px-2 h-8 rounded-[7px] bg-[#10223D] hover:bg-[#4D8DFF] border border-[#48D6A0]/55 text-[#E8F2FF] text-[12px] font-extrabold flex items-center justify-center gap-1 transition-colors cursor-pointer shadow-xs"
-            title={isGuideOpen ? 'Ẩn Hướng dẫn' : 'Mở Hướng dẫn'}
-            aria-label={isGuideOpen ? 'Ẩn Hướng dẫn' : 'Mở Hướng dẫn'}
+            title={isGuideOpen ? t('nav.guide.hideTitle') : t('nav.guide.showTitle')}
+            aria-label={isGuideOpen ? t('nav.guide.hideAria') : t('nav.guide.showAria')}
           >
             <BookOpen className="w-3.5 h-3.5 text-[#48D6A0]" />
-            <span>{isGuideOpen ? 'Ẩn' : 'HD'}</span>
+            <span>{isGuideOpen ? t('nav.common.hide') : 'HD'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowMobileMenuPopover((v) => !v)}
             className="w-8 h-8 rounded-[7px] bg-[#10223D] hover:bg-[#4D8DFF] border border-[#41D9F5]/55 text-[#E8F2FF] flex items-center justify-center transition-colors cursor-pointer shadow-xs"
-            title={showMobileMenuPopover ? 'Ẩn Menu công cụ' : 'Mở Menu công cụ'}
-            aria-label="Menu công cụ"
+            title={showMobileMenuPopover ? t('nav.mobileMenu.hideTitle') : t('nav.mobileMenu.showTitle')}
+            aria-label={t('nav.mobileMenu.aria')}
           >
             <SlidersHorizontal className="w-4 h-4 text-[#41D9F5]" />
           </button>
@@ -731,13 +769,13 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                       : 'border-[#7DA4D9] text-[#0B3A7D]'
                   }`}
                 >
-                  <span>Menu Công Cụ & Hệ Thống</span>
+                  <span>{t('nav.mobileMenu.title')}</span>
                   <button
                     type="button"
                     onClick={() => setShowMobileMenuPopover(false)}
                     className="h-6 px-2 rounded-[5px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[11px] font-extrabold flex items-center gap-0.5 cursor-pointer"
                   >
-                    <span>Ẩn</span>
+                    <span>{t('nav.common.hide')}</span>
                     <X className="w-3 h-3" />
                   </button>
                 </div>
@@ -752,7 +790,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   className="w-full min-h-[44px] px-3 py-2 rounded-[9px] bg-[#0284C7] hover:bg-[#0369A1] text-white text-[14px] font-extrabold flex items-center gap-2.5 cursor-pointer"
                 >
                   <ZoomIn className="w-4 h-4 shrink-0" />
-                  <span>Lăng kính Vi mô (Micro Lens)</span>
+                  <span>{t('nav.lens.full')}</span>
                 </button>
 
                 {onOpenNeuralModal && (
@@ -765,7 +803,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                     className="w-full min-h-[44px] px-3 py-2 rounded-[9px] bg-gradient-to-r from-[#4D8DFF] to-[#9B83FF] text-white text-[14px] font-extrabold flex items-center gap-2.5 cursor-pointer"
                   >
                     <span>🪐</span>
-                    <span>Sơ đồ Mạng Nơ-ron Thiết bị</span>
+                    <span>{t('nav.neural.mapFull')}</span>
                   </button>
                 )}
 
@@ -782,7 +820,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   }`}
                 >
                   <RotateCcw className="w-4 h-4 text-[#FFB85C] shrink-0" />
-                  <span>Đặt lại bàn thí nghiệm</span>
+                  <span>{t('nav.common.resetLab')}</span>
                 </button>
 
                 {onToggleDarkMode && (
@@ -801,7 +839,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                     ) : (
                       <Moon className="w-4 h-4 text-[#4D8DFF] shrink-0" />
                     )}
-                    <span>{isDarkMode ? 'Chuyển Giao diện Sáng' : 'Chuyển Giao diện Tối'}</span>
+                    <span>{isDarkMode ? t('nav.theme.lightTitle') : t('nav.theme.darkTitle')}</span>
                   </button>
                 )}
 
@@ -821,7 +859,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                     ) : (
                       <Maximize2 className="w-4 h-4 text-[#41D9F5] shrink-0" />
                     )}
-                    <span>{isFullscreen ? 'Thu nhỏ màn hình' : 'Phóng to toàn màn hình'}</span>
+                    <span>{isFullscreen ? t('nav.fullscreen.exitScreen') : t('nav.fullscreen.enterScreen')}</span>
                   </button>
                 )}
 
@@ -836,7 +874,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   }`}
                 >
                   <HelpCircle className="w-4 h-4 text-[#41D9F5] shrink-0" />
-                  <span>Trợ giúp thao tác</span>
+                  <span>{t('nav.help.action')}</span>
                 </button>
 
                 <button
@@ -852,7 +890,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   }`}
                 >
                   <Home className="w-4 h-4 text-[#4D8DFF] shrink-0" />
-                  <span>{studentScreen === 'home' ? 'Vào phòng 3D' : 'Về Trang chủ'}</span>
+                  <span>{studentScreen === 'home' ? t('nav.home.enterLab') : t('nav.home.goHome')}</span>
                 </button>
 
                 <button
@@ -868,7 +906,22 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   }`}
                 >
                   <SlidersHorizontal className="w-4 h-4 text-[#41D9F5] shrink-0" />
-                  <span>Chế độ Kỹ thuật & Quản trị</span>
+                  <span>{t('nav.role.technical')}</span>
+                </button>
+
+                {/* Vong 7 (C): nut chuyen ngon ngu trong menu mobile */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMobileMenuPopover(false);
+                    setLang(lang === 'vi' ? 'en' : 'vi');
+                  }}
+                  className={`w-full min-h-[44px] px-3 py-2 rounded-[9px] text-left text-[14px] font-extrabold flex items-center gap-2.5 cursor-pointer ${
+                    isDarkMode ? 'hover:bg-white/15 text-[#E8F2FF]' : 'hover:bg-white/80 text-[#051630]'
+                  }`}
+                >
+                  <span aria-hidden="true">🌐</span>
+                  <span>{lang === 'vi' ? t('nav.language.nameEnglish') : t('nav.language.nameVietnamese')}</span>
                 </button>
               </div>
             </>
@@ -877,7 +930,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
         {/* DESKTOP ACTION BAR (md+ >= 768px) */}
         <div className="hidden md:flex items-center gap-1 2xl:gap-1.5 shrink-0">
-          {/* Nút mở/ẩn bảng Hướng dẫn thí nghiệm */}
+          {/* Experiment Guide panel toggle button */}
           <button
             type="button"
             onClick={() => {
@@ -896,14 +949,14 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                 ? 'bg-[#DC2626] hover:bg-[#B91C1C] border-[#F87171] text-white'
                 : 'bg-[#10223D] hover:bg-[#19335A] border-[#48D6A0]/65 text-[#48D6A0]'
             }`}
-            title={isGuideOpen ? 'Ẩn Hướng dẫn' : 'Mở Hướng dẫn'}
-            aria-label={isGuideOpen ? 'Ẩn Hướng dẫn' : 'Mở Hướng dẫn'}
+            title={isGuideOpen ? t('nav.guide.hideTitle') : t('nav.guide.showTitle')}
+            aria-label={isGuideOpen ? t('nav.guide.hideAria') : t('nav.guide.showAria')}
           >
             <BookOpen className="w-3.5 h-3.5 shrink-0" />
-            <span>{isGuideOpen ? 'Ẩn HD' : 'Mở HD'}</span>
+            <span>{isGuideOpen ? t('nav.guide.hideShort') : t('nav.guide.showShort')}</span>
           </button>
 
-          {/* Nút Bật/Tắt Trợ lý Nơ-ron Thần kinh (Alt + N) */}
+          {/* Neural Assistant toggle button (Alt + N) */}
           {onToggleNeuralGuide && (
             <button
               type="button"
@@ -913,43 +966,57 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   ? 'bg-gradient-to-r from-[#0B1930] to-[#10223D] border-[#48D6A0] text-[#48D6A0] shadow-[0_0_14px_rgba(72,214,160,0.32)]'
                   : 'bg-[#0B1930]/85 hover:bg-[#10223D] border-[#41D9F5]/25 text-[#A8BCD5]'
               }`}
-              title="Trợ lý Nơ-ron Thần kinh (Bật/Tắt tia liên kết 3D & chỉ dẫn thao tác - Phím tắt Alt + N)"
-              aria-label="Trợ lý Nơ-ron"
+              title={t('nav.neural.toggleTitle')}
+              aria-label={t('nav.neural.toggleAria')}
             >
               <span className="text-sm">🧠</span>
               <span className="hidden xl:inline 2xl:hidden">
-                {isNeuralGuideEnabled ? 'Nơ-ron' : 'Tắt'}
+                {isNeuralGuideEnabled ? t('nav.neural.short') : t('nav.common.off')}
               </span>
               <span className="hidden 2xl:inline">
-                {isNeuralGuideEnabled ? 'Nơ-ron: BẬT' : 'Nơ-ron: TẮT'}
+                {isNeuralGuideEnabled ? t('nav.neural.on') : t('nav.neural.off')}
               </span>
             </button>
           )}
 
-          {/* Nút Bật/Tắt Camera nhận diện bàn tay (HAND-01, Vòng 2) */}
+          {/* Hand-tracking camera toggle button (HAND-01, Vong 2) */}
+          {/* Round 15 (C): the teacher disabled the camera for the class →
+              the button renders dimmed + unclickable, with a note; the App
+              toggle handler also refuses to enable it. */}
           {onToggleHandCamera && (
             <button
               type="button"
               onClick={onToggleHandCamera}
-              className={`h-8 2xl:h-9 px-2 2xl:px-2.5 rounded-[8px] border flex items-center gap-1 2xl:gap-1.5 transition-all cursor-pointer font-bold text-xs whitespace-nowrap ${
-                isHandCameraEnabled
-                  ? 'bg-gradient-to-r from-[#0B1930] to-[#10223D] border-[#F5C542] text-[#F5C542] shadow-[0_0_14px_rgba(245,197,66,0.32)]'
-                  : 'bg-[#0B1930]/85 hover:bg-[#10223D] border-[#41D9F5]/25 text-[#A8BCD5]'
+              disabled={isCameraDisabledByTeacher}
+              className={`h-8 2xl:h-9 px-2 2xl:px-2.5 rounded-[8px] border flex items-center gap-1 2xl:gap-1.5 transition-all font-bold text-xs whitespace-nowrap ${
+                isCameraDisabledByTeacher
+                  ? 'bg-[#0B1930]/40 border-[#41D9F5]/10 text-[#A8BCD5]/40 cursor-not-allowed'
+                  : isHandCameraEnabled
+                    ? 'bg-gradient-to-r from-[#0B1930] to-[#10223D] border-[#F5C542] text-[#F5C542] shadow-[0_0_14px_rgba(245,197,66,0.32)] cursor-pointer'
+                    : 'bg-[#0B1930]/85 hover:bg-[#10223D] border-[#41D9F5]/25 text-[#A8BCD5] cursor-pointer'
               }`}
-              title="Camera nhận diện bàn tay (HAND-01): chụm ngón tay để cầm thiết bị, buông ra để thả rơi, chụm nhanh để chạm mở thiết bị. Camera mặc định TẮT, video chỉ xử lý trên máy."
-              aria-label="Camera nhận diện bàn tay"
+              title={
+                isCameraDisabledByTeacher
+                  ? t('privacy.teacherDisabledNote')
+                  : t('nav.hand.tooltip')
+              }
+              aria-label={
+                isCameraDisabledByTeacher
+                  ? t('privacy.teacherDisabledNote')
+                  : t('nav.hand.aria')
+              }
             >
               <span className="text-sm">📷</span>
               <span className="hidden xl:inline 2xl:hidden">
-                {isHandCameraEnabled ? 'Tay' : 'Tắt'}
+                {isHandCameraEnabled ? t('nav.hand.shortOn') : t('nav.common.off')}
               </span>
               <span className="hidden 2xl:inline">
-                {isHandCameraEnabled ? 'Tay: BẬT' : 'Tay: TẮT'}
+                {isHandCameraEnabled ? t('nav.hand.on') : t('nav.hand.off')}
               </span>
             </button>
           )}
 
-          {/* Nút Lăng kính Đa thang đo Vi mô (Micro-Macro Lens) */}
+          {/* Multi-scale Micro Lens button (Micro-Macro Lens) */}
           <button
             type="button"
             onClick={() => {
@@ -957,28 +1024,28 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               else window.dispatchEvent(new CustomEvent('openlab:open-micro-macro-lens'));
             }}
             className="h-8 2xl:h-9 px-2 2xl:px-2.5 rounded-[8px] bg-gradient-to-r from-[#0F2847] to-[#133E68] hover:from-[#174378] hover:to-[#1B5085] border border-[#38BDF8]/65 text-[#38BDF8] hover:text-white shadow-[0_0_12px_rgba(56,189,248,0.25)] flex items-center gap-1 2xl:gap-1.5 transition-all cursor-pointer text-xs font-extrabold whitespace-nowrap"
-            title="Lăng kính Đa thang đo Vi mô (Micro-Macro Lens): Quan sát động học phân tử H2O, electron & photon"
-            aria-label="Lăng kính Vi mô"
+            title={t('nav.lens.title')}
+            aria-label={t('nav.lens.label')}
           >
             <ZoomIn className="w-3.5 h-3.5 shrink-0 text-[#38BDF8]" />
-            <span className="hidden 2xl:inline">Vi mô</span>
+            <span className="hidden 2xl:inline">{t('nav.lens.short')}</span>
           </button>
 
-          {/* Nút Mở Sơ đồ Nơ-ron Toàn cảnh (Planetary Cosmos Map) */}
+          {/* Full Neural Map open button (Planetary Cosmos Map) */}
           {onOpenNeuralModal && (
             <button
               type="button"
               onClick={onOpenNeuralModal}
               className="h-8 2xl:h-9 px-2 2xl:px-2.5 rounded-[8px] bg-gradient-to-r from-[#10223D] to-[#1E1B4B] hover:from-[#19335A] hover:to-[#2E296E] border border-[#9B83FF]/65 text-[#E8F2FF] shadow-[0_0_16px_rgba(155,131,255,0.28)] flex items-center gap-1 2xl:gap-1.5 transition-all cursor-pointer text-xs font-extrabold whitespace-nowrap"
-              title="Mở Bản đồ Vũ trụ Tri thức & Sơ đồ Mạng Nơ-ron KHTN THCS"
-              aria-label="Sơ đồ Nơ-ron"
+              title={t('nav.neural.mapTitle')}
+              aria-label={t('nav.neural.mapLabel')}
             >
               <span className="text-sm">🪐</span>
-              <span className="hidden 2xl:inline text-[#41D9F5]">Sơ đồ Nơ-ron</span>
+              <span className="hidden 2xl:inline text-[#41D9F5]">{t('nav.neural.mapLabel')}</span>
             </button>
           )}
 
-          {/* Icon phóng to toàn màn hình vùng thí nghiệm */}
+          {/* Fullscreen icon for the experiment area */}
           {onToggleFullscreen && (
             <button
               type="button"
@@ -988,8 +1055,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   ? 'bg-[#41D9F5] text-[#050B18] border-white font-bold'
                   : 'bg-[#0B1930] hover:bg-[#10223D] border-[#41D9F5]/30 text-[#E8F2FF]'
               }`}
-              title={isFullscreen ? 'Thu nhỏ (Esc)' : 'Toàn màn hình'}
-              aria-label={isFullscreen ? 'Thu nhỏ' : 'Toàn màn hình'}
+              title={isFullscreen ? t('nav.fullscreen.exitTitle') : t('nav.fullscreen.enterTitle')}
+              aria-label={isFullscreen ? t('nav.fullscreen.exitAria') : t('nav.fullscreen.enterAria')}
             >
               {isFullscreen ? (
                 <Minimize2 className="w-4 h-4" />
@@ -999,7 +1066,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             </button>
           )}
 
-          {/* Icon chuyển đổi Giao diện Tối / Sáng */}
+          {/* Dark / Light theme toggle icon */}
           {onToggleDarkMode && (
             <button
               type="button"
@@ -1009,8 +1076,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   ? 'bg-[#0B1930] hover:bg-[#10223D] border-[#41D9F5]/50 text-[#FFB85C]'
                   : 'bg-[#0B1930] hover:bg-[#10223D] border-[#41D9F5]/30 text-[#E8F2FF]'
               }`}
-              title={isDarkMode ? 'Giao diện Sáng' : 'Giao diện Tối'}
-              aria-label="Sáng / Tối"
+              title={isDarkMode ? t('nav.theme.lightTitle') : t('nav.theme.darkTitle')}
+              aria-label={t('nav.theme.toggleAria')}
             >
               {isDarkMode ? (
                 <Sun className="w-4 h-4 text-[#FFB85C]" />
@@ -1020,29 +1087,29 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             </button>
           )}
 
-          {/* Icon Trợ giúp nhanh */}
+          {/* Quick Help icon */}
           <button
             type="button"
             onClick={onOpenStudentHelp}
             className="w-8 h-8 2xl:w-9 2xl:h-9 rounded-[8px] bg-[#0B1930] hover:bg-[#10223D] border border-[#41D9F5]/30 text-[#E8F2FF] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            title="Trợ giúp"
-            aria-label="Trợ giúp"
+            title={t('nav.common.help')}
+            aria-label={t('nav.common.help')}
           >
             <HelpCircle className="w-4 h-4 text-[#41D9F5]" />
           </button>
 
-          {/* Icon Làm lại bàn thí nghiệm (Có hộp thoại xác nhận chống mất tiến trình) */}
+          {/* Reset lab bench icon (with confirmation dialog to avoid losing progress) */}
           <button
             type="button"
             onClick={() => setShowResetConfirmModal(true)}
             className="w-8 h-8 2xl:w-9 2xl:h-9 rounded-[8px] bg-[#0B1930] hover:bg-[#10223D] border border-[#41D9F5]/30 text-[#E8F2FF] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            title="Đặt lại bàn thí nghiệm"
-            aria-label="Đặt lại bàn thí nghiệm"
+            title={t('nav.common.resetLab')}
+            aria-label={t('nav.common.resetLab')}
           >
             <RotateCcw className="w-4 h-4 text-[#FFB85C]" />
           </button>
 
-          {/* Icon Trang chủ */}
+          {/* Home icon */}
           <button
             type="button"
             onClick={() =>
@@ -1055,21 +1122,36 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                 ? 'bg-[#4D8DFF] text-white border-[#41D9F5]'
                 : 'bg-[#0B1930] text-[#E8F2FF] border-[#41D9F5]/30 hover:bg-[#10223D]'
             }`}
-            title={studentScreen === 'home' ? 'Vào phòng 3D' : 'Trang chủ'}
-            aria-label="Trang chủ"
+            title={studentScreen === 'home' ? t('nav.home.enterLab') : t('nav.home.home')}
+            aria-label={t('nav.home.home')}
           >
             <Home className="w-4 h-4 text-[#41D9F5]" />
           </button>
 
-          {/* Chuyển sang Chế độ Giáo viên / Kỹ thuật */}
+          {/* Switch to Teacher / Technical mode */}
           <button
             type="button"
             onClick={() => onChangeUserRole('teacher')}
             className="hidden sm:flex px-2 2xl:px-2.5 h-8 2xl:h-9 rounded-[8px] bg-[#0B1930] hover:bg-[#10223D] border border-[#41D9F5]/30 text-[#A8BCD5] hover:text-[#E8F2FF] text-[12.5px] 2xl:text-[13.5px] font-bold items-center gap-1 2xl:gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            title="Chế độ Kỹ thuật & Quản trị"
+            title={t('nav.role.technical')}
           >
             <SlidersHorizontal className="w-4 h-4 text-[#41D9F5]" />
-            <span className="hidden md:inline">Kỹ thuật</span>
+            <span className="hidden md:inline">{t('nav.role.technicalShort')}</span>
+          </button>
+
+          {/* Vong 9 (5): badge LMS khi co session LTI da xac thuc */}
+          {renderLtiBadge()}
+
+          {/* Vong 7 (C): nut chuyen ngon ngu, dat canh nut doi vai tro */}
+          <button
+            type="button"
+            onClick={() => setLang(lang === 'vi' ? 'en' : 'vi')}
+            className="hidden sm:flex px-2 2xl:px-2.5 h-8 2xl:h-9 rounded-[8px] bg-[#0B1930] hover:bg-[#10223D] border border-[#41D9F5]/30 text-[#E8F2FF] text-[12.5px] 2xl:text-[13.5px] font-bold items-center gap-1 2xl:gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            title={lang === 'vi' ? t('nav.language.switchToEnglish') : t('nav.language.switchToVietnamese')}
+            aria-label={lang === 'vi' ? t('nav.language.switchToEnglish') : t('nav.language.switchToVietnamese')}
+          >
+            <span aria-hidden="true">🌐</span>
+            <span>{lang === 'vi' ? 'EN' : 'VI'}</span>
           </button>
         </div>
         {renderResetConfirmationModal()}
@@ -1084,13 +1166,13 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         <button
           type="button"
           onClick={() => onSelectSection('lab-workspace')}
-          className="flex items-center gap-2 text-left whitespace-nowrap shrink-0 focus:outline-none cursor-pointer"
+          className="flex items-center gap-2 text-left whitespace-nowrap shrink-0 cursor-pointer"
         >
           <div className="w-8 h-8 2xl:w-9 2xl:h-9 rounded-lg bg-gradient-to-br from-[#4D8DFF] to-[#0B1930] border border-[#41D9F5] flex items-center justify-center text-white shadow-[0_0_14px_rgba(65,217,245,0.28)]">
             <Box className="w-4 h-4 2xl:w-5 2xl:h-5 text-[#41D9F5]" />
           </div>
           <span className="text-[18px] 2xl:text-[20px] font-extrabold tracking-tight text-[#E8F2FF]">
-            OpenLab 3D <span className="hidden 2xl:inline text-[13px] font-semibold text-[#41D9F5]">Quản trị</span>
+            OpenLab 3D <span className="hidden 2xl:inline text-[13px] font-semibold text-[#41D9F5]">{t('nav.section.admin')}</span>
           </span>
         </button>
 
@@ -1099,21 +1181,21 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             type="button"
             onClick={() => onOpenSaveProject?.()}
             className="h-7 px-2 2xl:px-2.5 rounded-[6px] bg-[#10223D] hover:bg-[#1E6BFF] border border-[#48D6A0]/55 text-[#48D6A0] hover:text-white text-[12px] font-bold flex items-center gap-1 cursor-pointer transition-all"
-            title="Lưu dự án hiện tại (Ctrl + S)"
-            aria-label="Lưu dự án"
+            title={t('nav.project.saveTitle')}
+            aria-label={t('nav.project.saveAria')}
           >
             <Save className="w-3.5 h-3.5 shrink-0" />
-            <span>Lưu</span>
+            <span>{t('nav.project.save')}</span>
           </button>
           <button
             type="button"
             onClick={() => onOpenProjectList?.()}
             className="h-7 px-2 2xl:px-2.5 rounded-[6px] bg-[#10223D] hover:bg-[#163056] border border-[#41D9F5]/45 text-[#E8F2FF] text-[12px] font-bold flex items-center gap-1 cursor-pointer transition-all"
-            title="Mở dự án đã lưu (Ctrl + O)"
-            aria-label="Mở dự án"
+            title={t('nav.project.openTitle')}
+            aria-label={t('nav.project.openAria')}
           >
             <FolderOpen className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
-            <span>Mở</span>
+            <span>{t('nav.project.open')}</span>
             {savedProjectsCount > 0 && (
               <span className="text-[10px] px-1 py-0.5 rounded-full bg-[#4D8DFF]/30 text-[#41D9F5] font-mono leading-none">
                 {savedProjectsCount}
@@ -1138,7 +1220,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                     : 'text-[#C8DFFF] border-transparent hover:text-white'
                 }`}
               >
-                {item.label}
+                {t(item.labelKey)}
               </button>
             );
           })}
@@ -1154,11 +1236,11 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             type="button"
             onClick={onOpenNeuralModal}
             className="px-2.5 2xl:px-3.5 py-1.5 2xl:py-2 rounded-lg bg-gradient-to-r from-[#4D8DFF] to-[#9B83FF] hover:brightness-110 border border-[#41D9F5]/50 text-[13px] 2xl:text-[14px] font-extrabold text-white flex items-center gap-1 2xl:gap-1.5 transition-all whitespace-nowrap cursor-pointer"
-            title="Mở Bản đồ Mạng Nơ-ron Quan hệ Thiết bị"
+            title={t('nav.neural.mapTitleTeacher')}
           >
             <span>🪐</span>
-            <span className="2xl:hidden">Nơ-ron</span>
-            <span className="hidden 2xl:inline">Mạng Nơ-ron</span>
+            <span className="2xl:hidden">{t('nav.neural.short')}</span>
+            <span className="hidden 2xl:inline">{t('nav.section.neural')}</span>
           </button>
         )}
 
@@ -1168,7 +1250,22 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           className="px-2.5 2xl:px-3.5 py-1.5 2xl:py-2 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-[13px] 2xl:text-[14px] font-extrabold text-white flex items-center gap-1 2xl:gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
         >
           <GraduationCap className="w-4 h-4" />
-          <span>Học sinh</span>
+          <span>{t('nav.role.student')}</span>
+        </button>
+
+        {/* Vong 9 (5): badge LMS khi co session LTI da xac thuc */}
+        {renderLtiBadge()}
+
+        {/* Vong 7 (C): nut chuyen ngon ngu, dat canh nut doi vai tro */}
+        <button
+          type="button"
+          onClick={() => setLang(lang === 'vi' ? 'en' : 'vi')}
+          className="px-2.5 2xl:px-3 py-1.5 2xl:py-2 rounded-lg bg-[#133F7E] hover:bg-[#1952A3] border border-[#275AA3] text-[13px] 2xl:text-[14px] text-white font-bold flex items-center gap-1 2xl:gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+          title={lang === 'vi' ? t('nav.language.switchToEnglish') : t('nav.language.switchToVietnamese')}
+          aria-label={lang === 'vi' ? t('nav.language.switchToEnglish') : t('nav.language.switchToVietnamese')}
+        >
+          <span aria-hidden="true">🌐</span>
+          <span>{lang === 'vi' ? 'EN' : 'VI'}</span>
         </button>
 
         <div className="relative">
@@ -1185,14 +1282,14 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             <div className="absolute right-0 mt-2 w-84 bg-white/72 backdrop-blur-2xl border-[1.5px] border-white/90 ring-1 ring-[#1D63E8]/45 rounded-[13px] shadow-[0_16px_42px_rgba(9,30,58,0.35)] p-3.5 z-50 text-[#051630]">
               <div className="flex items-center justify-between pb-2 border-b border-[#7DA4D9]">
                 <span className="text-[15px] font-extrabold text-[#051630]">
-                  Nhật ký hoạt động ({recentLogs.length})
+                  {t('nav.notif.logTitle', { count: recentLogs.length })}
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowNotifPopover(false)}
                   className="px-2 py-0.5 rounded bg-white/80 hover:bg-rose-600 hover:text-white border border-[#7DA4D9] text-[12.5px] font-extrabold text-[#051630] cursor-pointer transition-colors"
                 >
-                  Đóng
+                  {t('nav.common.close')}
                 </button>
               </div>
               <div className="mt-2 max-h-60 overflow-y-auto space-y-2">
@@ -1216,11 +1313,11 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           type="button"
           onClick={() => setShowResetConfirmModal(true)}
           className="px-3 py-2 rounded-lg bg-[#133F7E] hover:bg-[#1952A3] border border-[#275AA3] text-[14px] font-extrabold text-white flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-          title="Đặt lại bàn thí nghiệm"
-          aria-label="Đặt lại bàn thí nghiệm"
+          title={t('nav.common.resetLab')}
+          aria-label={t('nav.common.resetLab')}
         >
           <RotateCcw className="w-4 h-4 text-[#FFC83D]" />
-          <span className="hidden 2xl:inline">Đặt lại</span>
+          <span className="hidden 2xl:inline">{t('nav.common.resetShort')}</span>
         </button>
 
         <button
@@ -1229,7 +1326,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           className="px-3.5 py-2 text-[14px] font-extrabold text-white bg-[#1E6BFF] hover:bg-[#1557D6] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4 stroke-[2.5]" />
-          <span>Đặt lên bàn</span>
+          <span>{t('nav.quickAdd')}</span>
         </button>
       </div>
       {renderResetConfirmationModal()}

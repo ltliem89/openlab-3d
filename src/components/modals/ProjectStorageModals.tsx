@@ -26,6 +26,7 @@ export const SaveProjectModal: React.FC<SaveProjectModalProps> = ({
   isDarkMode = true,
 }) => {
   const [projectName, setProjectName] = useState('');
+  const [saveError, setSaveError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -45,9 +46,15 @@ export const SaveProjectModal: React.FC<SaveProjectModalProps> = ({
 
   const handleSave = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const saved = projectStorage.saveProject(projectName, scene, measurements);
-    onSaveSuccess(saved);
-    onClose();
+    try {
+      const saved = projectStorage.saveProject(projectName, scene, measurements);
+      setSaveError(null);
+      onSaveSuccess(saved);
+      onClose();
+    } catch (err) {
+      // Vòng 6 (D): bộ nhớ đầy thì báo rõ, không giả vờ đã lưu.
+      setSaveError(err instanceof Error ? err.message : 'Không thể lưu dự án.');
+    }
   };
 
   return (
@@ -121,6 +128,11 @@ export const SaveProjectModal: React.FC<SaveProjectModalProps> = ({
             </span>
           </div>
 
+          {saveError && (
+            <p role="alert" className="text-[12.5px] font-semibold text-rose-400">
+              {saveError}
+            </p>
+          )}
           <div className="flex items-center justify-end gap-2 pt-2">
             <button
               type="button"

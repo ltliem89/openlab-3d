@@ -18,6 +18,8 @@ import {
   runLabEnvironmentAcceptanceTests,
 } from '../../three-runtime/LabEnvironmentEngine';
 import { SceneInstance, AssetDefinition } from '../../domain/types';
+// Vòng 9 (2g): dịch tóm tắt log lúc hiển thị.
+import { useLanguage } from '../../i18n/LanguageContext';
 import {
   X,
   Compass,
@@ -36,6 +38,11 @@ import {
 
 interface LabEnvironmentSpecModalProps {
   onClose: () => void;
+  /** Vòng 15 (C): chế độ học sinh — công tắc camera giáo viên chỉ hiện khi false. */
+  isStudentMode?: boolean;
+  /** Vòng 15 (C): giáo viên đã tắt camera cho lớp (cờ localStorage, từ App). */
+  isTeacherCameraDisabled?: boolean;
+  onTeacherCameraDisabledChange?: (disabled: boolean) => void;
   roomConfig: LabRoomConfig;
   coordSettings: CoordinateDisplaySettings;
   onUpdateCoordSettings: (patch: Partial<CoordinateDisplaySettings>) => void;
@@ -78,6 +85,9 @@ type ModalTabId = 'coordinates' | 'environment' | 'clocks' | 'acceptance';
 
 export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = ({
   onClose,
+  isStudentMode = false,
+  isTeacherCameraDisabled = false,
+  onTeacherCameraDisabledChange,
   roomConfig,
   coordSettings,
   onUpdateCoordSettings,
@@ -101,6 +111,32 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
   onFocusCameraPreset,
 }) => {
   const [activeTab, setActiveTab] = useState<ModalTabId>('coordinates');
+  const { t } = useLanguage();
+
+  // Vòng 9 (2g): tóm tắt log dịch lúc hiển thị (2 tầng: reasonKey dịch trước
+  // rồi đưa vào mẫu log.wfStep/log.wfHint). Không dịch được (thiếu reasonKey)
+  // hoặc log cũ không có key → summaryVi gốc kèm tag "(vi)" (audit trail).
+  const renderLogSummary = (log: LabEventLog): React.ReactNode => {
+    const params = log.summaryParams;
+    if (log.summaryKey && params?.reasonKey) {
+      const reason = t(params.reasonKey, params.reasonParams);
+      return t(log.summaryKey, { wf: params.wf ?? '', step: params.step ?? '', reason });
+    }
+    // Vòng 11 (a): tóm tắt có params phẳng (vd xác nhận số đọc ống đong)
+    // — dịch trực tiếp bằng params đó, không cần reasonKey.
+    if (log.summaryKey && params) {
+      return t(
+        log.summaryKey,
+        params as unknown as Record<string, number | string | undefined>,
+      );
+    }
+    return (
+      <>
+        {log.summaryVi}{' '}
+        <span className="text-slate-500 font-mono text-[10px]">(vi)</span>
+      </>
+    );
+  };
 
   const placementSurfaces = useMemo(
     () => getPlacementSurfaces(roomConfig),
@@ -865,6 +901,27 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
                   </label>
                 </div>
               </div>
+
+              {/* Vòng 15 (C): công tắc giáo viên tắt camera cho lớp (INT-33).
+                  Chỉ hiện ở chế độ giáo viên (học sinh không thấy/không đổi
+                  được). Cờ localStorage trên máy giáo viên — không phải
+                  chính sách phía máy chủ (xem cameraConsent.ts). */}
+              {!isStudentMode && onTeacherCameraDisabledChange && (
+                <div className="p-3.5 rounded-xl bg-[#15243D] border border-[#28436C] space-y-2">
+                  <label className="p-2.5 rounded-lg bg-[#0B1526] border border-[#233E68] flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isTeacherCameraDisabled}
+                      onChange={(e) => onTeacherCameraDisabledChange(e.target.checked)}
+                      className="accent-[#00BCEB]"
+                    />
+                    <span className="text-xs font-extrabold text-white">
+                      {t('privacy.teacherSwitchLabel')}
+                    </span>
+                  </label>
+                  <p className="text-[11px] text-slate-400">{t('privacy.teacherSwitchHint')}</p>
+                </div>
+              )}
             </div>
           )}
 
@@ -1024,7 +1081,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
                         </div>
                       </div>
                       <div className="text-slate-200 font-medium">
-                        {log.summaryVi}
+                        {renderLogSummary(log)}
                       </div>
                     </div>
                   ))}

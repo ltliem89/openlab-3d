@@ -18,9 +18,21 @@ import {
   Minimize2,
 } from 'lucide-react';
 import { StudentGuidedStepNumber } from './StudentGuidedStepPanel';
-import { ExperimentDefinition } from '../../domain/types';
+import { ExperimentDefinition, QuantityValue } from '../../domain/types';
 import { MathFormula, RichMathText } from '../common/MathFormula';
+// Vòng 7 (E): lan truyền GUM gián tiếp ρ = m/V + hiển thị formatWithUncertainty.
+import { IsoGUMMetrologyEngine } from '../../core-physics/IsoGUMMetrologyEngine';
+import {
+  decimalsOfNumber,
+  formatViNumber,
+  formatWithUncertainty,
+} from '../../core-physics/measurementDisplay';
 import { chronoCausalSandbox } from '../../domain/ChronoCausalSandbox';
+import {
+  formatLocalizedNumber,
+  useLanguage,
+  type TranslateFn,
+} from '../../i18n/LanguageContext';
 
 export type MeasurementUnitSystem = 'CGS' | 'MG_L' | 'SI';
 export type StudentBottomTabId =
@@ -56,37 +68,20 @@ interface StudentBottomPanelsRowProps {
   opticalFCm?: number | null;
 }
 
-const MOBILE_PRACTICE_STEPS: Array<{
+// Vong 8 (B.6): buoc thuc hanh mac dinh lay chuoi qua t() (theo ngon ngu).
+function getMobilePracticeSteps(t: TranslateFn): Array<{
   step: StudentGuidedStepNumber;
   title: string;
   shortDesc: string;
-}> = [
-  {
-    step: 1,
-    title: 'Chuẩn bị',
-    shortDesc: 'Đặt cân, ống đong và vật mẫu lên bàn.',
-  },
-  {
-    step: 2,
-    title: 'Cân vật ($m$)',
-    shortDesc: 'Đặt vật lên đĩa cân để đọc khối lượng $m$.',
-  },
-  {
-    step: 3,
-    title: 'Đo thể tích ($V$)',
-    shortDesc: 'Thả ngập vật vào ống đong để đọc $V = V_2 - V_1$.',
-  },
-  {
-    step: 4,
-    title: 'Tính KLR ($\\rho$)',
-    shortDesc: 'Tính theo công thức $\\rho = \\frac{m}{V}$.',
-  },
-  {
-    step: 5,
-    title: 'Kết quả',
-    shortDesc: 'Kiểm tra bảng số liệu và sai số.',
-  },
-];
+}> {
+  return [
+    { step: 1, title: t('bot.step.s1t'), shortDesc: t('bot.step.s1d') },
+    { step: 2, title: t('bot.step.s2t'), shortDesc: t('bot.step.s2d') },
+    { step: 3, title: t('bot.step.s3t'), shortDesc: t('bot.step.s3d') },
+    { step: 4, title: t('bot.step.s4t'), shortDesc: t('bot.step.s4d') },
+    { step: 5, title: t('bot.step.s5t'), shortDesc: t('bot.step.s5d') },
+  ];
+}
 
 function parseUncertaintyFromNote(note: string): number | null {
   const pmMatch = note.match(/±\s*([0-9]+(?:[.,][0-9]+)?)/);
@@ -108,14 +103,15 @@ const ErrorBarIndicator: React.FC<{
   unit: string;
   isDarkMode: boolean;
 }> = ({ value, uncertainty, unit, isDarkMode }) => {
+  const { lang, t } = useLanguage();
   if (!Number.isFinite(value) || !Number.isFinite(uncertainty) || uncertainty <= 0) return null;
   const relPct = value !== 0 ? Math.min(45, Math.max(8, (uncertainty / Math.abs(value)) * 100)) : 20;
   const halfBar = Math.min(24, Math.max(7, (relPct / 45) * 24));
   const x1 = 32 - halfBar;
   const x2 = 32 + halfBar;
   const decimals = uncertainty < 0.1 ? 2 : uncertainty < 1 ? 2 : 1;
-  const minVal = (value - uncertainty).toFixed(decimals);
-  const maxVal = (value + uncertainty).toFixed(decimals);
+  const minVal = formatLocalizedNumber(value - uncertainty, decimals, lang);
+  const maxVal = formatLocalizedNumber(value + uncertainty, decimals, lang);
 
   return (
     <span
@@ -124,7 +120,12 @@ const ErrorBarIndicator: React.FC<{
           ? 'bg-emerald-950/60 border-emerald-500/45 text-emerald-300'
           : 'bg-emerald-50 border-emerald-600/35 text-emerald-800'
       }`}
-      title={`Dải sai số đo lường (Error Bar): [${minVal} .. ${maxVal}] ${unit} (±${uncertainty.toFixed(decimals)} ${unit})`}
+      title={t('bot.errBar', {
+        min: minVal,
+        max: maxVal,
+        unit,
+        unc: formatLocalizedNumber(uncertainty, decimals, lang),
+      })}
     >
       <svg className="w-12 h-3.5 stroke-current stroke-[1.8]" viewBox="0 0 64 14" aria-hidden="true">
         <line x1={x1} y1="7" x2={x2} y2="7" />
@@ -162,6 +163,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
   opticalDPrimeCm,
   opticalFCm,
 }) => {
+  const { lang, t } = useLanguage();
   const [activeTab, setActiveTab] = useState<StudentBottomTabId>('results');
   const [unitSystem, setUnitSystem] = useState<MeasurementUnitSystem>('CGS');
   const [isDockCollapsed, setIsDockCollapsed] = useState<boolean>(true);
@@ -177,12 +179,13 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
     if (activeExperiment?.steps && activeExperiment.steps.length > 0) {
       return activeExperiment.steps.slice(0, 5).map((s, idx) => ({
         step: ((idx + 1) as StudentGuidedStepNumber),
-        title: s.title.replace(/^Bước\s*\d+\s*:\s*/i, ''),
-        shortDesc: s.instructionDetail || s.description,
+        // Vòng 9 (2a): tiêu đề/bước song ngữ — strip cả "Bước N:" lẫn "Step N:".
+        title: s.title[lang].replace(/^(Bước|Step)\s*\d+\s*:\s*/i, ''),
+        shortDesc: s.instructionDetail[lang] || s.description[lang],
       }));
     }
-    return MOBILE_PRACTICE_STEPS;
-  }, [activeExperiment]);
+    return getMobilePracticeSteps(t);
+  }, [activeExperiment, t, lang]);
 
   const isDetailedMode =
     showDetailedGuides !== undefined ? showDetailedGuides : localDetailedGuides;
@@ -193,38 +196,67 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
 
   // Chuyển đổi đơn vị CGS (g, cm³, g/cm³) <-> MG_L (mg, L, g/L) <-> SI (kg, L hoặc m³, kg/m³)
   const formatMass = (massG: number | null): string => {
-    if (massG === null) return 'Chưa đo';
-    if (isMgL) return (massG * 1000).toFixed(0);
-    return isSI ? (massG / 1000).toFixed(4) : massG.toFixed(2);
+    if (massG === null) return t('bot.notMeasured');
+    if (isMgL) return formatLocalizedNumber(massG * 1000, 0, lang);
+    return isSI ? formatLocalizedNumber(massG / 1000, 4, lang) : formatLocalizedNumber(massG, 2, lang);
   };
 
   const formatVolume = (volCm3: number | null): string => {
-    if (volCm3 === null) return 'Chưa đo';
+    if (volCm3 === null) return t('bot.notMeasured');
     // Trong thực hành SI / MG_L: 1 cm³ = 1 mL = 0.001 L
-    return isSI || isMgL ? (volCm3 / 1000).toFixed(4) : volCm3.toFixed(1);
+    return isSI || isMgL ? formatLocalizedNumber(volCm3 / 1000, 4, lang) : formatLocalizedNumber(volCm3, 1, lang);
   };
 
   const formatDensity = (rhoGCm3: number | null): string => {
-    if (rhoGCm3 === null) return 'Chưa tính';
-    return isSI || isMgL ? (rhoGCm3 * 1000).toFixed(0) : rhoGCm3.toFixed(2);
+    if (rhoGCm3 === null) return t('bot.notCalculated');
+    return isSI || isMgL ? formatLocalizedNumber(rhoGCm3 * 1000, 0, lang) : formatLocalizedNumber(rhoGCm3, 2, lang);
   };
 
   const massUnit = isMgL ? 'mg' : isSI ? 'kg' : 'g';
   const volUnit = isSI || isMgL ? 'L (dm³)' : 'cm³ (mL)';
   const densityUnit = isMgL ? 'g/L' : isSI ? 'kg/m³' : 'g/cm³';
 
-  // Ước lượng độ không đảm bảo đo tổ hợp khi đã có cả m và V (Δρ/ρ ≈ Δm/m + ΔV/V)
-  const combinedUncertaintyText = (() => {
-    if (measuredMassG === null || objectVolumeCm3 === null || objectVolumeCm3 <= 0 || densityGCm3 === null) {
+  // Vòng 7 (E): lan truyền GUM gián tiếp ρ = m/V (JCGM 100:2008 §5.1.2) —
+  // thay ước lượng cũ Δρ/ρ ≈ Δm/m + ΔV/V (dùng sai số dụng cụ 0,01 g /
+  // 0,5 ml, không phải U95). U(V) gộp 2 lần đọc ống đong ≈ 1,41 ml;
+  // U_m = ±0,03 g. Thiếu m/V → null (hiển thị "Cần đo m và V", không bịa số).
+  // fullText: "2,70 ± 0,16 g/cm³ (k = 2)"; badgeText: "±0,16 g/cm³".
+  const densityGum = (() => {
+    if (
+      measuredMassG === null ||
+      objectVolumeCm3 === null ||
+      objectVolumeCm3 <= 0 ||
+      densityGCm3 === null
+    ) {
       return null;
     }
-    const relErr = 0.01 / Math.max(0.1, measuredMassG) + 0.5 / Math.max(0.5, objectVolumeCm3);
-    const absErrGCm3 = densityGCm3 * relErr;
-    if (isMgL) return `±${(absErrGCm3 * 1000).toFixed(0)} g/L`;
-    return isSI
-      ? `±${(absErrGCm3 * 1000).toFixed(0)} kg/m³`
-      : `±${absErrGCm3.toFixed(2)} g/cm³`;
+    const gum = IsoGUMMetrologyEngine.propagateDensityUncertainty(
+      measuredMassG,
+      objectVolumeCm3,
+    );
+    if (!gum) return null;
+    // Đổi đơn vị hiển thị giống formatDensity: CGS g/cm³, SI/MG_L ×1000.
+    const scale = isSI || isMgL ? 1000 : 1;
+    const unit = isMgL ? 'g/L' : isSI ? 'kg/m³' : 'g/cm³';
+    const scaledLeastCount = gum.leastCount * scale;
+    const q: QuantityValue = {
+      value: densityGCm3 * scale,
+      unit,
+      uncertainty: gum.roundedU95 * scale,
+      status: 'verified',
+    };
+    return {
+      fullText: formatWithUncertainty(q, scaledLeastCount, lang),
+      badgeText: `±${formatViNumber(
+        gum.roundedU95 * scale,
+        decimalsOfNumber(scaledLeastCount),
+        lang,
+      )} ${unit}`,
+    };
   })();
+
+  // Tên cũ giữ lại để khỏi đổi nhiều chỗ: chuỗi đầy đủ "ρ = … ± … (k = 2)".
+  const combinedUncertaintyText = densityGum?.fullText ?? null;
 
   const rows = useMemo(() => {
     if (isThermal) {
@@ -239,58 +271,58 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
       return [
         {
           id: 'thm-t',
-          label: 'Nhiệt độ hiện tại của nước',
+          label: t('bot.row.thmT'),
           symbol: 'T',
           mathSymbol: 'T',
-          value: currentT.toFixed(1),
+          value: formatLocalizedNumber(currentT, 1, lang),
           unit: '°C',
-          leastCountNote: 'Nhiệt kế rượu (ĐCNN: 1,0 °C · ±0,5 °C)',
+          leastCountNote: t('bot.row.thmTNote'),
           isReady: true,
           highlight: isBoiling,
           onClick: onQuickIgniteBurner,
-          actionLabel: isFlameLit ? 'Dập tắt đèn cồn' : 'Châm lửa đèn cồn đun sôi',
+          actionLabel: isFlameLit ? t('bot.row.thmExtinguish') : t('bot.row.thmIgnite'),
         },
         {
           id: 'thm-t0',
-          label: 'Nhiệt độ phòng ban đầu',
+          label: t('bot.row.thmT0'),
           symbol: 'T₀',
           mathSymbol: 'T_0',
           value: '25.0',
           unit: '°C',
-          leastCountNote: 'Nhiệt độ chuẩn phòng thí nghiệm',
+          leastCountNote: t('bot.row.thmT0Note'),
           isReady: true,
           onClick: onQuickCoolWater,
-          actionLabel: 'Làm nguội nước về 25°C',
+          actionLabel: t('bot.row.thmCool'),
         },
         {
           id: 'thm-dt',
-          label: 'Độ biến thiên nhiệt độ (T − T₀)',
+          label: t('bot.row.thmDt'),
           symbol: 'ΔT',
           mathSymbol: '\\Delta T = T - T_0',
-          value: deltaT.toFixed(1),
+          value: formatLocalizedNumber(deltaT, 1, lang),
           unit: 'K (°C)',
-          leastCountNote: isBoiling ? 'Đạt nhiệt độ sôi chuẩn 100°C' : 'Tăng tuyến tính khi đun',
+          leastCountNote: isBoiling ? t('bot.row.thmDtBoiling') : t('bot.row.thmDtHeating'),
           isReady: deltaT > 0,
         },
         {
           id: 'thm-q',
-          label: 'Nhiệt lượng thu vào (m·c·ΔT)',
+          label: t('bot.row.thmQ'),
           symbol: 'Q',
           mathSymbol: 'Q = m \\cdot c \\cdot \\Delta T',
-          value: qJoules.toFixed(0),
+          value: formatLocalizedNumber(qJoules, 0, lang),
           unit: 'J',
-          leastCountNote: 'm = 0,10 kg · c = 4184 J/(kg·K)',
+          leastCountNote: t('bot.row.thmQNote'),
           isReady: qJoules > 0,
           highlight: true,
         },
         {
           id: 'thm-state',
-          label: 'Trạng thái nhiệt động học',
+          label: t('bot.row.thmState'),
           symbol: 'TT',
           mathSymbol: '\\text{State}',
-          value: isBoiling ? 'Đang sôi (100°C)' : isFlameLit ? 'Đang đun nóng...' : 'Cân bằng nhiệt',
+          value: isBoiling ? t('bot.row.thmBoiling') : isFlameLit ? t('bot.row.thmHeating') : t('bot.row.thmEquilibrium'),
           unit: '',
-          leastCountNote: isBoiling ? 'Bình nguyên nhiệt độ không đổi' : isFlameLit ? 'Ngọn lửa cồn đang cháy ~700°C' : 'Đèn cồn đang tắt',
+          leastCountNote: isBoiling ? t('bot.row.thmStateBoiling') : isFlameLit ? t('bot.row.thmStateHeating') : t('bot.row.thmStateOff'),
           isReady: true,
         },
       ];
@@ -303,47 +335,47 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
       return [
         {
           id: 'opt-d',
-          label: 'Khoảng cách vật sáng chữ F tới thấu kính',
+          label: t('bot.row.optD'),
           symbol: 'd',
           mathSymbol: 'd',
-          value: d.toFixed(1),
+          value: formatLocalizedNumber(d, 1, lang),
           unit: 'cm',
-          leastCountNote: 'ĐCNN: 1 mm (thước ray 90 cm)',
+          leastCountNote: t('bot.row.optDNote'),
           isReady: true,
           onClick: onAssembleOpticalBench,
-          actionLabel: 'Căn chỉnh vị trí vật sáng F',
+          actionLabel: t('bot.row.optDAction'),
         },
         {
           id: 'opt-dp',
-          label: 'Khoảng cách màn hứng ảnh tới thấu kính',
+          label: t('bot.row.optDp'),
           symbol: "d'",
           mathSymbol: "d'",
-          value: Math.abs(dPrime) > 300 ? '∞' : dPrime.toFixed(1),
+          value: Math.abs(dPrime) > 300 ? '∞' : formatLocalizedNumber(dPrime, 1, lang),
           unit: 'cm',
-          leastCountNote: dPrime > 0 ? 'Vị trí ảnh thật rõ nét' : 'Ảnh ảo không hứng được trên màn',
+          leastCountNote: dPrime > 0 ? t('bot.row.optDpReal') : t('bot.row.optDpVirtual'),
           isReady: true,
           onClick: onAssembleOpticalBench,
-          actionLabel: 'Dịch chuyển màn chắn tìm ảnh nét',
+          actionLabel: t('bot.row.optDpAction'),
         },
         {
           id: 'opt-f',
-          label: 'Tiêu cự thấu kính đo được (Gaussian)',
+          label: t('bot.row.optF'),
           symbol: 'f',
           mathSymbol: 'f = \\frac{d \\cdot d\'}{d + d\'}',
-          value: f.toFixed(1),
+          value: formatLocalizedNumber(f, 1, lang),
           unit: 'cm',
-          leastCountNote: f > 0 ? 'Thấu kính hội tụ f > 0' : 'Thấu kính phân kỳ f < 0',
+          leastCountNote: f > 0 ? t('bot.row.optFConv') : t('bot.row.optFDiv'),
           isReady: true,
           highlight: true,
         },
         {
           id: 'opt-mag',
-          label: 'Độ phóng đại ảnh (|k| = |d\'| / d)',
+          label: t('bot.row.optMag'),
           symbol: '|k|',
           mathSymbol: '|k| = \\frac{|d\'|}{d}',
-          value: Math.abs(dPrime) > 300 ? '∞' : mag.toFixed(2),
-          unit: 'lần',
-          leastCountNote: dPrime > 0 ? 'Ảnh thật ngược chiều' : 'Ảnh ảo cùng chiều',
+          value: Math.abs(dPrime) > 300 ? '∞' : formatLocalizedNumber(mag, 2, lang),
+          unit: t('bot.row.optMagUnit'),
+          leastCountNote: dPrime > 0 ? t('bot.row.optMagReal') : t('bot.row.optMagVirtual'),
           isReady: true,
         },
       ];
@@ -353,46 +385,56 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
       const fSub = measuredForceSubN ?? 0.41;
       const fa = Math.max(0, pAir - fSub);
       const dispV = displacedVolumeMl ?? 24.5;
+      // Vòng 9 (4): F_A = P₁ − P₂ cùng lực kế DYN — sai số hệ thống triệt tiêu
+      // (r_sys = +1) → ±0,08 N (thay vì ±0,18 N khi coi độc lập).
+      const faGum = IsoGUMMetrologyEngine.propagateArchimedesUncertainty(pAir, fSub);
       return [
         {
           id: 'arch-p',
-          label: 'Trọng lượng vật ngoài không khí',
+          label: t('bot.row.archP'),
           symbol: 'P',
           mathSymbol: 'P',
-          value: pAir.toFixed(2),
+          value: formatLocalizedNumber(pAir, 2, lang),
           unit: 'N',
-          leastCountNote: 'Đọc trên lực kế 5 N (ĐCNN: 0.1 N)',
+          leastCountNote: t('bot.row.archPNote'),
           isReady: true,
         },
         {
           id: 'arch-f',
-          label: 'Số chỉ lực kế khi vật ngập nước',
+          label: t('bot.row.archF'),
           symbol: 'F',
           mathSymbol: 'F',
-          value: fSub.toFixed(2),
+          value: formatLocalizedNumber(fSub, 2, lang),
           unit: 'N',
-          leastCountNote: 'Lực căng giảm do lực đẩy chất lỏng',
+          leastCountNote: t('bot.row.archFNote'),
           isReady: true,
         },
         {
           id: 'arch-fa',
-          label: 'Độ lớn lực đẩy Archimedes (P − F)',
+          label: t('bot.row.archFa'),
           symbol: 'F_A',
           mathSymbol: 'F_A = P - F',
-          value: fa.toFixed(2),
+          value: formatLocalizedNumber(fa, 2, lang),
           unit: 'N',
-          leastCountNote: `${pAir.toFixed(2)} N - ${fSub.toFixed(2)} N = ${fa.toFixed(2)} N`,
+          leastCountNote: faGum
+            ? t('bot.row.archFaNoteU', {
+                p: formatLocalizedNumber(pAir, 2, lang),
+                f: formatLocalizedNumber(fSub, 2, lang),
+                fa: formatLocalizedNumber(fa, 2, lang),
+                u: formatLocalizedNumber(faGum.roundedU95, 2, lang),
+              })
+            : t('bot.row.archFaNote', { p: formatLocalizedNumber(pAir, 2, lang), f: formatLocalizedNumber(fSub, 2, lang), fa: formatLocalizedNumber(fa, 2, lang) }),
           isReady: true,
           highlight: true,
         },
         {
           id: 'arch-v',
-          label: 'Thể tích nước dời chỗ hứng được',
+          label: t('bot.row.archV'),
           symbol: 'V',
           mathSymbol: 'V',
-          value: dispV.toFixed(1),
+          value: formatLocalizedNumber(dispV, 1, lang),
           unit: 'mL',
-          leastCountNote: 'Kiểm chứng F_A = d × V',
+          leastCountNote: t('bot.row.archVNote'),
           isReady: true,
         },
       ];
@@ -400,59 +442,59 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
     return [
       {
         id: 'mass',
-        label: 'Khối lượng vật',
+        label: t('bot.row.mass'),
         symbol: 'm',
         mathSymbol: 'm',
         value: formatMass(measuredMassG),
         unit: massUnit,
-        leastCountNote: isMgL ? 'ĐCNN: 10 mg' : isSI ? 'ĐCNN: 0,00001 kg' : 'ĐCNN: 0,01 g',
+        leastCountNote: t('bot.row.massNote', { v: isMgL ? '10 mg' : isSI ? `$formatLocalizedNumber(0.00001, 5, lang) kg` : `$formatLocalizedNumber(0.01, 2, lang) g` }),
         isReady: measuredMassG !== null,
         onClick: onQuickWeighSpecimen,
-        actionLabel: 'Đặt vật lên cân',
+        actionLabel: t('bot.row.massAction'),
       },
       {
         id: 'v1',
-        label: 'Mực nước đầu',
+        label: t('bot.row.v1'),
         symbol: 'V₁',
         mathSymbol: 'V_1',
         value: formatVolume(initialVolumeCm3),
         unit: volUnit,
-        leastCountNote: isSI || isMgL ? 'ĐCNN: 0,001 L' : 'ĐCNN: 1,0 cm³',
+        leastCountNote: t('bot.row.volNote', { v: isSI || isMgL ? `$formatLocalizedNumber(0.001, 3, lang) L` : `$formatLocalizedNumber(1, 1, lang) cm³` }),
         isReady: true,
       },
       {
         id: 'v2',
-        label: 'Mực nước sau',
+        label: t('bot.row.v2'),
         symbol: 'V₂',
         mathSymbol: 'V_2',
         value: formatVolume(finalVolumeCm3),
         unit: volUnit,
-        leastCountNote: isSI || isMgL ? 'ĐCNN: 0,001 L' : 'ĐCNN: 1,0 cm³',
+        leastCountNote: t('bot.row.volNote', { v: isSI || isMgL ? `$formatLocalizedNumber(0.001, 3, lang) L` : `$formatLocalizedNumber(1, 1, lang) cm³` }),
         isReady: finalVolumeCm3 !== null,
         onClick: onQuickSubmergeSpecimen,
-        actionLabel: 'Thả ngập vật vào ống đong',
+        actionLabel: t('bot.row.v2Action'),
       },
       {
         id: 'v',
-        label: 'Thể tích vật (V₂ − V₁)',
+        label: t('bot.row.v'),
         symbol: 'V',
         mathSymbol: 'V = V_2 - V_1',
         value: formatVolume(objectVolumeCm3),
         unit: volUnit,
-        leastCountNote: 'Độ dâng mực nước',
+        leastCountNote: t('bot.row.vNote'),
         isReady: objectVolumeCm3 !== null,
         onClick: onQuickSubmergeSpecimen,
       },
       {
         id: 'rho',
-        label: 'Khối lượng riêng (m / V)',
+        label: t('bot.row.rho'),
         symbol: 'ρ',
         mathSymbol: '\\rho = \\frac{m}{V}',
         value: formatDensity(densityGCm3),
         unit: densityUnit,
         leastCountNote: combinedUncertaintyText
-          ? `Sai số: ${combinedUncertaintyText}`
-          : 'Cần đo m và V',
+          ? t('bot.row.gumErr', { text: combinedUncertaintyText })
+          : t('bot.row.needMV'),
         isReady: densityGCm3 !== null,
         highlight: true,
       },
@@ -489,7 +531,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
 
   const handleExportCSV = () => {
     const escapeCSV = (val: string) => `"${String(val).replace(/"/g, '""')}"`;
-    const headers = ['Đại lượng', 'Ký hiệu', 'Giá trị', 'Đơn vị', 'ĐCNN / Sai số'];
+    const headers = [t('bot.hdr.qty'), t('bot.hdr.sym'), t('bot.hdr.val'), t('bot.hdr.unit'), t('bot.hdr.dcnn')];
     const csvLines = [
       headers.map(escapeCSV).join(','),
       ...rows.map((r) =>
@@ -511,7 +553,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
 
   return (
     <section
-      aria-label="Khay kết quả và công thức"
+      aria-label={t('bot.trayAria')}
       className={`border rounded-[12px] flex flex-col shrink-0 select-none transition-all overflow-hidden backdrop-blur-md ${
         isFullScreen
           ? 'fixed inset-2 sm:inset-4 z-50 h-auto shadow-2xl'
@@ -546,28 +588,29 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                   ? 'text-slate-200 hover:bg-white/10'
                   : 'text-[#123059] hover:bg-[#DCE8F8]'
             }`}
-            title="Bảng kết quả đo số liệu thực nghiệm"
+            title={t('bot.tab.resultsTitle')}
           >
             <Table2 className="w-4 h-4 shrink-0 text-[#38BDF8]" />
             <span className="font-mono font-extrabold">
               {isThermal
-                ? (isDetailedMode ? 'Kết quả Nhiệt học (T · ΔT · Q)' : 'T(°C) · ΔT · Q(J)')
+                ? (isDetailedMode ? t('bot.tab.thmDetailed') : 'T(°C) · ΔT · Q(J)')
                 : isOptics
-                ? (isDetailedMode ? 'Kết quả đo Quang học (d · d\' · f)' : 'd · d\' · f (cm)')
+                ? (isDetailedMode ? t('bot.tab.optDetailed') : "d · d' · f (cm)")
                 : isDisplacement
-                ? (isDetailedMode ? 'Kết quả đo Lực & Thể tích (P · F · F_A)' : 'P · F · F_A (N)')
+                ? (isDetailedMode ? t('bot.tab.archDetailed') : 'P · F · F_A (N)')
                 : (isDetailedMode
-                  ? `Kết quả đo (${massUnit} · ${isSI ? 'L' : 'cm³'} · ${densityUnit})`
+                  ? t('bot.tab.densDetailed', { m: massUnit, v: isSI ? 'L' : 'cm³', d: densityUnit })
                   : `m(${massUnit}) · V(${isSI ? 'L' : 'cm³'})`)}
             </span>
             {isDensity && densityGCm3 !== null && (
               <span className="ml-0.5 font-mono text-[11.5px] sm:text-[12.5px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 tabular-nums">
                 ρ={formatDensity(densityGCm3)} {densityUnit}
+                {densityGum ? ` ${densityGum.badgeText}` : ''}
               </span>
             )}
             {isThermal && (
               <span className="ml-0.5 font-mono text-[11.5px] sm:text-[12.5px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 tabular-nums">
-                T={(waterTemperatureC ?? 25.0).toFixed(1)}°C
+                T={formatLocalizedNumber(waterTemperatureC ?? 25.0, 1, lang)}°C
               </span>
             )}
           </button>
@@ -586,11 +629,11 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                   ? 'text-slate-200 hover:bg-white/10'
                   : 'text-[#123059] hover:bg-[#DCE8F8]'
             }`}
-            title="Công thức vật lý chủ đạo"
+            title={t('bot.tab.formulaTitle')}
           >
             <Calculator className="w-3.5 h-3.5 shrink-0 text-[#F59E0B]" />
             <span className="font-extrabold tracking-tight flex items-center gap-1">
-              {isDetailedMode && <span>Công thức:</span>}
+              {isDetailedMode && <span>{t('bot.tab.formulaLabel')}</span>}
               {isThermal ? (
                 <MathFormula math="Q = m \cdot c \cdot \Delta T" />
               ) : isOptics ? (
@@ -617,19 +660,22 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                   ? 'text-slate-200 hover:bg-white/10'
                   : 'text-[#123059] hover:bg-[#DCE8F8]'
             }`}
-            title="Cách đọc vạch chia & Độ chia nhỏ nhất (ĐCNN)"
+            title={t('bot.tab.readingTitle')}
           >
             <Eye className="w-4 h-4 shrink-0 text-[#FF647C]" />
             <span className="font-mono font-extrabold">
               {isThermal
-                ? (isDetailedMode ? 'Nhiệt kế: ĐCNN 1,0 °C (±0,5 °C)' : 'ĐCNN ±0,5 °C')
+                ? (isDetailedMode ? t('bot.tab.readThmDetailed') : t('bot.tab.readThmShort'))
                 : isOptics
-                ? (isDetailedMode ? 'Thước ray Giá quang: ĐCNN ±1 mm' : 'ĐCNN ±1 mm')
+                ? (isDetailedMode ? t('bot.tab.readOptDetailed') : t('bot.tab.readOptShort'))
                 : isDisplacement
-                ? (isDetailedMode ? 'Lực kế: ±0,1 N · Ống đong: ±1 mL' : '±0,1 N · ±1 mL')
+                ? (isDetailedMode ? t('bot.tab.readArchDetailed') : t('bot.tab.readArchShort'))
                 : (isDetailedMode
-                  ? `Cách đo & ĐCNN: ±${isSI ? '0,00001 kg' : '0,01 g'} · ±${isSI ? '0,001 L' : '1 mL'}`
-                  : `±${isSI ? '0,00001 kg' : '0,01 g'} · ±${isSI ? '0,001 L' : '1 mL'}`)}
+                  ? t('bot.tab.readDensDetailed', {
+                      a: isSI ? `${formatLocalizedNumber(0.00001, 5, lang)} kg` : `${formatLocalizedNumber(0.01, 2, lang)} g`,
+                      b: isSI ? `${formatLocalizedNumber(0.001, 3, lang)} L` : '1 mL',
+                    })
+                  : `±${isSI ? `${formatLocalizedNumber(0.00001, 5, lang)} kg` : `${formatLocalizedNumber(0.01, 2, lang)} g`} · ±${isSI ? `${formatLocalizedNumber(0.001, 3, lang)} L` : '1 mL'}`)}
             </span>
           </button>
 
@@ -647,11 +693,13 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                   ? 'text-slate-200 hover:bg-white/10'
                   : 'text-[#123059] hover:bg-[#DCE8F8]'
             }`}
-            title="Các bước thực hành thí nghiệm"
+            title={t('bot.tab.stepsTitle')}
           >
             <BookOpen className="w-3.5 h-3.5 shrink-0 text-[#22C55E]" />
             <span className="font-mono font-extrabold">
-              {isDetailedMode ? `Hướng dẫn (B${guidedStep}/${currentPracticeSteps.length})` : `B${guidedStep}/${currentPracticeSteps.length}`}
+              {isDetailedMode
+                ? t('bot.tab.guideDetailed', { step: guidedStep, total: currentPracticeSteps.length })
+                : t('bot.tab.guideShort', { step: guidedStep, total: currentPracticeSteps.length })}
             </span>
           </button>
         </div>
@@ -666,7 +714,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                   : 'bg-white/90 border-[#C4D5E8]'
               }`}
               role="group"
-              aria-label="Đổi đơn vị đo"
+              aria-label={t('bot.unitAria')}
             >
               <button
                 type="button"
@@ -678,7 +726,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                       ? 'text-slate-300 hover:text-white'
                       : 'text-[#4B6280] hover:text-[#123059]'
                 }`}
-                title="Chuẩn thực hành KHTN THCS: g/cm³ (g, mL)"
+                title={t('bot.unitCgsTitle')}
               >
                 <span>g/cm³</span>
               </button>
@@ -692,7 +740,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                       ? 'text-slate-300 hover:text-white'
                       : 'text-[#4B6280] hover:text-[#123059]'
                 }`}
-                title="Chuẩn Hệ đo lường quốc tế SI: kg/m³ (kg, m³)"
+                title={t('bot.unitSiTitle')}
               >
                 <span>kg/m³ (SI)</span>
               </button>
@@ -704,9 +752,9 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                   ? 'bg-[#162234]/80 border-[#2E476B] text-cyan-300'
                   : 'bg-white/90 border-[#C4D5E8] text-[#1D63E8]'
               }`}
-              title="Đơn vị chuẩn của bài thí nghiệm"
+              title={t('bot.unitStdTitle')}
             >
-              {isThermal ? 'Đơn vị: °C · J · kg · s' : isOptics ? 'Đơn vị: cm · mm' : 'Đơn vị: N · mL'}
+              {isThermal ? t('bot.unitsThm') : isOptics ? t('bot.unitsOpt') : t('bot.unitsArch')}
             </div>
           )}
 
@@ -723,11 +771,11 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                 ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/45 text-amber-300 shadow-xs'
                 : 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-800 shadow-xs'
             }`}
-            title="Tua ngược 5 giây để xem lại lỗi thao tác (ChronoCausal Rewind · Đệm 60s)"
-            aria-label="Tua ngược 5 giây"
+            title={t('bot.rewindTitle')}
+            aria-label={t('bot.rewindAria')}
           >
             <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden md:inline">Tua 5s</span>
+            <span className="hidden md:inline">{t('bot.rewind')}</span>
           </button>
 
           {/* Nút Xuất dữ liệu CSV */}
@@ -739,11 +787,11 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                 ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/50 text-emerald-300 shadow-xs'
                 : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-800 shadow-xs'
             }`}
-            title="Tải xuống bảng kết quả thí nghiệm hiện tại dưới định dạng CSV"
-            aria-label="Xuất dữ liệu"
+            title={t('bot.exportTitle')}
+            aria-label={t('bot.exportAria')}
           >
             <Download className="w-3.5 h-3.5 shrink-0" />
-            <span>Xuất dữ liệu</span>
+            <span>{t('bot.export')}</span>
           </button>
 
 
@@ -767,15 +815,15 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                   ? 'bg-white/5 hover:bg-white/15 border-white/15 text-slate-200'
                   : 'bg-white hover:bg-[#DCE8F8] border-[#C4D5E8] text-[#123059]'
             }`}
-            title={isFullScreen ? 'Thu nhỏ bảng về thanh dưới đáy' : 'Phóng to bảng toàn màn hình'}
-            aria-label={isFullScreen ? 'Thu lại' : 'Toàn màn hình'}
+            title={isFullScreen ? t('bot.fsMinTitle') : t('bot.fsMaxTitle')}
+            aria-label={isFullScreen ? t('bot.fsMin') : t('bot.fsMax')}
           >
             {isFullScreen ? (
               <Minimize2 className="w-3.5 h-3.5 shrink-0" />
             ) : (
               <Maximize2 className="w-3.5 h-3.5 shrink-0" />
             )}
-            <span className="hidden sm:inline">{isFullScreen ? 'Thu lại' : 'Toàn màn hình'}</span>
+            <span className="hidden sm:inline">{isFullScreen ? t('bot.fsMin') : t('bot.fsMax')}</span>
           </button>
 
           <button
@@ -787,10 +835,10 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
               setIsDockCollapsed((v) => !v);
             }}
             className="h-6.5 px-2 rounded-[6px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[11.5px] font-extrabold flex items-center gap-0.5 transition-colors cursor-pointer shadow-xs shrink-0"
-            title={isDockCollapsed ? 'Mở bảng số liệu' : 'Ẩn bảng số liệu'}
-            aria-label={isDockCollapsed ? 'Mở bảng số liệu' : 'Ẩn bảng số liệu'}
+            title={isDockCollapsed ? t('bot.dockOpen') : t('bot.dockHide')}
+            aria-label={isDockCollapsed ? t('bot.dockOpen') : t('bot.dockHide')}
           >
-            <span>{isDockCollapsed ? 'Mở' : 'Ẩn'}</span>
+            <span>{isDockCollapsed ? t('bot.dockOpenShort') : t('bot.dockHideShort')}</span>
             {isDockCollapsed ? (
               <ChevronUp className="w-3.5 h-3.5 text-white" />
             ) : (
@@ -825,7 +873,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                       <span className="truncate">
                         {measuredMassG !== null
                           ? `m = ${formatMass(measuredMassG)} ${massUnit}`
-                          : '1. Cân vật (m)'}
+                          : t('bot.quickWeigh')}
                       </span>
                     </button>
 
@@ -846,7 +894,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                       <span className="truncate">
                         {finalVolumeCm3 !== null
                           ? `V = ${formatVolume(objectVolumeCm3)} ${volUnit}`
-                          : '2. Đo thể tích (V)'}
+                          : t('bot.quickVolume')}
                       </span>
                     </button>
                   </div>
@@ -861,14 +909,14 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                           : 'bg-amber-500 hover:bg-amber-600 text-slate-950'
                       }`}
                     >
-                      <span>{isFlameLit ? '🛑 Tắt đèn cồn' : '🔥 Châm lửa đèn cồn'}</span>
+                      <span>{isFlameLit ? t('bot.quickExtinguish') : t('bot.quickIgnite')}</span>
                     </button>
                     <button
                       type="button"
                       onClick={onQuickCoolWater}
                       className="flex-1 py-1.5 px-2.5 rounded-[7px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 bg-cyan-600 hover:bg-cyan-500 text-white cursor-pointer"
                     >
-                      <span>❄️ Làm nguội (25°C)</span>
+                      <span>{t('bot.quickCool')}</span>
                     </button>
                   </div>
                 ) : isOptics ? (
@@ -878,14 +926,14 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                       onClick={onAssembleOpticalBench}
                       className="flex-1 py-1.5 px-2.5 rounded-[7px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 cursor-pointer"
                     >
-                      <span>⚡ Lắp bộ Thấu kính</span>
+                      <span>{t('bot.quickAssemble')}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => onChangeGuidedStep?.(3)}
                       className="flex-1 py-1.5 px-2.5 rounded-[7px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 bg-[#1D63E8] hover:bg-[#1552C7] text-white cursor-pointer"
                     >
-                      <span>🎯 Lấy nét (d&apos; = 20 cm)</span>
+                      <span>{t('bot.quickFocus')}</span>
                     </button>
                   </div>
                 ) : (
@@ -895,14 +943,14 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                       onClick={() => onChangeGuidedStep?.(2)}
                       className="flex-1 py-1.5 px-2.5 rounded-[7px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 bg-[#1D63E8] hover:bg-[#1552C7] text-white cursor-pointer"
                     >
-                      <span>1. Đo P = 0.65 N</span>
+                      <span>{t('bot.quickMeasureP')}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => onChangeGuidedStep?.(3)}
                       className="flex-1 py-1.5 px-2.5 rounded-[7px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
                     >
-                      <span>2. Nhúng ngập bình tràn</span>
+                      <span>{t('bot.quickImmerse')}</span>
                     </button>
                   </div>
                 )}
@@ -916,12 +964,12 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                           : 'border-[#C4D5E8] text-[#123059] bg-[#E6EEF8]'
                       }`}
                     >
-                      <th className="py-1 px-2 sm:px-2.5 rounded-tl-[6px]">Đại lượng</th>
-                      <th className="py-1 px-1.5 sm:px-2 text-center">Ký hiệu</th>
-                      <th className="py-1 px-2 sm:px-2.5 text-right">Giá trị</th>
-                      <th className="py-1 px-2 sm:px-2.5 text-right">Đơn vị</th>
+                      <th className="py-1 px-2 sm:px-2.5 rounded-tl-[6px]">{t('bot.hdr.qty')}</th>
+                      <th className="py-1 px-1.5 sm:px-2 text-center">{t('bot.hdr.sym')}</th>
+                      <th className="py-1 px-2 sm:px-2.5 text-right">{t('bot.hdr.val')}</th>
+                      <th className="py-1 px-2 sm:px-2.5 text-right">{t('bot.hdr.unit')}</th>
                       <th className="hidden md:table-cell py-1 px-2.5 text-right rounded-tr-[6px]">
-                        ĐCNN / Sai số
+                        {t('bot.hdr.dcnn')}
                       </th>
                     </tr>
                   </thead>
@@ -1022,7 +1070,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-[13px] font-extrabold">Thao tác nhanh:</span>
+                  <span className="text-[13px] font-extrabold">{t('bot.quickActions')}</span>
                   <button
                     type="button"
                     onClick={handleExportCSV}
@@ -1031,10 +1079,10 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                         ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/50 text-emerald-300'
                         : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-800'
                     }`}
-                    title="Xuất bảng kết quả đo ra tệp CSV"
+                    title={t('bot.exportTableTitle')}
                   >
                     <Download className="w-3 h-3 shrink-0" />
-                    <span>Xuất dữ liệu</span>
+                    <span>{t('bot.export')}</span>
                   </button>
                 </div>
                 <div className="space-y-1.5">
@@ -1055,7 +1103,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                         <span className="truncate">
                           {measuredMassG !== null
                             ? `m = ${formatMass(measuredMassG)} ${massUnit}`
-                            : '1. Cân vật (m)'}
+                            : t('bot.quickWeigh')}
                         </span>
                       </button>
 
@@ -1076,7 +1124,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                         <span className="truncate">
                           {finalVolumeCm3 !== null
                             ? `V = ${formatVolume(objectVolumeCm3)} ${volUnit}`
-                            : '2. Đo thể tích (V)'}
+                            : t('bot.quickVolume')}
                         </span>
                       </button>
                     </>
@@ -1091,14 +1139,14 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                             : 'bg-amber-500 hover:bg-amber-600 text-slate-950'
                         }`}
                       >
-                        <span>{isFlameLit ? '🛑 Tắt đèn cồn' : '🔥 Châm lửa đèn cồn'}</span>
+                        <span>{isFlameLit ? t('bot.quickExtinguish') : t('bot.quickIgnite')}</span>
                       </button>
                       <button
                         type="button"
                         onClick={onQuickCoolWater}
                         className="w-full py-1.5 px-2.5 rounded-[7px] text-[13px] font-bold flex items-center justify-center gap-1.5 bg-cyan-600 hover:bg-cyan-500 text-white cursor-pointer"
                       >
-                        <span>❄️ Làm nguội (25°C)</span>
+                        <span>{t('bot.quickCool')}</span>
                       </button>
                     </>
                   ) : isOptics ? (
@@ -1108,14 +1156,14 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                         onClick={onAssembleOpticalBench}
                         className="w-full py-2 px-2.5 rounded-[7px] text-[13px] font-extrabold flex items-center justify-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 cursor-pointer shadow-xs"
                       >
-                        <span>⚡ Lắp bộ Thấu kính</span>
+                        <span>{t('bot.quickAssemble')}</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => onChangeGuidedStep?.(3)}
                         className="w-full py-1.5 px-2.5 rounded-[7px] text-[13px] font-bold flex items-center justify-center gap-1.5 bg-[#1D63E8] hover:bg-[#1552C7] text-white cursor-pointer"
                       >
-                        <span>🎯 Lấy nét (d&apos; = 20 cm)</span>
+                        <span>{t('bot.quickFocus')}</span>
                       </button>
                     </>
                   ) : (
@@ -1125,14 +1173,14 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                         onClick={() => onChangeGuidedStep?.(2)}
                         className="w-full py-1.5 px-2.5 rounded-[7px] text-[13px] font-bold flex items-center justify-center gap-1.5 bg-[#1D63E8] hover:bg-[#1552C7] text-white cursor-pointer"
                       >
-                        <span>1. Đo P = 0.65 N</span>
+                        <span>{t('bot.quickMeasureP')}</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => onChangeGuidedStep?.(3)}
                         className="w-full py-1.5 px-2.5 rounded-[7px] text-[13px] font-bold flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
                       >
-                        <span>2. Nhúng vào bình tràn</span>
+                        <span>{t('bot.quickDip')}</span>
                       </button>
                     </>
                   )}
@@ -1161,35 +1209,35 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                         isDarkMode ? 'text-slate-300' : 'text-[#4B6280]'
                       }`}
                     >
-                      Định luật bảo toàn năng lượng & Truyền nhiệt
+                      {t('bot.f.thmSub')}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 flex-1 w-full text-[13.5px]">
                     <div className={`p-2.5 rounded-[9px] border ${isDarkMode ? 'bg-[#162234] border-[#263854]' : 'bg-white border-[#C4D5E8]'}`}>
                       <div className="font-extrabold text-[14.5px] flex items-center gap-1.5">
-                        <MathFormula math="m = 0{,}10\text{ kg}" className="text-[#3B82F6]" /> — Khối lượng nước
+                        <MathFormula math="m = 0{,}10\text{ kg}" className="text-[#3B82F6]" /> — {t('bot.f.thmMass')}
                       </div>
                       <p className={`text-[12.5px] mt-1 ${isDarkMode ? 'text-slate-300' : 'text-[#4B6280]'}`}>
-                        Khối lượng nước trong cốc thủy tinh chịu nhiệt (<MathFormula math="100\text{ mL} = 0{,}10\text{ kg}" />).
+                        {t('bot.f.thmMassA')}<MathFormula math="100\text{ mL} = 0{,}10\text{ kg}" />{t('bot.f.thmMassB')}
                       </p>
                     </div>
 
                     <div className={`p-2.5 rounded-[9px] border ${isDarkMode ? 'bg-[#162234] border-[#263854]' : 'bg-white border-[#C4D5E8]'}`}>
                       <div className="font-extrabold text-[14.5px] flex items-center gap-1.5">
-                        <MathFormula math="c = 4184\text{ J/(kg}\cdot\text{K)}" className="text-[#00BCEB]" /> — Nhiệt dung riêng
+                        <MathFormula math="c = 4184\text{ J/(kg}\cdot\text{K)}" className="text-[#00BCEB]" /> — {t('bot.f.thmC')}
                       </div>
                       <p className={`text-[12.5px] mt-1 ${isDarkMode ? 'text-slate-300' : 'text-[#4B6280]'}`}>
-                        Nhiệt lượng cần cung cấp để 1 kg nước tăng thêm 1 °C.
+                        {t('bot.f.thmCDesc')}
                       </p>
                     </div>
 
                     <div className={`p-2.5 rounded-[9px] border ${isDarkMode ? 'bg-[#162234] border-[#263854]' : 'bg-white border-[#C4D5E8]'}`}>
                       <div className="font-extrabold text-[14.5px] flex items-center gap-1.5">
-                        <MathFormula math="\Delta T = T_2 - T_1" className="text-emerald-400" /> — Độ tăng nhiệt độ
+                        <MathFormula math="\Delta T = T_2 - T_1" className="text-emerald-400" /> — {t('bot.f.thmDt')}
                       </div>
                       <p className={`text-[12.5px] mt-1 ${isDarkMode ? 'text-slate-300' : 'text-[#4B6280]'}`}>
-                        Hiệu số nhiệt độ đọc trên nhiệt kế (<MathFormula math="T_{\text{soi}} = 100{,}0^\circ\text{C}" /> ở 1 atm).
+                        {t('bot.f.thmDtA')}<MathFormula math="T_{\text{soi}} = 100{,}0^\circ\text{C}" />{t('bot.f.thmDtB')}
                       </p>
                     </div>
                   </div>
@@ -1211,35 +1259,35 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                         isDarkMode ? 'text-slate-300' : 'text-[#4B6280]'
                       }`}
                     >
-                      Khi ảnh thật rõ nét cao bằng vật: <MathFormula math="d = d' = 2f" />
+                      {t('bot.f.optSubA')}<MathFormula math="d = d' = 2f" />
                     </span>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 flex-1 w-full text-[13.5px]">
                     <div className={`p-2.5 rounded-[9px] border ${isDarkMode ? 'bg-[#162234] border-[#263854]' : 'bg-white border-[#C4D5E8]'}`}>
                       <div className="font-extrabold text-[14.5px] flex items-center gap-1.5">
-                        <MathFormula math="d" className="text-[#3B82F6]" /> — Khoảng cách vật (cm)
+                        <MathFormula math="d" className="text-[#3B82F6]" /> — {t('bot.f.optD')}
                       </div>
                       <p className={`text-[12.5px] mt-1 ${isDarkMode ? 'text-slate-300' : 'text-[#4B6280]'}`}>
-                        Khoảng cách từ vật sáng chữ F đến quang tâm O của thấu kính.
+                        {t('bot.f.optDDesc')}
                       </p>
                     </div>
 
                     <div className={`p-2.5 rounded-[9px] border ${isDarkMode ? 'bg-[#162234] border-[#263854]' : 'bg-white border-[#C4D5E8]'}`}>
                       <div className="font-extrabold text-[14.5px] flex items-center gap-1.5">
-                        <MathFormula math="d'" className="text-[#00BCEB]" /> — Khoảng cách ảnh (cm)
+                        <MathFormula math="d'" className="text-[#00BCEB]" /> — {t('bot.f.optDp')}
                       </div>
                       <p className={`text-[12.5px] mt-1 ${isDarkMode ? 'text-slate-300' : 'text-[#4B6280]'}`}>
-                        Khoảng cách từ màn chắn hứng ảnh nét đến thấu kính.
+                        {t('bot.f.optDpDesc')}
                       </p>
                     </div>
 
                     <div className={`p-2.5 rounded-[9px] border ${isDarkMode ? 'bg-[#162234] border-[#263854]' : 'bg-white border-[#C4D5E8]'}`}>
                       <div className="font-extrabold text-[14.5px] flex items-center gap-1.5">
-                        <MathFormula math="f" className="text-emerald-400" /> — Tiêu cự (cm)
+                        <MathFormula math="f" className="text-emerald-400" /> — {t('bot.f.optF')}
                       </div>
                       <p className={`text-[12.5px] mt-1 ${isDarkMode ? 'text-slate-300' : 'text-[#4B6280]'}`}>
-                        Thấu kính hội tụ có <MathFormula math="f > 0" /> (+10 cm trong bộ thí nghiệm KHTN 9).
+                        {t('bot.f.optFA')}<MathFormula math="f > 0" />{t('bot.f.optFB')}
                       </p>
                     </div>
                   </div>
@@ -1261,35 +1309,35 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                         isDarkMode ? 'text-slate-300' : 'text-[#4B6280]'
                       }`}
                     >
-                      Lực đẩy Archimedes bằng trọng lượng phần nước bị chiếm chỗ
+                      {t('bot.f.archSub')}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 flex-1 w-full text-[13.5px]">
                     <div className={`p-2.5 rounded-[9px] border ${isDarkMode ? 'bg-[#162234] border-[#263854]' : 'bg-white border-[#C4D5E8]'}`}>
                       <div className="font-extrabold text-[14.5px] flex items-center gap-1.5">
-                        <MathFormula math="P" className="text-[#3B82F6]" /> — Trọng lượng không khí (N)
+                        <MathFormula math="P" className="text-[#3B82F6]" /> — {t('bot.f.archP')}
                       </div>
                       <p className={`text-[12.5px] mt-1 ${isDarkMode ? 'text-slate-300' : 'text-[#4B6280]'}`}>
-                        Đo bằng lực kế khi treo vật tự do ngoài không khí.
+                        {t('bot.f.archPDesc')}
                       </p>
                     </div>
 
                     <div className={`p-2.5 rounded-[9px] border ${isDarkMode ? 'bg-[#162234] border-[#263854]' : 'bg-white border-[#C4D5E8]'}`}>
                       <div className="font-extrabold text-[14.5px] flex items-center gap-1.5">
-                        <MathFormula math="F" className="text-[#00BCEB]" /> — Lực kế khi nhúng nước (N)
+                        <MathFormula math="F" className="text-[#00BCEB]" /> — {t('bot.f.archF')}
                       </div>
                       <p className={`text-[12.5px] mt-1 ${isDarkMode ? 'text-slate-300' : 'text-[#4B6280]'}`}>
-                        Số chỉ giảm vì nước tác dụng lực đẩy thẳng đứng hướng lên.
+                        {t('bot.f.archFDesc')}
                       </p>
                     </div>
 
                     <div className={`p-2.5 rounded-[9px] border ${isDarkMode ? 'bg-[#162234] border-[#263854]' : 'bg-white border-[#C4D5E8]'}`}>
                       <div className="font-extrabold text-[14.5px] flex items-center gap-1.5">
-                        <MathFormula math="F_A" className="text-emerald-400" /> — Lực đẩy Archimedes (N)
+                        <MathFormula math="F_A" className="text-emerald-400" /> — {t('bot.f.archFa')}
                       </div>
                       <p className={`text-[12.5px] mt-1 ${isDarkMode ? 'text-slate-300' : 'text-[#4B6280]'}`}>
-                        Độ chênh lệch <MathFormula math="F_A = P - F" /> chính bằng <MathFormula math="d \cdot V" />.
+                        {t('bot.f.archFaA')}<MathFormula math="F_A = P - F" />{t('bot.f.archFaB')}<MathFormula math="d \cdot V" />{t('bot.f.archFaC')}
                       </p>
                     </div>
                   </div>
@@ -1311,7 +1359,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                         isDarkMode ? 'text-slate-300' : 'text-[#4B6280]'
                       }`}
                     >
-                      <MathFormula math="V = V_2 - V_1" /> (bình chia độ / bình tràn)
+                      <MathFormula math="V = V_2 - V_1" /> {t('bot.f.densSub')}
                     </span>
                   </div>
 
@@ -1324,14 +1372,14 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                       }`}
                     >
                       <div className="font-extrabold text-[15.5px] flex items-center gap-1.5">
-                        <MathFormula math="m" className="text-[#3B82F6]" /> — Khối lượng ({massUnit})
+                        <MathFormula math="m" className="text-[#3B82F6]" /> — {t('bot.f.massLabel', { unit: massUnit })}
                       </div>
                       <p
                         className={`text-[13px] mt-1 ${
                           isDarkMode ? 'text-slate-300' : 'text-[#4B6280]'
                         }`}
                       >
-                        Đo bằng cân điện tử sau khi bấm <strong>Trừ bì (TARE)</strong> về 0,00 g.
+                        {t('bot.f.massA')}<strong>{t('bot.f.tare')}</strong>{t('bot.f.massB')}
                       </p>
                     </div>
 
@@ -1343,14 +1391,14 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                       }`}
                     >
                       <div className="font-extrabold text-[15.5px] flex items-center gap-1.5">
-                        <MathFormula math="V" className="text-[#00BCEB]" /> — Thể tích ({volUnit})
+                        <MathFormula math="V" className="text-[#00BCEB]" /> — {t('bot.f.volLabel', { unit: volUnit })}
                       </div>
                       <p
                         className={`text-[13px] mt-1 ${
                           isDarkMode ? 'text-slate-300' : 'text-[#4B6280]'
                         }`}
                       >
-                        Phần nước dâng lên khi nhúng ngập vật rắn.
+                        {t('bot.f.volDesc')}
                       </p>
                     </div>
 
@@ -1362,15 +1410,24 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                       }`}
                     >
                       <div className="font-extrabold text-[15.5px] flex items-center gap-1.5">
-                        <MathFormula math="\rho" className="text-emerald-400" /> — KLR ({densityUnit})
+                        <MathFormula math="\rho" className="text-emerald-400" /> — {t('bot.f.rhoLabel', { unit: densityUnit })}
                       </div>
                       <p
                         className={`text-[13px] mt-1 ${
                           isDarkMode ? 'text-slate-300' : 'text-[#4B6280]'
                         }`}
                       >
-                        Khối lượng 1 đơn vị thể tích (<MathFormula math="1\text{ g/cm}^3 = 1000\text{ kg/m}^3" />).
+                        {t('bot.f.rhoA')}<MathFormula math="1\text{ g/cm}^3 = 1000\text{ kg/m}^3" />{t('bot.f.rhoB')}
                       </p>
+                      {densityGum && (
+                        <p
+                          className={`text-[13px] mt-1 font-semibold ${
+                            isDarkMode ? 'text-emerald-300' : 'text-[#047857]'
+                          }`}
+                        >
+                          {t('bot.f.gumNote', { text: densityGum.fullText })}
+                        </p>
+                      )}
                     </div>
                   </div>
                 </>
@@ -1384,25 +1441,25 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
               {isThermal ? (
                 <div className="space-y-2 text-[14.5px] flex-1">
                   <div className="font-extrabold text-[16px] text-amber-300">
-                    Quy tắc sử dụng & đọc số chỉ Nhiệt kế thủy tinh KHTN 8
+                    {t('bot.guide.thmTitle')}
                   </div>
                   <p className={isDarkMode ? 'text-slate-200 leading-relaxed' : 'text-[#4B6280] leading-relaxed'}>
-                    • <strong>Độ sâu nhúng nhiệt kế:</strong> Bầu cảm nhiệt phải chìm hoàn toàn trong lòng khối nước, <em>tuyệt đối không chạm đáy hoặc thành cốc</em> để tránh đo sai nhiệt độ của ngọn lửa đèn cồn.
+                    • <strong>{t('bot.guide.thmDepth')}</strong> {t('bot.guide.thmDepthA')}<em>{t('bot.guide.thmDepthEm')}</em>{t('bot.guide.thmDepthB')}
                   </p>
                   <p className={isDarkMode ? 'text-slate-200 leading-relaxed' : 'text-[#4B6280] leading-relaxed'}>
-                    • <strong>Quy tắc đọc vạch:</strong> Đặt mắt ngang bằng đỉnh cột chất lỏng chỉ nhiệt, đọc theo vạch gần nhất (ĐCNN: 1,0 °C, Sai số dụng cụ: ±0,5 °C).
+                    • <strong>{t('bot.guide.thmRead')}</strong> {t('bot.guide.thmReadBody')}
                   </p>
                 </div>
               ) : isOptics ? (
                 <div className="space-y-2 text-[14.5px] flex-1">
                   <div className="font-extrabold text-[16px] text-cyan-300">
-                    Quy tắc ngắm chừng & đo khoảng cách trên Giá quang học
+                    {t('bot.guide.optTitle')}
                   </div>
                   <p className={isDarkMode ? 'text-slate-200 leading-relaxed' : 'text-[#4B6280] leading-relaxed'}>
-                    • <strong>Đọc tọa độ vạch:</strong> Đọc kim chỉ vạch của đế trượt chữ U trên thước ray 90 cm (ĐCNN: 1 mm). Khoảng cách <MathFormula math="d = |x_{\text{kinh}} - x_{\text{vat}}|" />.
+                    • <strong>{t('bot.guide.optRead')}</strong> {t('bot.guide.optReadA')}<MathFormula math="d = |x_{\text{kinh}} - x_{\text{vat}}|" />{t('bot.guide.optReadB')}
                   </p>
                   <p className={isDarkMode ? 'text-slate-200 leading-relaxed' : 'text-[#4B6280] leading-relaxed'}>
-                    • <strong>Tiêu chuẩn ảnh thật rõ nét:</strong> Khi dịch chuyển màn chắn, dừng lại đúng vị trí viền chữ F tương phản sắc nét nhất, không có quầng sáng nhòe.
+                    • <strong>{t('bot.guide.optSharp')}</strong> {t('bot.guide.optSharpBody')}
                   </p>
                 </div>
               ) : (
@@ -1417,7 +1474,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                     <svg
                       viewBox="0 0 120 130"
                       className="w-full h-full"
-                      aria-label="Minh họa đọc đáy mặt khum"
+                      aria-label={t('bot.guide.meniscusAria')}
                     >
                       <rect
                         x="22"
@@ -1475,28 +1532,28 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                         fontWeight="bold"
                         fontFamily="sans-serif"
                       >
-                        Đúng
+                        {t('bot.guide.meniscusOk')}
                       </text>
                     </svg>
                   </div>
 
                   <div className="space-y-1.5 text-[14.5px]">
                     <div className="font-extrabold text-[16px]">
-                      Quy tắc đọc mặt khum & ĐCNN
+                      {t('bot.guide.meniscusTitle')}
                     </div>
                     <p
                       className={
                         isDarkMode ? 'text-slate-200 leading-relaxed' : 'text-[#4B6280] leading-relaxed'
                       }
                     >
-                      • <strong>Đọc mặt khum:</strong> Đặt mắt ngang <strong>đáy mặt khum lõm</strong>, đọc theo vạch chia gần nhất.
+                      • <strong>{t('bot.guide.meniscusRead')}</strong> {t('bot.guide.meniscusA')}<strong>{t('bot.guide.meniscusEm')}</strong>{t('bot.guide.meniscusB')}
                     </p>
                     <p
                       className={
                         isDarkMode ? 'text-slate-200 leading-relaxed' : 'text-[#4B6280] leading-relaxed'
                       }
                     >
-                      • <strong>ĐCNN & Sai số:</strong> ĐCNN là hiệu 2 vạch liên tiếp (ống đong: 1,0 mL). ĐCNN cho biết độ phân giải đọc vạch.
+                      • <strong>{t('bot.guide.meniscusDcnn')}</strong> {t('bot.guide.meniscusDcnnBody')}
                     </p>
                   </div>
                 </>
@@ -1579,10 +1636,10 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                         ? 'opacity-30 cursor-not-allowed bg-slate-800 text-slate-500 border-slate-700'
                         : 'bg-slate-800 hover:bg-slate-700 text-sky-300 hover:text-white border-sky-500/40 cursor-pointer'
                     }`}
-                    title="Quay về bước trước (⟲)"
+                    title={t('bot.nav.prevTitle')}
                   >
                     <RotateCcw className="w-3.5 h-3.5 stroke-[2.4]" />
-                    <span>Bước trước</span>
+                    <span>{t('bot.nav.prev')}</span>
                   </button>
 
                   <button
@@ -1595,12 +1652,12 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                       )
                     }
                     className="px-3.5 py-1.5 rounded-[8px] bg-[#1D63E8] hover:bg-[#1552C7] text-white text-[13px] font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
-                    title={guidedStep < currentPracticeSteps.length ? `Tiến tới Bước ${guidedStep + 1} (⟳)` : 'Làm lại từ Bước 1 (⟳)'}
+                    title={guidedStep < currentPracticeSteps.length ? t('bot.nav.nextTitle', { step: guidedStep + 1 }) : t('bot.nav.restartTitle')}
                   >
                     <span>
                       {guidedStep < currentPracticeSteps.length
-                        ? `Sang Bước ${guidedStep + 1}`
-                        : 'Làm lại từ Bước 1'}
+                        ? t('bot.nav.next', { step: guidedStep + 1 })
+                        : t('bot.nav.restart')}
                     </span>
                     <RotateCw className="w-3.5 h-3.5 stroke-[2.4]" />
                   </button>

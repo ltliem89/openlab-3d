@@ -8,6 +8,7 @@ import {
   PREINSTALLED_LIBRARY_REAL_PHOTOS,
 } from '../../three-runtime/EquipmentImagePreviewController';
 import { labSoundEngine } from '../../three-runtime/LabSoundEngine';
+import { translate, useLanguage } from '../../i18n/LanguageContext';
 import {
   Search,
   Plus,
@@ -67,61 +68,63 @@ interface StudentEquipmentSidebarProps {
 
 const REFERENCE_CATEGORIES: Array<{
   id: ReferenceLibraryCategoryId;
-  label: string;
+  key: string;
 }> = [
-  { id: 'all', label: 'Tất cả (40)' },
-  { id: 'optical-equipment', label: 'Quang học' },
-  { id: 'electrical-equipment', label: 'Điện & Điện từ' },
-  { id: 'chemical-apparatus', label: 'Hoá học' },
-  { id: 'biology-microscopy', label: 'Sinh học' },
-  { id: 'mass-measurement', label: 'Đo khối lượng' },
-  { id: 'volume-measurement', label: 'Đo thể tích' },
-  { id: 'force-measurement', label: 'Cơ học' },
-  { id: 'thermal-equipment', label: 'Nhiệt học' },
-  { id: 'specimens', label: 'Vật mẫu' },
+  { id: 'all', key: 'side.cat.all' },
+  { id: 'optical-equipment', key: 'side.cat.optical' },
+  { id: 'electrical-equipment', key: 'side.cat.electrical' },
+  { id: 'chemical-apparatus', key: 'side.cat.chemical' },
+  { id: 'biology-microscopy', key: 'side.cat.biology' },
+  { id: 'mass-measurement', key: 'side.cat.mass' },
+  { id: 'volume-measurement', key: 'side.cat.volume' },
+  { id: 'force-measurement', key: 'side.cat.force' },
+  { id: 'thermal-equipment', key: 'side.cat.thermal' },
+  { id: 'specimens', key: 'side.cat.specimens' },
 ];
 
-const SHORT_VI_NAMES: Record<string, string> = {
-  'OL3D-EQP-BAL-0001': 'Cân điện tử',
-  'OL3D-EQP-CYL-0001': 'Ống đong 100 ml',
-  'OL3D-EQP-OVF-0001': 'Bình tràn',
-  'OL3D-EQP-BKR-0001': 'Cốc 250 ml',
-  'OL3D-EQP-SLD-0001': 'Trụ kim loại',
-  'OL3D-EQP-DYN-0001': 'Lực kế 5 N',
-  'OL3D-EQP-CAL-0001': 'Thước cặp',
-  'OL3D-EQP-WGT-0001': 'Quả cân 50 g',
-  'OL3D-EQP-SPH-0001': 'Bi thép',
-  'OL3D-EQP-BLK-0001': 'Khối đồng',
-  'OL3D-EQP-HLW-0001': 'Trụ rỗng',
-  'OL3D-EQP-FLK-0001': 'Bình tam giác',
-  'OL3D-EQP-STD-0001': 'Giá đỡ',
-  'OL3D-EQP-OBN-0001': '(5) Giá quang học',
-  'OL3D-EQP-OLP-0001': '(1) Đèn chiếu sáng',
-  'OL3D-EQP-FOB-0001': '(2) Vật sáng chữ F',
-  'OL3D-EQP-OPT-0001': '(3) Thấu kính (+10)',
-  'OL3D-EQP-SCR-0001': '(4) Màn chắn ảnh',
-  'OL3D-EQP-PSU-0001': '(6) Nguồn điện 12V',
-  'OL3D-EQP-LBX-0001': 'Hộp 6 Thấu kính',
-  'OL3D-EQP-THM-0001': 'Nhiệt kế',
-  'OL3D-EQP-LSR-0001': 'Đèn Laser',
-  'OL3D-EQP-SLB-0001': 'Bản bán trụ',
-  'OL3D-EQP-PRM-0001': 'Lăng kính',
-  'OL3D-EQP-MAG-0001': 'Kính lúp 5x',
-  'OL3D-EQP-GLV-0001': 'Điện kế',
-  'OL3D-EQP-DMM-0001': 'Đồng hồ đa năng',
-  'OL3D-EQP-COIL-0001': 'Cuộn cảm ứng',
-  'OL3D-EQP-DSH-0001': 'Bát sứ & Đèn',
-  'OL3D-EQP-SEP-0001': 'Phễu chiết',
-  'OL3D-EQP-DST-0001': 'Bộ chưng cất',
-  'OL3D-EQP-MIC-0001': 'Kính hiển vi',
-  'OL3D-EQP-DNA-0001': 'Mô hình DNA',
-  'OL3D-EQP-WDP-1000': 'Bình cấp nước',
-  'OL3D-EQP-LEV-0001': 'Bộ đòn bẩy',
-  'OL3D-EQP-HYD-0001': 'Bình thông nhau',
-  'OL3D-EQP-ALC-0001': 'Đèn cồn',
-  'OL3D-EQP-STW-0001': 'Đồng hồ bấm giây',
-  'OL3D-EQP-RLR-0001': 'Thước dẹt 30 cm',
-  'OL3D-EQP-TUB-0001': 'Ống nghiệm',
+// Vong 8 (B.6): ten ngan hien thi theo ngon ngu (chuoi o bang i18n side.short.*).
+// Map chi giu assetId -> khoa (khong chua tieng Viet); ten day du lay tu catalog name[lang].
+const SHORT_KEY: Record<string, string> = {
+  'OL3D-EQP-BAL-0001': 'bal',
+  'OL3D-EQP-CYL-0001': 'cyl',
+  'OL3D-EQP-OVF-0001': 'ovf',
+  'OL3D-EQP-BKR-0001': 'bkr',
+  'OL3D-EQP-SLD-0001': 'sld',
+  'OL3D-EQP-DYN-0001': 'dyn',
+  'OL3D-EQP-CAL-0001': 'cal',
+  'OL3D-EQP-WGT-0001': 'wgt',
+  'OL3D-EQP-SPH-0001': 'sph',
+  'OL3D-EQP-BLK-0001': 'blk',
+  'OL3D-EQP-HLW-0001': 'hlw',
+  'OL3D-EQP-FLK-0001': 'flk',
+  'OL3D-EQP-STD-0001': 'std',
+  'OL3D-EQP-OBN-0001': 'obn',
+  'OL3D-EQP-OLP-0001': 'olp',
+  'OL3D-EQP-FOB-0001': 'fob',
+  'OL3D-EQP-OPT-0001': 'opt',
+  'OL3D-EQP-SCR-0001': 'scr',
+  'OL3D-EQP-PSU-0001': 'psu',
+  'OL3D-EQP-LBX-0001': 'lbx',
+  'OL3D-EQP-THM-0001': 'thm',
+  'OL3D-EQP-LSR-0001': 'lsr',
+  'OL3D-EQP-SLB-0001': 'slb',
+  'OL3D-EQP-PRM-0001': 'prm',
+  'OL3D-EQP-MAG-0001': 'mag',
+  'OL3D-EQP-GLV-0001': 'glv',
+  'OL3D-EQP-DMM-0001': 'dmm',
+  'OL3D-EQP-COIL-0001': 'coil',
+  'OL3D-EQP-DSH-0001': 'dsh',
+  'OL3D-EQP-SEP-0001': 'sep',
+  'OL3D-EQP-DST-0001': 'dst',
+  'OL3D-EQP-MIC-0001': 'mic',
+  'OL3D-EQP-DNA-0001': 'dna',
+  'OL3D-EQP-WDP-1000': 'wdp',
+  'OL3D-EQP-LEV-0001': 'lev',
+  'OL3D-EQP-HYD-0001': 'hyd',
+  'OL3D-EQP-ALC-0001': 'alc',
+  'OL3D-EQP-STW-0001': 'stw',
+  'OL3D-EQP-RLR-0001': 'rlr',
+  'OL3D-EQP-TUB-0001': 'tub',
 };
 
 export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = ({
@@ -147,6 +150,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
   onSelectExperiment,
   onAssembleOpticalBench,
 }) => {
+  const { lang, t } = useLanguage();
   const [localSearch, setLocalSearch] = useState('');
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const search = searchQuery !== undefined ? searchQuery : localSearch;
@@ -234,16 +238,15 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
   const filtered = sortedAssets.filter((asset) => {
     if (search.trim() !== '') {
       const q = search.trim().toLowerCase();
-      const shortName = (SHORT_VI_NAMES[asset.assetId] || '').toLowerCase();
       const inTextbook =
         asset.textbookRef?.lesson.toLowerCase().includes(q) ||
         asset.textbookRef?.chapter.toLowerCase().includes(q) ||
         asset.textbookRef?.standardFunction.toLowerCase().includes(q);
       if (
         !asset.name.vi.toLowerCase().includes(q) &&
-        !shortName.includes(q) &&
+        !asset.name.en.toLowerCase().includes(q) &&
         !inTextbook &&
-        !asset.tags.some((t) => t.toLowerCase().includes(q))
+        !asset.tags.some((tag) => tag.toLowerCase().includes(q))
       ) {
         return false;
       }
@@ -306,8 +309,8 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
             type="button"
             onClick={onToggleCollapse}
             className="w-8 h-8 rounded-[7px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white flex flex-col items-center justify-center transition-colors cursor-pointer shadow-xs"
-            title={`Mở thanh công cụ danh mục thiết bị (${assets.length})`}
-            aria-label="Mở danh mục thiết bị"
+            title={t('side.expandTitle', { count: assets.length })}
+            aria-label={t('side.expandAria')}
           >
             <PanelLeftOpen className="w-3.5 h-3.5" />
             <span className="text-[9px] font-extrabold leading-none mt-0.5">
@@ -323,7 +326,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
 
   return (
     <aside
-      aria-label="Danh mục thiết bị thí nghiệm"
+      aria-label={t('side.aria')}
       className={`fixed inset-0 z-40 w-full md:static md:z-20 md:w-[274px] lg:w-[292px] md:border md:rounded-[12px] p-3.5 safe-bottom flex flex-col h-full shrink-0 select-none transition-colors ${
         isDarkMode
           ? 'bg-[#071326] md:border-[#41D9F5]/25 text-[#E8F2FF] shadow-[0_8px_28px_rgba(3,8,20,0.5)]'
@@ -335,7 +338,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="text-base shrink-0">🧪</span>
           <span className="text-[13.5px] font-black tracking-tight truncate">
-            Kho thiết bị KHTN
+            {t('side.title')}
           </span>
           <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold bg-[#1E6BFF]/20 border border-[#38BDF8]/40 text-[#38BDF8] shrink-0">
             {assets.length}
@@ -346,11 +349,11 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
           type="button"
           onClick={onToggleCollapse}
           className="h-7 px-2 rounded-[6px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[12px] font-extrabold flex items-center gap-1 transition-colors cursor-pointer shrink-0 shadow-xs"
-          title="Thu gọn danh mục thiết bị"
-          aria-label="Thu gọn danh mục thiết bị"
+          title={t('side.collapseTitle')}
+          aria-label={t('side.collapseTitle')}
         >
           <PanelLeftClose className="w-3.5 h-3.5 text-white shrink-0" />
-          <span>Ẩn</span>
+          <span>{t('side.hide')}</span>
         </button>
       </div>
 
@@ -375,7 +378,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
               setIsSearchFocused(false);
             }
           }}
-          placeholder="Tìm dụng cụ, bài học..."
+          placeholder={t('side.searchPh')}
           className={`w-full border-[1.5px] rounded-[9px] pl-9 pr-8 py-2 md:py-1.5 text-[15px] md:text-[14.5px] font-extrabold focus:outline-none focus:border-[#1D63E8] transition-colors ${
             isDarkMode
               ? 'bg-[#050B18] border-[#41D9F5]/35 focus:border-[#41D9F5] text-[#E8F2FF] placeholder:text-[#A8BCD5]/75'
@@ -391,7 +394,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                 ? 'bg-[#10223D] text-[#E8F2FF] hover:bg-[#4D8DFF]'
                 : 'bg-[#C4D7EE] text-[#051630] hover:bg-[#A6C2E5]'
             }`}
-            title="Xóa tìm kiếm"
+            title={t('side.clearSearch')}
           >
             <X className="w-3 h-3 stroke-[2.6]" />
           </button>
@@ -409,7 +412,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
             <div className="flex items-center justify-between px-1.5 pb-1.5 mb-1 border-b border-slate-400/25">
               <span className="text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1">
                 <Clock className="w-3 h-3 text-[#1E6BFF]" />
-                Tìm kiếm gần đây ({recentSearches.slice(0, 5).length})
+                {t('side.recent', { count: recentSearches.slice(0, 5).length })}
               </span>
               {onClearRecentSearches && (
                 <button
@@ -420,7 +423,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                   }}
                   className="text-[11px] font-extrabold text-rose-500 hover:underline cursor-pointer"
                 >
-                  Xóa hết
+                  {t('side.clearAll')}
                 </button>
               )}
             </div>
@@ -456,7 +459,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                         onRemoveRecentSearch(term);
                       }}
                       className="p-0.5 rounded hover:bg-rose-500/20 text-rose-500 cursor-pointer ml-1"
-                      title="Xóa từ khóa này"
+                      title={t('side.removeTerm')}
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -485,14 +488,10 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                 isDarkMode ? 'text-[#41D9F5]' : 'text-[#0B3A7D]'
               }`}
               title={
-                isQuickExperimentsOpen
-                  ? 'Thu gọn danh sách bài thực hành xếp sẵn'
-                  : 'Mở chọn nhanh các bài thực hành SGK (Hiển vi, Thấu kính, KLR, Bình tràn, Nhiệt)'
+                isQuickExperimentsOpen ? t('side.expOpenTitle') : t('side.expCloseTitle')
               }
             >
-              <span className="truncate">
-                📖 Bài thực hành (Xếp sẵn)
-              </span>
+              <span className="truncate">{t('side.expLabel')}</span>
               <ChevronDown
                 className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
                   isQuickExperimentsOpen ? 'rotate-180' : ''
@@ -505,9 +504,9 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                   type="button"
                   onClick={onAssembleOpticalBench}
                   className="px-2 py-0.5 rounded-[5px] bg-amber-500 hover:bg-amber-600 text-slate-950 text-[10.5px] font-extrabold shadow-2xs transition-colors cursor-pointer shrink-0"
-                  title="Tự động lắp ráp 7 chi tiết thành Bộ thí nghiệm Thấu kính hoàn chỉnh trên bàn"
+                  title={t('side.assembleTitle')}
                 >
-                  ⚡ Lắp bộ 8.12
+                  {t('side.assemble')}
                 </button>
               )}
           </div>
@@ -520,11 +519,11 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                   window.dispatchEvent(new CustomEvent('openlab:open-microscope'));
                 }}
                 className="col-span-2 px-2.5 py-1.5 rounded-[7px] text-[12px] font-black text-left leading-tight border transition-all cursor-pointer flex items-center justify-between shadow-xs bg-gradient-to-r from-[#0B1930] via-[#10223D] to-[#1E1B4B] border-[#9B83FF]/75 text-[#E8F2FF] hover:border-[#41D9F5]"
-                title="Mở buồng quan sát Kính hiển vi quang học 3D với 8 tiêu bản chuẩn KHTN THCS"
+                title={t('side.microTitle')}
               >
                 <span className="flex items-center gap-1.5">
                   <span className="text-sm">🔬</span>
-                  <span>Soi Kính hiển vi 3D (8 Mẫu vật KHTN)</span>
+                  <span>{t('side.microLabel')}</span>
                 </span>
                 <ChevronRight className="w-4 h-4 text-[#41D9F5]" />
               </button>
@@ -541,9 +540,9 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                       ? 'bg-[#10223D] hover:bg-[#19335A] text-[#E8F2FF] border-[#41D9F5]/25'
                       : 'bg-white hover:bg-[#EBF2FA] text-[#051630] border-[#9BBBE0]'
                 }`}
-                title="Chọn bài Lắp ráp & Khảo sát Thấu kính (Hình 8.12): 7 chi tiết bộ thí nghiệm sẽ có sẵn trên Kệ trưng bày"
+                title={t('side.lensTitle')}
               >
-                🔬 Bài 8–9: Bộ Thấu kính (Hình 8.12)
+                {t('side.lensLabel')}
               </button>
               <button
                 type="button"
@@ -559,9 +558,9 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                       ? 'bg-[#10223D] hover:bg-[#19335A] text-[#E8F2FF] border-[#41D9F5]/25'
                       : 'bg-white hover:bg-[#EBF2FA] text-[#051630] border-[#9BBBE0]'
                 }`}
-                title="Chọn bài Đo khối lượng riêng của vật rắn"
+                title={t('side.densityTitle')}
               >
-                ⚖️ Bài 14: Đo Khối lượng riêng
+                {t('side.densityLabel')}
               </button>
               <button
                 type="button"
@@ -576,9 +575,9 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                       ? 'bg-[#10223D] hover:bg-[#19335A] text-[#E8F2FF] border-[#41D9F5]/25'
                       : 'bg-white hover:bg-[#EBF2FA] text-[#051630] border-[#9BBBE0]'
                 }`}
-                title="Chọn bài Đo thể tích vật rắn bằng Bình tràn & Lực đẩy Archimedes"
+                title={t('side.displTitle')}
               >
-                ⚓ Bài 15: Bình tràn & Ác-si-mét
+                {t('side.displLabel')}
               </button>
               <button
                 type="button"
@@ -593,9 +592,9 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                       ? 'bg-[#10223D] hover:bg-[#19335A] text-[#E8F2FF] border-[#41D9F5]/25'
                       : 'bg-white hover:bg-[#EBF2FA] text-[#051630] border-[#9BBBE0]'
                 }`}
-                title="Chọn bài Khảo sát Truyền nhiệt, Đo nhiệt độ sôi & Bảo toàn năng lượng"
+                title={t('side.thermalTitle')}
               >
-                🔥 Bài 27: Đo Nhiệt độ sôi & Q
+                {t('side.thermalLabel')}
               </button>
             </div>
           )}
@@ -617,10 +616,15 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
               setActiveCategory(catId);
               const cat = REFERENCE_CATEGORIES.find((c) => c.id === catId);
               if (cat && onSelectCategoryTopic) {
-                onSelectCategoryTopic(cat.id, cat.label);
+                // labelVi cho callback (giu tieng Viet nhu hop dong cu);
+                // hien thi tren UI dung t(cat.key).
+                onSelectCategoryTopic(
+                  cat.id,
+                  translate('vi', cat.key, cat.id === 'all' ? { count: assets.length } : undefined),
+                );
               }
             }}
-            aria-label="Lọc theo lĩnh vực KHTN"
+            aria-label={t('side.filterAria')}
             className={`w-full pl-8 pr-7 py-1.5 rounded-[8px] text-[12.5px] font-extrabold border-[1.5px] cursor-pointer focus:outline-none appearance-none transition-colors ${
               isDarkMode
                 ? 'bg-[#0B1930] border-[#41D9F5]/35 text-[#E8F2FF] focus:border-[#41D9F5]'
@@ -637,7 +641,9 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                     : 'bg-white text-[#051630]'
                 }
               >
-                {`Lĩnh vực: ${cat.label}`}
+                {t('side.field', {
+                  label: t(cat.key, cat.id === 'all' ? { count: assets.length } : undefined),
+                })}
               </option>
             ))}
           </select>
@@ -654,13 +660,13 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
             onClick={() => {
               setActiveCategory('all');
               if (onSelectCategoryTopic) {
-                onSelectCategoryTopic('all', 'Tất cả (40)');
+                onSelectCategoryTopic('all', translate('vi', 'side.cat.all', { count: assets.length }));
               }
             }}
             className="px-2 py-1.5 rounded-[8px] bg-[#1E6BFF]/20 hover:bg-[#1E6BFF]/35 border border-[#38BDF8]/40 text-[#38BDF8] text-[11px] font-extrabold cursor-pointer shrink-0 transition-colors"
-            title="Xóa bộ lọc để hiện tất cả thiết bị"
+            title={t('side.clearFilterTitle')}
           >
-            ✕ Tất cả
+            {t('side.showAll')}
           </button>
         )}
       </div>
@@ -674,7 +680,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                 isDarkMode ? 'text-[#A8BCD5]' : 'text-[#4B6280]'
               }`}
             >
-              Không tìm thấy dụng cụ.
+              {t('side.notFound')}
             </p>
             <button
               type="button"
@@ -688,7 +694,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                   : 'bg-[#DCE8F8] text-[#1D63E8] hover:bg-[#C4D5E8]'
               }`}
             >
-              Xem tất cả
+              {t('side.viewAll')}
             </button>
           </div>
         ) : (
@@ -703,14 +709,18 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                 htmlEquipmentModuleRegistry.getUploadedRealPhoto(asset.assetId) ||
                   PREINSTALLED_LIBRARY_REAL_PHOTOS[asset.assetId],
               );
+              const shortKey = SHORT_KEY[asset.assetId];
               const displayName = isOverridden
-                ? asset.name.vi
-                : SHORT_VI_NAMES[asset.assetId] || asset.name.vi;
+                ? asset.name[lang]
+                : shortKey
+                  ? t(`side.short.${shortKey}`)
+                  : asset.name[lang];
 
               return (
                 <div
                   key={asset.assetId}
                   data-module-id={asset.assetId}
+                  data-hand-clickable="tool-select"
                   draggable
                   onDragStart={(e) => {
                     if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
@@ -769,8 +779,8 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                     }}
                     title={
                       hasRealPhotoInLibrary
-                        ? `Có ảnh thực tế 240×240 trong thư viện: ${asset.name.vi}`
-                        : `Mặc định (Chưa có ảnh thật) — Bấm để xem / cập nhật: ${asset.name.vi}`
+                        ? t('side.hasPhoto', { name: asset.name[lang] })
+                        : t('side.noPhoto', { name: asset.name[lang] })
                     }
                     className={`absolute top-1.5 left-1.5 w-7 h-7 md:w-5.5 md:h-5.5 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                       hasRealPhotoInLibrary
@@ -786,7 +796,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                   {isOnTable && (
                     <span
                       className="absolute top-1.5 right-1.5 w-5 h-5 md:w-4.5 md:h-4.5 rounded-full bg-[#22C55E] text-white flex items-center justify-center shadow-xs"
-                      title="Đã đặt trên bàn"
+                      title={t('side.onTable')}
                     >
                       <Check className="w-3 h-3 stroke-[3]" />
                     </span>
@@ -831,7 +841,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
             </div>
             <div className="min-w-0 flex-1">
               <div className="text-[13.5px] font-extrabold text-white truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-                {contextMenu.asset.name.vi}
+                {contextMenu.asset.name[lang]}
               </div>
               <div className="text-[11.5px] font-mono font-bold text-[#7DD3FC]">
                 {contextMenu.asset.assetId}
@@ -855,7 +865,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
               className="w-full px-2.5 py-2 rounded-[8px] bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-left text-[13px] font-black text-white flex items-center gap-2 cursor-pointer transition-all shadow-md border border-sky-400/50"
             >
               <Eye className="w-4 h-4 text-amber-300 shrink-0" />
-              <span>🔬 Soi thị kính (KHTN THCS)</span>
+              <span>{t('side.eyepiece')}</span>
             </button>
           )}
 
@@ -869,7 +879,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
             className="w-full px-2.5 py-2 rounded-[8px] hover:bg-[#1E6BFF]/75 text-left text-[13px] font-extrabold text-white flex items-center gap-2 cursor-pointer transition-colors"
           >
             <Eye className="w-4 h-4 text-[#38BDF8] shrink-0" />
-            <span>Xem ảnh thực tế (240×240)</span>
+            <span>{t('side.viewPhoto')}</span>
           </button>
 
           {onOpenPhotoUpdaterForAsset && (
@@ -883,7 +893,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
               className="w-full px-2.5 py-2 rounded-[8px] bg-amber-500/25 hover:bg-amber-500/40 border border-amber-300/75 text-left text-[13px] font-extrabold text-[#FDE047] flex items-center gap-2 cursor-pointer transition-colors"
             >
               <Camera className="w-4 h-4 text-[#FDE047] shrink-0" />
-              <span>Cập nhật hình ảnh thật</span>
+              <span>{t('side.updatePhoto')}</span>
             </button>
           )}
 
@@ -900,7 +910,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
               className="w-full px-2.5 py-1.5 rounded-[8px] hover:bg-white/15 text-left text-[13px] font-extrabold text-white flex items-center gap-2 cursor-pointer transition-colors"
             >
               <Info className="w-4 h-4 text-[#7DD3FC] shrink-0" />
-              <span>Hồ sơ chi tiết 5 nguồn</span>
+              <span>{t('side.detailProfile')}</span>
             </button>
           )}
 
@@ -914,7 +924,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
             className="w-full px-2.5 py-1.5 rounded-[8px] hover:bg-white/15 text-left text-[13px] font-extrabold text-white flex items-center gap-2 cursor-pointer transition-colors border-t border-white/20 pt-2"
           >
             <Plus className="w-4 h-4 text-[#4ADE80] shrink-0" />
-            <span>Đặt lên bàn</span>
+            <span>{t('side.placeOnTable')}</span>
           </button>
         </div>
       )}

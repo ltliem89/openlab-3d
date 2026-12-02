@@ -867,8 +867,12 @@ export const EquipmentThumbnailSvg: React.FC<EquipmentThumbnailSvgProps> = ({
           />
           <rect x="29" y="18" width="38" height="56" rx="4" fill="#1E293B" />
           <rect x="33" y="22" width="30" height="14" rx="2" fill="#051C18" stroke="#14B8A6" strokeWidth="1" />
+          {/* Vòng 18 (5): AMP-0001 là ampe kế nhưng dùng chung archetype
+              'digital-multimeter' với DMM/VOL — thẻ xem trước của riêng nó
+              không được ghi 12.0V (sai đơn vị). Ampe kế chưa nối dây đọc
+              0.00 A (Vòng 13: đồng hồ không nối dây thì không có số đọc). */}
           <text x="60" y="32" fill="#5EEAD4" fontSize="8.5" fontFamily="monospace" fontWeight="bold" textAnchor="end">
-            12.0V
+            {assetId === 'OL3D-EQP-AMP-0001' ? '0.00A' : '12.0V'}
           </text>
           <circle cx="48" cy="50" r="10" fill="#334155" stroke="#94A3B8" strokeWidth="1.5" />
           <line x1="48" y1="50" x2="54" y2="44" stroke="#FACC15" strokeWidth="2" />
@@ -1219,6 +1223,20 @@ export const EquipmentThumbnailSvg: React.FC<EquipmentThumbnailSvgProps> = ({
           <rect x="61.5" y="38" width="7" height="28" fill="url(#waterGrad)" />
           {/* Mặt thoáng nằm ngang đồng mức (h1 = h2 = h3) */}
           <line x1="22" y1="38" x2="74" y2="38" stroke="#38BDF8" strokeWidth="1.2" strokeDasharray="2 2" />
+        </g>
+      )}
+
+      {archetype === 'switch-spst' && (
+        <g>
+          {/* Vòng 35: công tắc đóng ngắt (khóa K) — đế bakelit + 2 cực đồng + cần gạt */}
+          <rect x="18" y="66" width="60" height="10" rx="2" fill="#1E293B" stroke="#0F172A" strokeWidth="1.5" />
+          <circle cx="32" cy="62" r="4" fill="#D97706" stroke="#92400E" strokeWidth="1" />
+          <circle cx="64" cy="62" r="4" fill="#D97706" stroke="#92400E" strokeWidth="1" />
+          <line x1="32" y1="62" x2="60" y2="38" stroke="#CBD5E1" strokeWidth="3" strokeLinecap="round" />
+          <circle cx="60" cy="38" r="4.5" fill="#1E293B" stroke="#475569" strokeWidth="1.2" />
+          <text x="48" y="30" fill="#F59E0B" fontSize="8" fontFamily="sans-serif" fontWeight="bold" textAnchor="middle">
+            K
+          </text>
         </g>
       )}
     </svg>

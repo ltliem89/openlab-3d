@@ -10,6 +10,9 @@ import {
 import { CategoryMeta } from '../../repositories/CatalogRepository';
 import { EquipmentThumbnailSvg } from '../common/EquipmentThumbnailSvg';
 import { equipmentImagePreviewController } from '../../three-runtime/EquipmentImagePreviewController';
+// Vòng 9 (1) bước 0: kích thước bàn chỉ còn một nguồn sự thật duy nhất.
+import { DEFAULT_LAB_ROOM_CONFIG } from '../../three-runtime/LabEnvironmentEngine';
+import { useLanguage } from '../../i18n/LanguageContext';
 import {
   Search,
   LayoutGrid,
@@ -93,6 +96,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
   onLoadKitToScene,
   onSelectEnvironment,
 }) => {
+  const { lang, t } = useLanguage();
   const [viewLayout, setViewLayout] = useState<'list' | 'grid'>('list');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState<boolean>(false);
   const [checkedAssetIds, setCheckedAssetIds] = useState<Set<string>>(new Set());
@@ -117,12 +121,12 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
   const formatVerificationLabel = (status: VerificationStatus) => {
     switch (status) {
       case 'verified':
-        return { text: 'Đã kiểm chứng', color: 'text-emerald-400' };
+        return { text: t('explorer.verifVerified'), color: 'text-emerald-400' };
       case 'partially-verified':
-        return { text: 'Kiểm chứng một phần', color: 'text-amber-400' };
+        return { text: t('explorer.verifPartial'), color: 'text-amber-400' };
       case 'not-verified':
       default:
-        return { text: 'Dữ liệu minh họa', color: 'text-slate-400' };
+        return { text: t('explorer.verifNone'), color: 'text-slate-400' };
     }
   };
 
@@ -133,7 +137,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
           type="button"
           onClick={onToggleCollapse}
           className="w-8 h-8 rounded-[6px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white flex items-center justify-center cursor-pointer shadow-xs"
-          title="Mở thanh công cụ Asset Explorer"
+          title={t('explorer.openTitle')}
         >
           <ChevronRight className="w-4 h-4 text-white" />
         </button>
@@ -151,7 +155,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
           </span>
           <span className="text-slate-600" aria-hidden="true">·</span>
           <span className="text-[11px] font-mono text-slate-400 tabular-nums">
-            {assets.length} mục
+            {t('explorer.items', { count: assets.length })}
           </span>
         </div>
 
@@ -166,7 +170,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                     ? 'bg-slate-800 text-cyan-400'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
-                title="Chế độ danh sách chi tiết"
+                title={t('explorer.listTitle')}
               >
                 <List className="w-3.5 h-3.5" />
               </button>
@@ -178,7 +182,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                     ? 'bg-slate-800 text-cyan-400'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
-                title="Chế độ lưới Thumbnail"
+                title={t('explorer.gridTitle')}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
               </button>
@@ -190,7 +194,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                     ? 'bg-cyan-500/20 text-cyan-300'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
-                title="Bộ lọc nâng cao (Môn học, Kiểm chứng, Định dạng)"
+                title={t('explorer.advTitle')}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
               </button>
@@ -200,10 +204,10 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
             type="button"
             onClick={onToggleCollapse}
             className="h-6.5 px-2 rounded-[6px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[11px] font-extrabold flex items-center gap-0.5 cursor-pointer shadow-xs"
-            title="Ẩn Asset Explorer"
+            title={t('explorer.hideTitle')}
           >
             <ChevronLeft className="w-3.5 h-3.5 text-white" />
-            <span>Ẩn</span>
+            <span>{t('explorer.hide')}</span>
           </button>
         </div>
       </div>
@@ -213,6 +217,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
         <div className="grid grid-cols-3 gap-1 p-0.5 bg-[#090D16] rounded border border-slate-800">
           <button
             type="button"
+            data-hand-clickable="explorer-tab-equipment"
             onClick={() => onTabChange('equipment')}
             className={`py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
               activeTab === 'equipment'
@@ -220,10 +225,11 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Thiết bị ({assets.length})
+            {t('explorer.tabEquipment', { count: assets.length })}
           </button>
           <button
             type="button"
+            data-hand-clickable="explorer-tab-kits"
             onClick={() => onTabChange('kits')}
             className={`py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
               activeTab === 'kits'
@@ -231,10 +237,11 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Bộ thiết bị ({kits.length})
+            {t('explorer.tabKits', { count: kits.length })}
           </button>
           <button
             type="button"
+            data-hand-clickable="explorer-tab-environments"
             onClick={() => onTabChange('environments')}
             className={`py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
               activeTab === 'environments'
@@ -242,7 +249,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Môi trường ({environments.length})
+            {t('explorer.tabEnv', { count: environments.length })}
           </button>
         </div>
       </div>
@@ -268,7 +275,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                     setIsSearchFocused(false);
                   }
                 }}
-                placeholder="Tìm tên thiết bị, mã OL3D-EQP..."
+                placeholder={t('explorer.searchPh')}
                 className="w-full bg-[#090D16] border border-slate-700 focus:border-cyan-400 rounded pl-8 pr-7 py-1.5 text-xs font-bold text-white placeholder:text-slate-400 focus:outline-none"
               />
               {searchQuery && (
@@ -276,7 +283,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                   type="button"
                   onClick={() => onSearchChange('')}
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
-                  title="Xóa tìm kiếm"
+                  title={t('explorer.clearSearch')}
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -288,7 +295,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                   <div className="flex items-center justify-between px-1.5 pb-1 mb-1 border-b border-white/15">
                     <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-cyan-300 flex items-center gap-1">
                       <Clock className="w-3 h-3" />
-                      Tìm kiếm gần đây ({recentSearches.slice(0, 5).length})
+                      {t('explorer.recent', { count: recentSearches.slice(0, 5).length })}
                     </span>
                     {onClearRecentSearches && (
                       <button
@@ -299,7 +306,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                         }}
                         className="text-[10.5px] font-extrabold text-rose-400 hover:underline cursor-pointer"
                       >
-                        Xóa hết
+                        {t('explorer.clearAll')}
                       </button>
                     )}
                   </div>
@@ -331,7 +338,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                               onRemoveRecentSearch(term);
                             }}
                             className="p-0.5 rounded hover:bg-rose-500/20 text-rose-400 cursor-pointer ml-1"
-                            title="Xóa từ khóa này"
+                            title={t('explorer.removeTerm')}
                           >
                             <X className="w-3 h-3" />
                           </button>
@@ -351,7 +358,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
             >
               {categories.map((cat) => (
                 <option key={cat.id} value={cat.id}>
-                  {cat.label}
+                  {t(cat.key)}
                 </option>
               ))}
             </select>
@@ -360,22 +367,22 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
             {showAdvancedFilters && (
               <div className="pt-1.5 border-t border-slate-800/80 grid grid-cols-2 gap-1.5">
                 <div>
-                  <label className="block text-[10px] text-slate-400 mb-0.5">Môn học</label>
+                  <label className="block text-[10px] text-slate-400 mb-0.5">{t('explorer.subjectLabel')}</label>
                   <select
                     value={selectedSubject}
                     onChange={(e) => onSubjectChange(e.target.value as ScienceSubject | 'all')}
                     className="w-full bg-[#090D16] border border-slate-800 rounded px-2 py-1 text-[11px] text-slate-200"
                   >
-                    <option value="all">Tất cả môn</option>
-                    <option value="physics">Vật lí</option>
-                    <option value="chemistry">Hóa học</option>
-                    <option value="biology">Sinh học</option>
-                    <option value="stem">STEM</option>
+                    <option value="all">{t('explorer.subjectAll')}</option>
+                    <option value="physics">{t('explorer.physics')}</option>
+                    <option value="chemistry">{t('explorer.chemistry')}</option>
+                    <option value="biology">{t('explorer.biology')}</option>
+                    <option value="stem">{t('explorer.stem')}</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-[10px] text-slate-400 mb-0.5">Kiểm chứng</label>
+                  <label className="block text-[10px] text-slate-400 mb-0.5">{t('explorer.verifLabel')}</label>
                   <select
                     value={selectedVerification}
                     onChange={(e) =>
@@ -383,15 +390,15 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                     }
                     className="w-full bg-[#090D16] border border-slate-800 rounded px-2 py-1 text-[11px] text-slate-200"
                   >
-                    <option value="all">Mọi trạng thái</option>
-                    <option value="verified">Đã kiểm chứng</option>
-                    <option value="partially-verified">Kiểm chứng 1 phần</option>
-                    <option value="not-verified">Dữ liệu minh họa</option>
+                    <option value="all">{t('explorer.verifAll')}</option>
+                    <option value="verified">{t('explorer.verifVerified')}</option>
+                    <option value="partially-verified">{t('explorer.verifPartial')}</option>
+                    <option value="not-verified">{t('explorer.verifNone')}</option>
                   </select>
                 </div>
 
                 <div className="col-span-2">
-                  <label className="block text-[10px] text-slate-400 mb-0.5">Định dạng 3D</label>
+                  <label className="block text-[10px] text-slate-400 mb-0.5">{t('explorer.formatLabel')}</label>
                   <select
                     value={selectedFormat}
                     onChange={(e) =>
@@ -401,9 +408,9 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                     }
                     className="w-full bg-[#090D16] border border-slate-800 rounded px-2 py-1 text-[11px] text-slate-200"
                   >
-                    <option value="all">Tất cả định dạng (GLB / Procedural PBR)</option>
-                    <option value="GLB">GLB Chuẩn hóa (.glb)</option>
-                    <option value="PROCEDURAL_PBR">Procedural PBR 3D</option>
+                    <option value="all">{t('explorer.formatAll')}</option>
+                    <option value="GLB">{t('explorer.formatGlb')}</option>
+                    <option value="PROCEDURAL_PBR">{t('explorer.formatPbr')}</option>
                   </select>
                 </div>
               </div>
@@ -413,14 +420,14 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
             {checkedAssetIds.size > 0 && (
               <div className="bg-cyan-950/60 border border-cyan-500/40 rounded px-2.5 py-1.5 flex items-center justify-between gap-2">
                 <span className="text-[11px] text-cyan-200 font-medium">
-                  Đã chọn {checkedAssetIds.size} tài sản
+                  {t('explorer.batchSelected', { count: checkedAssetIds.size })}
                 </span>
                 <button
                   type="button"
                   onClick={handleBatchAdd}
                   className="px-2 py-1 bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-[11px] rounded whitespace-nowrap"
                 >
-                  + Thêm cả {checkedAssetIds.size} vào cảnh
+                  {t('explorer.batchAdd', { count: checkedAssetIds.size })}
                 </button>
               </div>
             )}
@@ -431,10 +438,10 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
             {assets.length === 0 ? (
               <div className="py-10 px-4 text-center">
                 <p className="text-xs font-semibold text-slate-300">
-                  Không tìm thấy thiết bị phù hợp
+                  {t('explorer.notFound')}
                 </p>
                 <p className="text-[11px] text-slate-500 mt-1">
-                  Hãy thử xóa từ khóa tìm kiếm hoặc chọn "Tất cả danh mục".
+                  {t('explorer.notFoundHint')}
                 </p>
               </div>
             ) : viewLayout === 'list' ? (
@@ -467,7 +474,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                         type="button"
                         onClick={(e) => toggleChecked(asset.assetId, e)}
                         className="mt-1 text-slate-500 hover:text-cyan-400 shrink-0"
-                        title="Chọn nhiều tài sản"
+                        title={t('explorer.multiSelect')}
                       >
                         {isChecked ? (
                           <CheckSquare className="w-3.5 h-3.5 text-cyan-400" />
@@ -487,7 +494,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                       {/* Clean Unboxed Metadata */}
                       <div className="flex-1 min-w-0">
                         <div className="text-xs font-semibold text-slate-100 truncate">
-                          {asset.name.vi}
+                          {asset.name[lang]}
                         </div>
                         <div className="flex items-center gap-1.5 text-[11px] font-mono text-slate-400 mt-0.5 truncate">
                           <span>{asset.assetId}</span>
@@ -510,7 +517,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                             }}
                             className="px-2 py-0.5 text-[11px] font-medium text-cyan-300 bg-cyan-500/10 hover:bg-cyan-500/25 border border-cyan-500/30 rounded transition-colors whitespace-nowrap"
                           >
-                            + Cảnh
+                            {t('explorer.addScene')}
                           </button>
                         </div>
                       </div>
@@ -551,7 +558,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                           />
                         </div>
                         <div className="text-xs font-semibold text-slate-100 line-clamp-1">
-                          {asset.name.vi}
+                          {asset.name[lang]}
                         </div>
                         <div className="text-[10px] font-mono text-slate-400 mt-0.5 truncate">
                           {asset.assetId} · v{asset.assetVersion}
@@ -568,7 +575,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                             onAddAssetToScene(asset.assetId);
                           }}
                           className="p-1 text-cyan-300 bg-cyan-500/15 hover:bg-cyan-500/30 rounded"
-                          title="Thêm vào cảnh 3D"
+                          title={t('explorer.addSceneTitle')}
                         >
                           <Plus className="w-3 h-3" />
                         </button>
@@ -593,22 +600,22 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h4 className="text-xs font-semibold text-slate-100">
-                    {kit.name.vi}
+                    {kit.name[lang]}
                   </h4>
                   <p className="text-[11px] font-mono text-slate-400 mt-0.5">
-                    {kit.kitId} · Phiên bản v{kit.kitVersion} · {kit.items.length} thiết bị
+                    {t('explorer.kitMeta', { id: kit.kitId, version: kit.kitVersion, count: kit.items.length })}
                   </p>
                 </div>
                 <Package className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
               </div>
 
               <p className="text-xs text-slate-300 leading-relaxed">
-                {kit.purpose}
+                {kit.purpose[lang]}
               </p>
 
               <div className="pt-1 border-t border-slate-800/80 space-y-1">
                 <div className="text-[11px] font-medium text-slate-400">
-                  Danh mục phiên bản thiết bị tham chiếu:
+                  {t('explorer.kitItemsTitle')}
                 </div>
                 {kit.items.map((item) => (
                   <div
@@ -619,7 +626,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                       {item.assetId}@v{item.assetVersion}
                     </span>
                     <span className="text-slate-400 shrink-0">
-                      ×{item.quantity} {item.optional ? '(Tùy chọn)' : ''}
+                      ×{item.quantity} {item.optional ? t('explorer.optional') : ''}
                     </span>
                   </div>
                 ))}
@@ -630,7 +637,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                 onClick={() => onLoadKitToScene(kit)}
                 className="w-full py-1.5 px-3 bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs font-semibold rounded transition-colors"
               >
-                Nạp toàn bộ Bộ thiết bị vào bàn Lab
+                {t('explorer.loadKit')}
               </button>
             </div>
           ))}
@@ -654,7 +661,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-100">
-                    {env.name.vi}
+                    {env.name[lang]}
                   </span>
                   <Globe
                     className={`w-3.5 h-3.5 shrink-0 ${
@@ -666,7 +673,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                   {env.environmentId} · v{env.environmentVersion}
                 </div>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  {env.description}
+                  {env.description[lang]}
                 </p>
                 <div className="pt-1 flex items-center justify-between text-[11px]">
                   <div className="flex items-center gap-1.5">
@@ -675,7 +682,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                       style={{ backgroundColor: env.visualPreset.benchTopColorHex }}
                     />
                     <span className="text-slate-400">
-                      Bàn {env.benchDimensionsM.width}m × {env.benchDimensionsM.depth}m
+                      {t('explorer.bench', { w: DEFAULT_LAB_ROOM_CONFIG.bench.widthM, d: DEFAULT_LAB_ROOM_CONFIG.bench.depthM })}
                     </span>
                   </div>
                   <span
@@ -685,7 +692,7 @@ export const AssetExplorerPanel: React.FC<AssetExplorerPanelProps> = ({
                         : 'text-slate-400 hover:text-slate-200'
                     }
                   >
-                    {isCurrent ? 'Đang kích hoạt' : 'Áp dụng môi trường'}
+                    {isCurrent ? t('explorer.envActive') : t('explorer.envApply')}
                   </span>
                 </div>
               </div>

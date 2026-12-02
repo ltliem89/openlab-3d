@@ -8,6 +8,7 @@ import {
 } from '../../domain/types';
 import { MathFormula, RichMathText } from '../common/MathFormula';
 import { chronoCausalSandbox } from '../../domain/ChronoCausalSandbox';
+import { formatLocalizedNumber, useLanguage } from '../../i18n/LanguageContext';
 import {
   ChevronDown,
   ChevronUp,
@@ -38,6 +39,9 @@ interface BottomWorkspaceTrayProps {
   onStepChange: (stepIndex: number) => void;
   onSelectEnvironment: (environmentId: string) => void;
   onAddAssetToScene: (assetId: string) => void;
+  // Vòng 11 (a): bấm xác nhận số đọc ở ống đong — App nối xuống handler
+  // trong LabViewport3D (nơi duy nhất có cameraRef). Không truyền → ẩn nút.
+  onConfirmVolumeReading?: (cylInstanceId: string) => void;
 }
 
 export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
@@ -52,7 +56,9 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
   onStepChange,
   onSelectEnvironment,
   onAddAssetToScene,
+  onConfirmVolumeReading,
 }) => {
+  const { lang, t } = useLanguage();
   const [activeTab, setActiveTab] = useState<BottomTrayTabId>('procedure');
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
   const [unitMode, setUnitMode] = useState<ScientificUnitMode>('standard');
@@ -112,22 +118,24 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
     const formattedMass =
       balanceMassG !== null
         ? isConverted
-          ? `${(balanceMassG * 1000).toFixed(0)} mg`
-          : `${balanceMassG.toFixed(2)} g`
-        : isConverted
-          ? '66250 mg (mẫu)'
-          : '66.25 g (mẫu)';
+          ? `${formatLocalizedNumber(balanceMassG * 1000, 0, lang)} mg`
+          : `${formatLocalizedNumber(balanceMassG, 2, lang)} g`
+        : t('tray.sample', {
+            v: isConverted
+              ? `${formatLocalizedNumber(66250, 0, lang)} mg`
+              : `${formatLocalizedNumber(66.25, 2, lang)} g`,
+          });
 
     const sampleVolMl = liquidVesselCount > 0 ? totalLiquidMl : 50.0;
     const formattedVolume = isConverted
-      ? `${(sampleVolMl / 1000).toFixed(4)} L`
-      : `${sampleVolMl.toFixed(1)} mL`;
+      ? `${formatLocalizedNumber(sampleVolMl / 1000, 4, lang)} L`
+      : `${formatLocalizedNumber(sampleVolMl, 1, lang)} mL`;
 
     const isOpticsExp = activeExperiment.experimentId === 'OL3D-EXP-OPTICS-LENS-0001';
     const isDisplacementExp = activeExperiment.experimentId === 'OL3D-EXP-DISPLACEMENT-0001';
     const isThermalExp = activeExperiment.experimentId === 'OL3D-EXP-THERMAL-BOIL-0001';
 
-    let metricLabel = `Khối lượng: ${formattedMass} · Thể tích: ${formattedVolume}`;
+    let metricLabel = t('tray.metric', { mass: formattedMass, volume: formattedVolume });
     if (isOpticsExp) {
       metricLabel = isConverted
         ? "$d = 200\\text{ mm} \\cdot d' = 200\\text{ mm} \\cdot f = +100\\text{ mm}$"
@@ -147,7 +155,19 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
       formattedVolume,
       metricLabel,
     };
-  }, [sceneInstances, assetsMap, isConverted, activeExperiment.experimentId]);
+  }, [sceneInstances, assetsMap, isConverted, activeExperiment.experimentId, lang, t]);
+
+  // Vòng 11 (a): ống đong có chất lỏng trên bàn → hiện nút "Xác nhận số đọc"
+  // cạnh dòng thể tích, để chấm điểm thị sai meniscus theo góc nhìn camera
+  // lúc bấm. Ống trên kệ hoặc ống rỗng không hiện nút.
+  const confirmCylInstance = useMemo(() => {
+    return sceneInstances.find((i) => {
+      if (!i.visible || i.instanceState.attachmentSlot === 'shelf') return false;
+      if (assetsMap.get(i.assetId)?.geometry.proceduralArchetype !== 'graduated-cylinder') return false;
+      const ml = i.instanceState.baseLiquidLevelMl ?? i.instanceState.liquidLevelMl ?? 0;
+      return ml > 0;
+    });
+  }, [sceneInstances, assetsMap]);
 
   // Convert sample measurement rows based on current unitMode ('standard' vs 'converted')
   const displayedResults = useMemo<ExperimentMeasurementRow[]>(() => {
@@ -166,8 +186,11 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
           value: hasNumeric ? Number((numVal * 1000).toFixed(1)) : row.value,
           unit: 'mg',
           formulaNote: row.formulaNote
-            ? `${row.formulaNote} (1 g = 1000 mg)`
-            : 'Đã quy đổi sang miligam (mg)',
+            ? {
+                vi: `${row.formulaNote.vi} (1 g = 1000 mg)`,
+                en: `${row.formulaNote.en} (1 g = 1000 mg)`,
+              }
+            : { vi: t('tray.convMg'), en: t('tray.convMg') },
         };
       }
 
@@ -178,8 +201,11 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
           value: hasNumeric ? Number((numVal / 1000).toFixed(5)) : row.value,
           unit: 'L (dm³)',
           formulaNote: row.formulaNote
-            ? `${row.formulaNote} (1 L = 1000 mL)`
-            : 'Đã quy đổi sang lít (L)',
+            ? {
+                vi: `${row.formulaNote.vi} (1 L = 1000 mL)`,
+                en: `${row.formulaNote.en} (1 L = 1000 mL)`,
+              }
+            : { vi: t('tray.convL'), en: t('tray.convL') },
         };
       }
 
@@ -190,8 +216,11 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
           value: hasNumeric ? Number((numVal * 1000).toFixed(1)) : row.value,
           unit: 'g/L (kg/m³)',
           formulaNote: row.formulaNote
-            ? `${row.formulaNote} (1 g/cm³ = 1000 g/L)`
-            : 'Đã quy đổi sang g/L (kg/m³)',
+            ? {
+                vi: `${row.formulaNote.vi} (1 g/cm³ = 1000 g/L)`,
+                en: `${row.formulaNote.en} (1 g/cm³ = 1000 g/L)`,
+              }
+            : { vi: t('tray.convDensity'), en: t('tray.convDensity') },
         };
       }
 
@@ -202,8 +231,11 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
           value: hasNumeric ? Number((numVal * 1000).toFixed(0)) : row.value,
           unit: 'mN',
           formulaNote: row.formulaNote
-            ? `${row.formulaNote} (1 N = 1000 mN)`
-            : 'Đã quy đổi sang mili-Newton (mN)',
+            ? {
+                vi: `${row.formulaNote.vi} (1 N = 1000 mN)`,
+                en: `${row.formulaNote.en} (1 N = 1000 mN)`,
+              }
+            : { vi: t('tray.convMn'), en: t('tray.convMn') },
         };
       }
 
@@ -214,8 +246,11 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
           value: hasNumeric ? Number((numVal / 1000).toFixed(4)) : row.value,
           unit: 'm',
           formulaNote: row.formulaNote
-            ? `${row.formulaNote} (1 m = 1000 mm)`
-            : 'Đã quy đổi sang mét (m)',
+            ? {
+                vi: `${row.formulaNote.vi} (1 m = 1000 mm)`,
+                en: `${row.formulaNote.en} (1 m = 1000 mm)`,
+              }
+            : { vi: t('tray.convM'), en: t('tray.convM') },
         };
       }
 
@@ -245,7 +280,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
             }`}
           >
             <ListChecks className="w-3.5 h-3.5" />
-            <span>A. Quy trình thí nghiệm ({steps.length} bước)</span>
+            <span>{t('tray.tabProcedure', { count: steps.length })}</span>
           </button>
 
           <button
@@ -261,7 +296,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
             }`}
           >
             <Table2 className="w-3.5 h-3.5" />
-            <span>B. Bảng kết quả minh họa</span>
+            <span>{t('tray.tabResults')}</span>
           </button>
 
           <button
@@ -277,7 +312,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
             }`}
           >
             <Globe className="w-3.5 h-3.5" />
-            <span>C. Môi trường phòng thí nghiệm ({environments.length})</span>
+            <span>{t('tray.tabEnv', { count: environments.length })}</span>
           </button>
         </div>
 
@@ -292,11 +327,11 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                   : chronoCausalSandbox).rewindSeconds(5);
               }}
               className="p-1 text-slate-300 hover:text-amber-400 hover:bg-slate-800 rounded transition cursor-pointer"
-              title="Tua ngược 5 giây để xem lại lỗi thao tác (ChronoCausal Rewind)"
+              title={t('tray.rewindTitle')}
             >
               <RotateCcw className="w-4 h-4" />
             </button>
-            <span className="text-[11px] font-mono text-slate-400">Đệm quay lui 60s</span>
+            <span className="text-[11px] font-mono text-slate-400">{t('tray.rewindBuffer')}</span>
           </div>
 
           {/* Scientific Measurement Unit Toggle Button (g/mL <-> mg/L) */}
@@ -304,7 +339,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
             type="button"
             onClick={handleToggleUnitMode}
             aria-pressed={isConverted}
-            title="Chuyển đổi đơn vị đo khoa học cho kịch bản hiện tại (g ↔ mg, mL ↔ L, N ↔ mN, mm ↔ m)"
+            title={t('tray.unitTitle')}
             className={`h-6.5 px-2.5 rounded-[6px] border text-[11px] font-mono font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
               isConverted
                 ? 'bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/70 text-cyan-200 shadow-xs'
@@ -313,7 +348,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
           >
             <Scale className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
             <span>
-              Đơn vị: {isConverted ? 'mg · L · mN · m' : 'g · mL · N · mm'}
+              {t('tray.unitLabel', { units: isConverted ? 'mg · L · mN · m' : 'g · mL · N · mm' })}
             </span>
             <ArrowLeftRight className="w-3 h-3 text-cyan-300 opacity-80 shrink-0" />
           </button>
@@ -326,7 +361,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
           >
             {experiments.map((exp) => (
               <option key={exp.experimentId} value={exp.experimentId}>
-                Bài thực hành: {exp.title}
+                {t('tray.expOption', { title: exp.title[lang] })}
               </option>
             ))}
           </select>
@@ -336,7 +371,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
             onClick={() => setIsCollapsed((v) => !v)}
             className="h-6.5 px-2 rounded-[6px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[11.5px] font-extrabold flex items-center gap-0.5 whitespace-nowrap cursor-pointer shadow-xs"
           >
-            <span>{isCollapsed ? 'Mở' : 'Ẩn'}</span>
+            <span>{isCollapsed ? t('bot.dockOpenShort') : t('bot.dockHideShort')}</span>
             {isCollapsed ? (
               <ChevronUp className="w-3.5 h-3.5 text-white" />
             ) : (
@@ -369,10 +404,10 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                         }`}
                       >
                         <span className="truncate">
-                          Bước {st.stepNumber}. <RichMathText text={st.title} />
+                          {t('tray.step', { n: st.stepNumber })}. <RichMathText text={st.title[lang]} />
                         </span>
                         <span className="text-[10px] font-mono shrink-0">
-                          {idx < currentStepIndex ? 'Hoàn tất' : isCurrent ? 'Đang mở' : ''}
+                          {idx < currentStepIndex ? t('tray.done') : isCurrent ? t('tray.current') : ''}
                         </span>
                       </button>
                     );
@@ -387,10 +422,10 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                     className="px-2.5 py-1 text-xs font-medium bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 rounded flex items-center gap-1"
                   >
                     <ArrowLeft className="w-3 h-3" />
-                    <span>Bước trước</span>
+                    <span>{t('bot.nav.prev')}</span>
                   </button>
                   <span className="text-[11px] font-mono text-slate-400 tabular-nums">
-                    Bước {currentStepIndex + 1} / {steps.length}
+                    {t('tray.stepCounter', { cur: currentStepIndex + 1, total: steps.length })}
                   </span>
                   <button
                     type="button"
@@ -400,7 +435,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                     }
                     className="px-2.5 py-1 text-xs font-semibold bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 disabled:opacity-40 text-cyan-200 rounded flex items-center gap-1"
                   >
-                    <span>Bước tiếp</span>
+                    <span>{t('tray.nextStep')}</span>
                     <ArrowRight className="w-3 h-3" />
                   </button>
                 </div>
@@ -411,21 +446,30 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <h4 className="text-xs font-bold text-slate-100">
-                      Bước {activeStep.stepNumber}: <RichMathText text={activeStep.title} />
+                      {t('tray.step', { n: activeStep.stepNumber })}: <RichMathText text={activeStep.title[lang]} />
                     </h4>
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] font-mono text-cyan-300 bg-cyan-950/40 border border-cyan-500/30 px-2 py-0.5 rounded tabular-nums">
                         <RichMathText text={liveScenarioSummary.metricLabel} />
                       </span>
+                      {confirmCylInstance && onConfirmVolumeReading && (
+                        <button
+                          type="button"
+                          onClick={() => onConfirmVolumeReading(confirmCylInstance.instanceId)}
+                          className="px-2 py-0.5 text-[11px] font-semibold bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 rounded"
+                        >
+                          {t('reading.confirmVolume')}
+                        </button>
+                      )}
                       <span className="text-[11px] font-mono text-amber-400">
-                        Mức mô phỏng: {activeExperiment.simulationFidelity.toUpperCase()}
+                        {t('tray.fidelity', { level: activeExperiment.simulationFidelity.toUpperCase() })}
                       </span>
                     </div>
                   </div>
-                  <p className="text-xs text-slate-300"><RichMathText text={activeStep.description} /></p>
+                  <p className="text-xs text-slate-300"><RichMathText text={activeStep.description[lang]} /></p>
                   <p className="text-xs text-cyan-200/90 bg-cyan-950/30 border border-cyan-500/30 rounded p-2">
-                    <span className="font-bold text-cyan-300">Hướng dẫn thao tác: </span>
-                    <RichMathText text={activeStep.instructionDetail} />
+                    <span className="font-bold text-cyan-300">{t('tray.guide')} </span>
+                    <RichMathText text={activeStep.instructionDetail[lang]} />
                   </p>
                 </div>
 
@@ -433,7 +477,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                 <div className="pt-2 mt-2 border-t border-slate-800/80 flex items-center justify-between flex-wrap gap-2">
                   <div className="flex items-center flex-wrap gap-2 text-[11px]">
                     <span className="text-slate-400 font-medium">
-                      Thiết bị cần cho bước này:
+                      {t('tray.needAssets')}
                     </span>
                     {activeStep.requiredAssetIds.map((reqId) => {
                       const asset = assetsMap.get(reqId);
@@ -446,7 +490,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                           {isPresent ? (
                             <span className="text-emerald-400 flex items-center gap-1">
                               <CheckCircle2 className="w-3 h-3" />
-                              {asset?.name.vi || reqId}
+                              {asset?.name[lang] || reqId}
                             </span>
                           ) : (
                             <button
@@ -455,7 +499,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                               className="text-amber-300 hover:text-amber-200 underline flex items-center gap-1"
                             >
                               <PlusCircle className="w-3 h-3" />
-                              Thêm {asset?.name.vi || reqId}
+                              {t('tray.addAsset', { name: asset?.name[lang] || reqId })}
                             </button>
                           )}
                         </span>
@@ -482,7 +526,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                       <span
                         key={f.expression}
                         className="text-cyan-300 bg-[#0B0F17] border border-slate-800 px-2 py-0.5 rounded flex items-center"
-                        title={f.description}
+                        title={f.description[lang]}
                       >
                         <MathFormula math={cleanMath} />
                       </span>
@@ -495,12 +539,12 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                   >
                     <ArrowLeftRight className="w-3 h-3 text-cyan-300" />
                     <span>
-                      Đổi đơn vị: {isConverted ? 'mg / L (Đang bật)' : 'g / mL → mg / L'}
+                      {t('tray.switchUnits', { label: isConverted ? t('tray.unitsOn') : 'g / mL → mg / L' })}
                     </span>
                   </button>
                 </div>
                 <span className="text-[11px] font-mono text-amber-400">
-                  NHÃN BẮT BUỘC: DỮ LIỆU MINH HỌA (CHƯA HIỆU CHUẨN VẬT LÝ THỰC)
+                  {t('tray.mandatoryLabel')}
                 </span>
               </div>
 
@@ -508,19 +552,19 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-800 text-[11px] text-slate-400 bg-[#090D16]">
-                      <th className="py-1.5 px-3 font-medium">Đại lượng đo</th>
-                      <th className="py-1.5 px-3 font-medium">Ký hiệu</th>
-                      <th className="py-1.5 px-3 font-medium text-right">Giá trị</th>
-                      <th className="py-1.5 px-3 font-medium">Đơn vị</th>
-                      <th className="py-1.5 px-3 font-medium">Ghi chú / Công thức</th>
-                      <th className="py-1.5 px-3 font-medium">Trạng thái xác thực</th>
+                      <th className="py-1.5 px-3 font-medium">{t('tray.hdrQty')}</th>
+                      <th className="py-1.5 px-3 font-medium">{t('bot.hdr.sym')}</th>
+                      <th className="py-1.5 px-3 font-medium text-right">{t('bot.hdr.val')}</th>
+                      <th className="py-1.5 px-3 font-medium">{t('bot.hdr.unit')}</th>
+                      <th className="py-1.5 px-3 font-medium">{t('tray.hdrNote')}</th>
+                      <th className="py-1.5 px-3 font-medium">{t('tray.hdrStatus')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/70 font-mono tabular-nums">
                     {displayedResults.map((row) => (
                       <tr key={row.id} className="hover:bg-slate-800/40">
                         <td className="py-1.5 px-3 font-sans text-slate-200">
-                          {row.quantityName}
+                          {row.quantityName[lang]}
                         </td>
                         <td className="py-1.5 px-3 text-cyan-300 font-semibold">
                           <MathFormula math={row.symbol} />
@@ -532,10 +576,10 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                           {row.unit}
                         </td>
                         <td className="py-1.5 px-3 font-sans text-slate-400">
-                          <RichMathText text={row.formulaNote} />
+                          <RichMathText text={row.formulaNote?.[lang]} />
                         </td>
                         <td className="py-1.5 px-3 text-amber-400 text-[11px]">
-                          DỮ LIỆU MINH HỌA ({row.status})
+                          {t('tray.illusStatus', { status: row.status })}
                         </td>
                       </tr>
                     ))}
@@ -574,10 +618,10 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                         </span>
                       </div>
                       <div className="text-xs font-semibold text-slate-100 line-clamp-1">
-                        {env.name.vi}
+                        {env.name[lang]}
                       </div>
                       <p className="text-[11px] text-slate-400 line-clamp-2 mt-1">
-                        {env.description}
+                        {env.description[lang]}
                       </p>
                     </div>
                     <div className="mt-2 pt-1.5 border-t border-slate-800/80 flex items-center justify-between text-[10px] font-mono">
@@ -587,7 +631,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                           isSelected ? 'text-cyan-300 font-semibold' : 'text-slate-500'
                         }
                       >
-                        {isSelected ? 'ĐANG DÙNG' : 'CHỌN'}
+                        {isSelected ? t('tray.inUse') : t('tray.select')}
                       </span>
                     </div>
                   </button>

@@ -7,6 +7,7 @@ import {
 import {
   PREINSTALLED_LIBRARY_REAL_PHOTOS,
   formatImageToSquare240DataUrl,
+  compressPhotoDataUrl,
   equipmentImagePreviewController,
 } from '../../three-runtime/EquipmentImagePreviewController';
 import { getLibraryFolderName } from '../../three-runtime/LocalDiskLibraryEngine';
@@ -170,9 +171,11 @@ export const EquipmentRealPhotoView: React.FC<EquipmentRealPhotoViewProps> = ({
       setForceRefresh((n) => n + 1);
     } catch {
       const reader = new FileReader();
-      reader.onload = () => {
+      reader.onload = async () => {
         if (typeof reader.result === 'string') {
-          htmlEquipmentModuleRegistry.setUploadedRealPhoto(asset.assetId, reader.result);
+          // Vòng 6 (D): ảnh gốc chưa qua 240px thì nén xuống ≤ 200 KB trước khi lưu.
+          const compressed = await compressPhotoDataUrl(reader.result);
+          htmlEquipmentModuleRegistry.setUploadedRealPhoto(asset.assetId, compressed);
           setForceRefresh((n) => n + 1);
         }
       };

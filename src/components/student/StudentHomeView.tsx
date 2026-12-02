@@ -5,6 +5,7 @@ import {
   ExperimentDefinition,
 } from '../../domain/types';
 import { EquipmentThumbnailSvg } from '../common/EquipmentThumbnailSvg';
+import { useLanguage } from '../../i18n/LanguageContext';
 import {
   Play,
   Compass,
@@ -36,6 +37,7 @@ export const StudentHomeView: React.FC<StudentHomeViewProps> = ({
   onOpenMyKits,
   onOpenHelp,
 }) => {
+  const { lang, t } = useLanguage();
   return (
     <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 sm:py-7 pc-cosmos-shell text-[#E8F2FF]">
       <div className="max-w-6xl mx-auto space-y-7">
@@ -47,13 +49,13 @@ export const StudentHomeView: React.FC<StudentHomeViewProps> = ({
           <div className="relative z-10 space-y-2.5 max-w-2xl">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#0B1930]/90 border border-[#41D9F5]/45 text-[#41D9F5] text-xs font-bold tracking-wide uppercase">
               <Sparkles className="w-3.5 h-3.5 text-[#FFB85C]" />
-              <span>Hệ Hành Tinh Phòng Lab 3D · KHTN THCS</span>
+              <span>{t('home.badge')}</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-[#E8F2FF] tracking-tight leading-snug">
-              Không Gian Thực Hành Khoa Học Tự Nhiên 3D
+              {t('home.title')}
             </h1>
             <p className="text-sm text-[#A8BCD5] leading-relaxed">
-              Quan sát 360° thiết bị chuẩn Thông tư 38/2021/TT-BGDĐT, lắp ráp dụng cụ trên bàn thí nghiệm và thực hiện phép đo chính xác theo sách giáo khoa.
+              {t('home.desc')}
             </p>
           </div>
 
@@ -64,7 +66,7 @@ export const StudentHomeView: React.FC<StudentHomeViewProps> = ({
               className="px-5 py-3 rounded-xl bg-gradient-to-r from-[#4D8DFF] to-[#41D9F5] hover:from-[#3B7BFF] hover:to-[#28C8E8] text-[#050B18] font-extrabold text-sm flex items-center gap-2 shadow-[0_0_24px_rgba(65,217,245,0.35)] transition-all cursor-pointer"
             >
               <Play className="w-4 h-4 fill-current" />
-              <span>Vào phòng thí nghiệm 3D</span>
+              <span>{t('home.enterLab')}</span>
             </button>
 
             <button
@@ -73,13 +75,13 @@ export const StudentHomeView: React.FC<StudentHomeViewProps> = ({
               className="px-4 py-3 rounded-xl bg-[#0B1930]/90 hover:bg-[#10223D] border border-[#41D9F5]/40 text-[#E8F2FF] font-bold text-sm flex items-center gap-2 transition-colors cursor-pointer"
             >
               <HelpCircle className="w-4 h-4 text-[#41D9F5]" />
-              <span>Hướng dẫn thao tác</span>
+              <span>{t('home.help')}</span>
             </button>
           </div>
         </section>
 
         {/* 2. 3 LỰA CHỌN TRUNG TÂM — Planetary Constellation Launch Cards */}
-        <section aria-label="Lựa chọn chế độ học tập" className="space-y-3">
+        <section aria-label={t('home.modeAria')} className="space-y-3">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             {/* Choice 1: Khám phá thiết bị */}
             <button
@@ -109,10 +111,10 @@ export const StudentHomeView: React.FC<StudentHomeViewProps> = ({
                   </div>
                   <div>
                     <h2 className="text-lg font-extrabold text-[#E8F2FF] group-hover:text-[#41D9F5] transition-colors">
-                      Khám phá thiết bị
+                      {t('home.explore')}
                     </h2>
                     <span className="text-xs font-medium text-[#A8BCD5]">
-                      Quan sát 360° · {assetsMap.size || 36} dụng cụ chuẩn
+                      {t('home.exploreSub', { n: assetsMap.size || 36 })}
                     </span>
                   </div>
                 </div>
@@ -148,10 +150,10 @@ export const StudentHomeView: React.FC<StudentHomeViewProps> = ({
                   </div>
                   <div>
                     <h2 className="text-lg font-extrabold text-[#E8F2FF]">
-                      Vào phòng thí nghiệm
+                      {t('home.lab')}
                     </h2>
                     <span className="text-xs font-bold text-[#41D9F5]">
-                      Thực hành 3D trực quan
+                      {t('home.labSub')}
                     </span>
                   </div>
                 </div>
@@ -187,10 +189,10 @@ export const StudentHomeView: React.FC<StudentHomeViewProps> = ({
                   </div>
                   <div>
                     <h2 className="text-lg font-extrabold text-[#E8F2FF] group-hover:text-[#FFB85C] transition-colors">
-                      Bộ thí nghiệm của em
+                      {t('home.kits')}
                     </h2>
                     <span className="text-xs font-medium text-[#A8BCD5]">
-                      {kits.length} bộ dụng cụ sắp sẵn
+                      {t('home.kitsSub', { n: kits.length })}
                     </span>
                   </div>
                 </div>
@@ -201,11 +203,11 @@ export const StudentHomeView: React.FC<StudentHomeViewProps> = ({
         </section>
 
         {/* 3. Thí nghiệm gợi ý bằng Thẻ hình ảnh lớn */}
-        <section aria-label="Thí nghiệm gợi ý" className="space-y-4">
+        <section aria-label={t('home.suggAria')} className="space-y-4">
           <div className="flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-[#41D9F5]" />
             <h2 className="text-xl font-extrabold text-[#E8F2FF]">
-              Bài thực hành gợi ý theo SGK
+              {t('home.suggTitle')}
             </h2>
           </div>
 
@@ -236,7 +238,7 @@ export const StudentHomeView: React.FC<StudentHomeViewProps> = ({
                             className="w-20 h-20"
                           />
                           <span className="text-[11.5px] font-semibold text-[#A8BCD5] truncate max-w-[100px]">
-                            {asset.name.vi}
+                            {asset.name[lang]}
                           </span>
                         </div>
                       ))}
@@ -244,10 +246,10 @@ export const StudentHomeView: React.FC<StudentHomeViewProps> = ({
 
                     <div className="p-4 space-y-1.5">
                       <div className="text-xs text-[#41D9F5] font-bold uppercase tracking-wide">
-                        {exp.gradeLevel}
+                        {exp.gradeLevel[lang]}
                       </div>
                       <h3 className="text-base font-bold text-[#E8F2FF] leading-snug">
-                        {exp.title}
+                        {exp.title[lang]}
                       </h3>
                     </div>
                   </div>
@@ -259,7 +261,7 @@ export const StudentHomeView: React.FC<StudentHomeViewProps> = ({
                       className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#4D8DFF] to-[#41D9F5] hover:from-[#3B7BFF] hover:to-[#28C8E8] text-[#050B18] font-extrabold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
                     >
                       <Play className="w-4 h-4 fill-current" />
-                      <span>Vào bàn thực hành</span>
+                      <span>{t('home.startBench')}</span>
                     </button>
                   </div>
                 </div>

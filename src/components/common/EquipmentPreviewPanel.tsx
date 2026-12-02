@@ -4,11 +4,13 @@ import {
   equipmentImagePreviewController,
   EquipmentImagePreviewState,
   formatImageToSquare240DataUrl,
+  compressPhotoDataUrl,
   PREINSTALLED_LIBRARY_REAL_PHOTOS,
   validateAndResolveImageSrc,
 } from '../../three-runtime/EquipmentImagePreviewController';
 import { htmlEquipmentModuleRegistry } from '../../three-runtime/HtmlEquipmentModuleRegistry';
 import { getLibraryFolderName } from '../../three-runtime/LocalDiskLibraryEngine';
+import { useLanguage } from '../../i18n/LanguageContext';
 import {
   X,
   Pin,
@@ -46,6 +48,7 @@ export const EquipmentPreviewPanel: React.FC<EquipmentPreviewPanelProps> = ({
   onOpenHtmlUpdaterForAsset,
   onOpenPhotoUpdaterForAsset,
 }) => {
+  const { lang, t } = useLanguage();
   const [previewState, setPreviewState] = useState<EquipmentImagePreviewState>(() =>
     equipmentImagePreviewController.getState(),
   );
@@ -107,7 +110,7 @@ export const EquipmentPreviewPanel: React.FC<EquipmentPreviewPanelProps> = ({
   return (
     <aside
       role="region"
-      aria-label={`Xem trước ảnh thực tế: ${entry.name}`}
+      aria-label={t('prev.aria', { name: entry.name })}
       data-preview-module-id={entry.moduleId}
       data-preview-mode={mode}
       onPointerEnter={() => equipmentImagePreviewController.onPanelPointerEnter()}
@@ -129,14 +132,14 @@ export const EquipmentPreviewPanel: React.FC<EquipmentPreviewPanelProps> = ({
             <img
               key={`${entry.moduleId}-${realPhotoMeta.src}`}
               src={realPhotoMeta.src}
-              alt={realPhotoMeta.alt || `Ảnh thực tế của ${entry.name}`}
+              alt={realPhotoMeta.alt || t('prev.alt', { name: entry.name })}
               width={240}
               height={240}
               onError={() => {
                 equipmentImagePreviewController.reportImageLoadError(
                   entry.moduleId,
                   realPhotoMeta.src || '',
-                  'Không thể tải tệp hình ảnh từ đường dẫn đã khai báo',
+                  t('prev.loadErr'),
                 );
               }}
               className="w-full h-full object-contain select-none"
@@ -145,7 +148,7 @@ export const EquipmentPreviewPanel: React.FC<EquipmentPreviewPanelProps> = ({
             <div className="w-full h-full bg-[#0B1528] text-white p-2 flex flex-col items-center justify-center text-center gap-1">
               <AlertCircle className="w-5 h-5 text-amber-400 stroke-[2.2]" />
               <div className="text-[10.5px] font-extrabold text-amber-300">
-                Lỗi tải ảnh
+                {t('prev.loadFail')}
               </div>
             </div>
           ) : isLegacyIllustrationFallback && entry.fallbackSvgMarkup ? (
@@ -159,7 +162,7 @@ export const EquipmentPreviewPanel: React.FC<EquipmentPreviewPanelProps> = ({
             <div className="w-full h-full bg-[#0A1324] text-white p-2 flex flex-col items-center justify-center text-center gap-1">
               <ImageOff className="w-5 h-5 text-slate-300" />
               <div className="text-[10.5px] font-extrabold text-white">
-                Chưa có ảnh thật
+                {t('prev.noPhoto')}
               </div>
             </div>
           )}
@@ -184,7 +187,7 @@ export const EquipmentPreviewPanel: React.FC<EquipmentPreviewPanelProps> = ({
                 {hasValidRealPhoto && (
                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-emerald-500/30 border border-emerald-300/70 text-emerald-100 text-[9.5px] font-extrabold">
                     <CheckCircle2 className="w-2.5 h-2.5" />
-                    <span>Ảnh thật</span>
+                    <span>{t('prev.realPhoto')}</span>
                   </span>
                 )}
               </div>
@@ -202,10 +205,10 @@ export const EquipmentPreviewPanel: React.FC<EquipmentPreviewPanelProps> = ({
               type="button"
               onClick={() => equipmentImagePreviewController.hide('close')}
               className="h-6 px-1.5 rounded-[5px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[10.5px] font-extrabold flex items-center justify-center gap-0.5 shrink-0 cursor-pointer transition-colors"
-              title="Ẩn xem ảnh (Esc)"
-              aria-label="Ẩn xem ảnh"
+              title={t('prev.hideTitle')}
+              aria-label={t('prev.hideAria')}
             >
-              <span>Ẩn</span>
+              <span>{t('side.hide')}</span>
               <X className="w-3 h-3 stroke-[2.5]" />
             </button>
           </div>
@@ -215,17 +218,17 @@ export const EquipmentPreviewPanel: React.FC<EquipmentPreviewPanelProps> = ({
             <div className="mt-1.5 flex flex-wrap items-center gap-1">
               {capOrRange && (
                 <span className="px-1.5 py-0.5 rounded bg-slate-900/55 border border-white/20 text-[10.5px] font-mono font-extrabold text-[#38BDF8]">
-                  GHĐ: {capOrRange.value} {capOrRange.unit}
+                  {t('prev.range', { v: capOrRange.value, u: capOrRange.unit })}
                 </span>
               )}
               {leastCount && (
                 <span className="px-1.5 py-0.5 rounded bg-slate-900/55 border border-white/20 text-[10.5px] font-mono font-extrabold text-amber-300">
-                  ĐCNN: {leastCount.value} {leastCount.unit}
+                  {t('prev.leastCount', { v: leastCount.value, u: leastCount.unit })}
                 </span>
               )}
               {refMass && (
                 <span className="px-1.5 py-0.5 rounded bg-slate-900/55 border border-white/20 text-[10.5px] font-mono font-extrabold text-[#5EEAD4]">
-                  KL: {refMass.value} {refMass.unit}
+                  {t('prev.mass', { v: refMass.value, u: refMass.unit })}
                 </span>
               )}
             </div>
@@ -243,7 +246,7 @@ export const EquipmentPreviewPanel: React.FC<EquipmentPreviewPanelProps> = ({
                 className="px-2.5 py-1 rounded-[6px] bg-[#1E6BFF] hover:bg-[#1552C7] border border-white/35 text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer shadow-2xs"
               >
                 <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
-                <span>Đặt lên bàn</span>
+                <span>{t('side.placeOnTable')}</span>
               </button>
 
               {onOpenPhotoUpdaterForAsset && (
@@ -251,10 +254,10 @@ export const EquipmentPreviewPanel: React.FC<EquipmentPreviewPanelProps> = ({
                   type="button"
                   onClick={() => onOpenPhotoUpdaterForAsset(asset)}
                   className="px-2 py-1 rounded-[6px] bg-amber-500/25 hover:bg-amber-500/45 border border-amber-300/80 text-amber-100 text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
-                  title="Đổi hoặc cập nhật hình ảnh thực tế 240×240"
+                  title={t('prev.changePhotoTitle')}
                 >
                   <Camera className="w-3 h-3 shrink-0" />
-                  <span>Đổi ảnh</span>
+                  <span>{t('prev.changePhoto')}</span>
                 </button>
               )}
 
@@ -263,10 +266,10 @@ export const EquipmentPreviewPanel: React.FC<EquipmentPreviewPanelProps> = ({
                   type="button"
                   onClick={() => onInspectAssetDetail(asset, !readOnlySpecs)}
                   className="px-2 py-1 rounded-[6px] bg-sky-500/25 hover:bg-sky-500/45 border border-sky-300/80 text-sky-100 text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
-                  title={readOnlySpecs ? 'Xem thông số kỹ thuật chi tiết' : 'Sửa thông số kỹ thuật'}
+                  title={readOnlySpecs ? t('prev.viewSpecsTitle') : t('prev.editSpecsTitle')}
                 >
                   <Wrench className="w-3 h-3 shrink-0" />
-                  <span>{readOnlySpecs ? 'Xem thông số' : 'Thông số'}</span>
+                  <span>{readOnlySpecs ? t('prev.viewSpecs') : t('prev.specs')}</span>
                 </button>
               )}
 
@@ -275,7 +278,7 @@ export const EquipmentPreviewPanel: React.FC<EquipmentPreviewPanelProps> = ({
                   type="button"
                   onClick={() => onOpenHtmlUpdaterForAsset(asset)}
                   className="px-2 py-1 rounded-[6px] bg-teal-500/25 hover:bg-teal-500/45 border border-teal-300/80 text-teal-100 text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
-                  title="Cập nhật mã nguồn module .HTML"
+                  title={t('prev.htmlTitle')}
                 >
                   <FileCode className="w-3 h-3 shrink-0" />
                   <span>.HTML</span>
@@ -310,6 +313,7 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
   onSwitchToEditParams,
   onSwitchToHtmlUpdater,
 }) => {
+  const { lang, t } = useLanguage();
   const existingEntry = equipmentImagePreviewController.getEntry(asset.assetId);
   const preinstalled = PREINSTALLED_LIBRARY_REAL_PHOTOS[asset.assetId];
   const folderName = getLibraryFolderName(asset.assetId, asset.slug);
@@ -328,7 +332,7 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
   const [caption, setCaption] = useState<string>(
     () =>
       existingEntry?.realPhotoMeta.caption ||
-      `Ảnh thực tế của ${asset.name.vi} (${asset.assetId})`,
+      t('prev.caption', { name: asset.name[lang], id: asset.assetId }),
   );
   const [bgColor, setBgColor] = useState<string>(
     () => existingEntry?.realPhotoMeta.display?.background || '#ffffff',
@@ -348,11 +352,11 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
       const formattedDataUrl = await formatImageToSquare240DataUrl(file, bgColor);
       setPreviewSrc(formattedDataUrl);
       setStatusMessage(
-        `Đã tự động chuẩn hóa ảnh "${file.name}" về đúng khung vuông 240 × 240 px (tỷ lệ 1:1, giữ nguyên 100% chi tiết thiết bị, nền ${bgColor}).`,
+        t('prev.normalized', { name: file.name, bg: bgColor }),
       );
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Không thể xử lý tệp ảnh đã chọn.',
+        err instanceof Error ? err.message : t('prev.processErr'),
       );
     } finally {
       setIsFormatting(false);
@@ -364,12 +368,12 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
     setErrorMessage(null);
     const trimmed = urlInput.trim();
     if (!trimmed) {
-      setErrorMessage('Vui lòng nhập đường dẫn URL ảnh hoặc đường dẫn tương đối ./assets/...');
+      setErrorMessage(t('prev.emptyUrl'));
       return;
     }
     const check = validateAndResolveImageSrc(trimmed, asset.assetId, asset.slug);
     if (!check.valid || !check.resolvedSrc) {
-      setErrorMessage(check.rejectReason || 'Đường dẫn ảnh không hợp lệ.');
+      setErrorMessage(check.rejectReason || t('prev.invalidPath'));
       return;
     }
 
@@ -381,12 +385,12 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
       );
       setPreviewSrc(formatted);
       setStatusMessage(
-        'Đã tải ảnh từ đường dẫn và tự động đóng khung chuẩn 240 × 240 px (1:1 contain).',
+        t('prev.urlLoaded'),
       );
     } catch {
       setPreviewSrc(check.resolvedSrc);
       setStatusMessage(
-        'Đã áp dụng đường dẫn ảnh vào khung chuẩn 240 × 240 px (object-fit: contain).',
+        t('prev.urlApplied'),
       );
     } finally {
       setIsFormatting(false);
@@ -398,26 +402,28 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
     if (defaultLibraryUrl) {
       setPreviewSrc(defaultLibraryUrl);
       setStatusMessage(
-        `Đã khôi phục về ảnh thực tế gốc trong thư mục libraries3DLab/${folderName}.`,
+        t('prev.restored', { folder: folderName }),
       );
     } else {
       setPreviewSrc('');
       setStatusMessage(
-        'Đã đặt lại về trạng thái mặc định (Chưa có ảnh thực tế).',
+        t('prev.resetDefault'),
       );
     }
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    // Vòng 6 (D): nén ảnh custom xuống ≤ 200 KB trước khi lưu vào localStorage.
+    const compressedSrc = await compressPhotoDataUrl(previewSrc);
     htmlEquipmentModuleRegistry.setUploadedRealPhoto(
       asset.assetId,
-      previewSrc,
-      caption.trim() || `Ảnh thực tế của ${asset.name.vi}`,
+      compressedSrc,
+      caption.trim() || t('prev.caption', { name: asset.name[lang], id: asset.assetId }),
     );
     onPhotoUpdated(
       asset.assetId,
-      previewSrc,
-      caption.trim() || `Ảnh thực tế của ${asset.name.vi}`,
+      compressedSrc,
+      caption.trim() || t('prev.caption', { name: asset.name[lang], id: asset.assetId }),
     );
     equipmentImagePreviewController.preview(asset.assetId, 'pinned');
     onClose();
@@ -436,10 +442,10 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
         <div className="px-5 py-3.5 bg-[#081222]/65 border-b border-white/20 flex items-center justify-between gap-3">
           <div>
             <div className="text-[11px] font-extrabold text-[#38BDF8] uppercase tracking-wider">
-              CẬP NHẬT ẢNH THỰC TẾ 240×240 (CHUẨN HOST IMAGE BRIDGE v1.0)
+              {t('prev.modalHeader')}
             </div>
             <h2 className="text-[17px] font-extrabold text-white mt-0.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
-              {asset.name.vi} ({asset.assetId})
+              {asset.name[lang]} ({asset.assetId})
             </h2>
           </div>
 
@@ -454,7 +460,7 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
                 className="px-2.5 py-1.5 rounded-[8px] bg-slate-900/65 hover:bg-slate-800 border border-amber-400/75 text-amber-200 text-[12px] font-extrabold flex items-center gap-1 cursor-pointer"
               >
                 <Wrench className="w-3.5 h-3.5" />
-                <span>Sửa thông số</span>
+                <span>{t('prev.editParams')}</span>
               </button>
             )}
             {onSwitchToHtmlUpdater && (
@@ -467,7 +473,7 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
                 className="px-2.5 py-1.5 rounded-[8px] bg-teal-950/75 hover:bg-teal-900 border border-teal-400/80 text-teal-200 text-[12px] font-extrabold flex items-center gap-1 cursor-pointer"
               >
                 <FileCode className="w-3.5 h-3.5" />
-                <span>Cập nhật .HTML</span>
+                <span>{t('prev.updateHtml')}</span>
               </button>
             )}
             <button
@@ -485,7 +491,7 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
           {/* Cột trái: Khung xem trước đúng chuẩn 240 × 240 CSS px, tỷ lệ 1:1, object-fit: contain (Không làm mờ ảnh) */}
           <div className="md:col-span-5 flex flex-col items-center">
             <div className="text-[12.5px] font-extrabold text-white mb-2">
-              Khung hiển thị chuẩn (240 × 240 px · 1:1)
+              {t('prev.frameTitle')}
             </div>
             <div
               style={{ backgroundColor: bgColor }}
@@ -494,7 +500,7 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
               {previewSrc ? (
                 <img
                   src={previewSrc}
-                  alt={`Ảnh thực tế của ${asset.name.vi}`}
+                  alt={t('prev.alt', { name: asset.name[lang] })}
                   width={240}
                   height={240}
                   className="w-[240px] h-[240px] object-contain"
@@ -503,7 +509,7 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
                 <div className="w-full h-full bg-slate-900 text-slate-200 p-4 flex flex-col items-center justify-center text-center gap-2">
                   <ImageOff className="w-8 h-8 text-slate-300" />
                   <span className="text-[13px] font-extrabold text-white">
-                    Chưa có ảnh thực tế
+                    {t('prev.noPhoto')}
                   </span>
                 </div>
               )}
@@ -523,10 +529,10 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
             <div className="p-3.5 rounded-[10px] bg-slate-950/45 backdrop-blur-md border border-white/25 space-y-2">
               <div className="text-[13px] font-extrabold text-white flex items-center gap-1.5">
                 <Upload className="w-4 h-4 text-[#38BDF8]" />
-                <span>1. Tải ảnh từ máy tính / điện thoại (Tự động chuẩn hóa 240×240)</span>
+                <span>{t('prev.uploadTitle')}</span>
               </div>
               <p className="text-[12px] font-medium text-slate-100 leading-snug">
-                Ảnh dọc, ngang hay vuông đều được tự động đặt vừa khít vào canvas vuông 240 × 240 px với nền trung tính, giữ nguyên tỷ lệ và không cắt mất bộ phận thiết bị.
+                {t('prev.uploadDesc')}
               </p>
               <input
                 ref={fileInputRef}
@@ -543,17 +549,17 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
                   className="px-3.5 py-2 rounded-[8px] bg-[#1E6BFF] hover:bg-[#1552C7] text-white text-[13px] font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs"
                 >
                   <Camera className="w-4 h-4" />
-                  <span>{isFormatting ? 'Đang định dạng 240×240...' : 'Chọn tệp ảnh từ máy...'}</span>
+                  <span>{isFormatting ? t('prev.formatting') : t('prev.chooseFile')}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleRestoreLibraryDefault}
                   className="px-3 py-2 rounded-[8px] bg-slate-900/70 hover:bg-slate-800 border border-white/30 text-white text-[12px] font-extrabold flex items-center gap-1 cursor-pointer"
-                  title="Khôi phục ảnh mặc định trong thư viện"
+                  title={t('prev.restoreTitle')}
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Mặc định</span>
+                  <span>{t('prev.defaultBtn')}</span>
                 </button>
               </div>
             </div>
@@ -562,14 +568,14 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
             <div className="p-3.5 rounded-[10px] bg-slate-950/45 backdrop-blur-md border border-white/25 space-y-2">
               <div className="text-[13px] font-extrabold text-white flex items-center gap-1.5">
                 <Link2 className="w-4 h-4 text-amber-300" />
-                <span>2. Hoặc dùng URL ảnh / đường dẫn tương đối trong module</span>
+                <span>{t('prev.urlTitle')}</span>
               </div>
               <div className="flex items-center gap-2">
                 <input
                   type="text"
                   value={urlInput}
                   onChange={(e) => setUrlInput(e.target.value)}
-                  placeholder="VD: ./assets/thiet-bi.webp hoặc https://..."
+                  placeholder={t('prev.urlPh')}
                   className="flex-1 px-3 py-1.5 rounded-[8px] bg-slate-950/70 border border-white/30 text-[12.5px] font-medium text-white placeholder:text-slate-300 focus:outline-none focus:border-[#00BCEB]"
                 />
                 <button
@@ -577,7 +583,7 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
                   onClick={handleApplyUrl}
                   className="px-3 py-1.5 rounded-[8px] bg-amber-400 hover:bg-amber-300 text-slate-950 text-[12.5px] font-extrabold cursor-pointer shrink-0"
                 >
-                  Áp dụng
+                  {t('prev.apply')}
                 </button>
               </div>
             </div>
@@ -586,7 +592,7 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
               <div className="sm:col-span-3">
                 <label className="block text-[12px] font-extrabold text-white mb-1">
-                  Chú thích hiển thị dưới ảnh (caption):
+                  {t('prev.captionLabel')}
                 </label>
                 <input
                   type="text"
@@ -597,7 +603,7 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
               </div>
               <div>
                 <label className="block text-[12px] font-extrabold text-white mb-1">
-                  Màu nền 1:1:
+                  {t('prev.bgLabel')}
                 </label>
                 <input
                   type="color"
@@ -628,11 +634,11 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
             type="button"
             onClick={() => {
               setPreviewSrc('');
-              setStatusMessage('Đã xóa ảnh để chuyển về trạng thái "Chưa có ảnh thực tế".');
+              setStatusMessage(t('prev.cleared'));
             }}
             className="px-3 py-1.5 rounded-[8px] bg-slate-900/75 hover:bg-rose-950 border border-rose-400/60 text-rose-200 text-[12px] font-extrabold cursor-pointer"
           >
-            Để trạng thái "Chưa có ảnh"
+            {t('prev.leaveNoPhoto')}
           </button>
 
           <div className="flex items-center gap-2">
@@ -641,14 +647,14 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
               onClick={onClose}
               className="px-4 py-2 rounded-[8px] bg-slate-900/75 hover:bg-slate-800 border border-white/25 text-white text-[13px] font-extrabold cursor-pointer"
             >
-              Hủy
+              {t('prev.cancel')}
             </button>
             <button
               type="button"
               onClick={handleSave}
               className="px-5 py-2 rounded-[8px] bg-[#16A34A] hover:bg-[#15803D] border border-emerald-300/50 text-white text-[13.5px] font-extrabold cursor-pointer shadow-sm"
             >
-              Lưu Ảnh Thực Tế Vào Thư Viện
+              {t('prev.save')}
             </button>
           </div>
         </div>
