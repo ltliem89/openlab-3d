@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- QTI 2.1 assessmentItem — sinh từ SOCRATIC_MISCONCEPTIONS_PRESET (MISCONCEPTION_AMMETER_PARALLEL).
+     triggerCondition trong app: "ammeter_parallel" — KHÔNG có tương đương
+     trong QTI; điều kiện kích hoạt giữ lại trong app, file này chỉ là ngân hàng item. -->
+<assessmentItem xmlns="http://www.imsglobal.org/xsd/imsqti_v2p1"
+                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                xsi:schemaLocation="http://www.imsglobal.org/xsd/imsqti_v2p1 http://www.imsglobal.org/xsd/imsqti_v2p1.xsd"
+                identifier="MISCONCEPTION_AMMETER_PARALLEL"
+                title="CẢNH BÁO NGUY HIỂM: Ampe kế mắc song song với nguồn điện!"
+                adaptive="false" timeDependent="false">
+  <responseDeclaration identifier="RESPONSE" cardinality="single" baseType="identifier">
+    <correctResponse>
+      <value>opt2</value>
+    </correctResponse>
+  </responseDeclaration>
+  <outcomeDeclaration identifier="SCORE" cardinality="single" baseType="float">
+    <defaultValue>
+      <value>0</value>
+    </defaultValue>
+  </outcomeDeclaration>
+  <outcomeDeclaration identifier="FEEDBACK" cardinality="single" baseType="identifier" />
+  <itemBody>
+    <p>Thầy Socrates nhận thấy em đang mắc Ampe kế song song với nguồn điện hoặc bóng đèn. Em có nhớ Ampe kế có điện trở bên trong (R_A) như thế nào so với bóng đèn không?</p>
+    <choiceInteraction responseIdentifier="RESPONSE" shuffle="true" maxChoices="1">
+      <prompt>Chọn một đáp án:</prompt>
+      <simpleChoice identifier="opt1">Ampe kế có điện trở rất lớn, cản trở mọi dòng điện.</simpleChoice>
+      <simpleChoice identifier="opt2">Ampe kế có điện trở cực kỳ bé (gần bằng 0 Ω), giống như một sợi dây đồng.</simpleChoice>
+      <simpleChoice identifier="opt3">Mắc thế nào cũng được vì đồng hồ điện tử tự điều chỉnh.</simpleChoice>
+    </choiceInteraction>
+  </itemBody>
+  <responseProcessing>
+    <responseCondition>
+      <responseIf>
+        <match>
+          <variable identifier="RESPONSE" />
+          <correct identifier="RESPONSE" />
+        </match>
+        <setOutcomeValue identifier="SCORE">
+          <baseValue baseType="float">1</baseValue>
+        </setOutcomeValue>
+      </responseIf>
+      <responseElse>
+        <setOutcomeValue identifier="SCORE">
+          <baseValue baseType="float">0</baseValue>
+        </setOutcomeValue>
+      </responseElse>
+    </responseCondition>
+    <setOutcomeValue identifier="FEEDBACK">
+      <variable identifier="RESPONSE" />
+    </setOutcomeValue>
+  </responseProcessing>
+  <modalFeedback outcomeIdentifier="FEEDBACK" identifier="opt1" showHide="show">
+    <p>Chưa chính xác! Nếu Ampe kế có điện trở rất lớn, khi mắc nối tiếp để đo dòng, nó sẽ làm tắt ngấm cả mạch điện mất rồi! Hãy nhớ lại: Ampe kế được thiết kế có điện trở cực tiểu (R_A ≈ 0 Ω) để không làm ảnh hưởng đến mạch.</p>
+  </modalFeedback>
+  <modalFeedback outcomeIdentifier="FEEDBACK" identifier="opt2" showHide="show">
+    <p>Rất thông minh! Chính vì điện trở cực bé nên nếu mắc song song với nguồn điện, toàn bộ electron sẽ ào qua Ampe kế gây ra hiện tượng ĐOẢN MẠCH (Short-Circuit), có thể làm cháy nổ thiết bị! Quy tắc an toàn: Luôn luôn mắc Ampe kế NỐI TIẾP vào mạch điện, tuyệt đối không mắc song song! Bản chất vật lý: Ampe kế lý tưởng có $R_A = 0\,\Omega$. Theo định luật Ohm, khi mắc song song trực tiếp với hiệu điện thế $U$, dòng điện qua đồng hồ $I = U/R_A \to \infty$, dẫn đến nguy cơ cháy cuộn dây và phá hủy linh kiện.</p>
+  </modalFeedback>
+  <modalFeedback outcomeIdentifier="FEEDBACK" identifier="opt3" showHide="show">
+    <p>Nguy hiểm! Định luật Ohm I = U/R không biến mất. Khi R ≈ 0, dòng điện I sẽ vọt lên vô cực làm nổ cầu chì bảo vệ. Ngắt nguồn điện ngay và chuyển que đo sang mắc nối tiếp.</p>
+  </modalFeedback>
+</assessmentItem>

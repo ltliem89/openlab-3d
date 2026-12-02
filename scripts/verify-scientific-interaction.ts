@@ -63,9 +63,9 @@ if (typeof (globalThis as any).document === 'undefined') {
   };
 }
 
-import { SceneInstance } from '../src/domain/types';
+import { SceneInstance, CircuitWire } from '../src/domain/types';
 import {
-  solveElectricalCircuit,
+  solveWiredCircuit,
   MAX_ELECTRICAL_CABLE_LENGTH_M,
   LAMP_IGNITION_THRESHOLD_VOLTAGE_V,
 } from '../src/three-runtime/AssemblySystem';
@@ -138,6 +138,20 @@ function createInstance(
   };
 }
 
+// Vòng 14 (1g): solveElectricalCircuit đã xoá — fixture đèn dùng
+// solveWiredCircuit với 2 dây PSU↔OLP cùng cực; isLampLit tính theo đúng
+// luật App reconcile (lampVoltageV >= 2.5 && công tắc đèn bật).
+function lampWires(psuId: string, lampId: string): CircuitWire[] {
+  return [
+    { id: `w-${psuId}-pos`, from: { instanceId: psuId, terminalId: 'pos' }, to: { instanceId: lampId, terminalId: 'pos' }, color: 'red' },
+    { id: `w-${psuId}-neg`, from: { instanceId: psuId, terminalId: 'neg' }, to: { instanceId: lampId, terminalId: 'neg' }, color: 'black' },
+  ];
+}
+function lampLit(psu: SceneInstance, lamp: SceneInstance, wires: CircuitWire[]): boolean {
+  const w = solveWiredCircuit([psu, lamp], wires);
+  return w.lampVoltageV >= LAMP_IGNITION_THRESHOLD_VOLTAGE_V && lamp.instanceState.isPoweredOn !== false;
+}
+
 async function runScientificTestSuite() {
   console.log('================================================================');
   console.log('🧪 BẮT ĐẦU KIỂM THỬ TƯƠNG TÁC KHOA HỌC CHUYÊN SÂU (SCI-01..SCI-24)');
@@ -150,28 +164,28 @@ async function runScientificTestSuite() {
 
   // SCI-01: PSU ON, Lamp OFF -> Đèn không sáng, PSU vẫn ON
   const psu01 = createInstance('psu-1', 'optical-power-supply', [0.2, 0, 0], { isPoweredOn: true, voltageSetting: 12 });
-  const lamp01 = createInstance('lamp-1', 'optical-lamp', [0, 0, 0], { isPoweredOn: false, isCablesConnected: true });
-  const res01 = solveElectricalCircuit(psu01, lamp01);
+  const lamp01 = createInstance('lamp-1', 'optical-lamp', [0, 0, 0], { isPoweredOn: false });
+  const res01 = solveWiredCircuit([psu01, lamp01], lampWires('psu-1', 'lamp-1'));
   recordTest(
     'SCI-01',
     'P01',
     'PSU bật, công tắc đèn tắt -> Mạch không cấp dòng, đèn không sáng',
-    res01.psuPoweredOn === true && res01.lampSwitchOn === false && res01.isLampLit === false,
+    psu01.instanceState.isPoweredOn === true && lamp01.instanceState.isPoweredOn === false && lampLit(psu01, lamp01, lampWires('psu-1', 'lamp-1')) === false,
     'psu=true, lamp=false, isLampLit=false',
-    `psu=${res01.psuPoweredOn}, lamp=${res01.lampSwitchOn}, isLampLit=${res01.isLampLit}`,
+    `psu=${psu01.instanceState.isPoweredOn}, lamp=${lamp01.instanceState.isPoweredOn}, lampVoltageV=${res01.lampVoltageV}, isLampLit=${lampLit(psu01, lamp01, lampWires('psu-1', 'lamp-1'))}`,
   );
 
   // SCI-02: Lamp Switch ON, PSU OFF -> Đèn không sáng, Lamp switch vẫn ON
   const psu02 = createInstance('psu-2', 'optical-power-supply', [0.2, 0, 0], { isPoweredOn: false, voltageSetting: 12 });
-  const lamp02 = createInstance('lamp-2', 'optical-lamp', [0, 0, 0], { isPoweredOn: true, isCablesConnected: true });
-  const res02 = solveElectricalCircuit(psu02, lamp02);
+  const lamp02 = createInstance('lamp-2', 'optical-lamp', [0, 0, 0], { isPoweredOn: true });
+  const res02 = solveWiredCircuit([psu02, lamp02], lampWires('psu-2', 'lamp-2'));
   recordTest(
     'SCI-02',
     'P01',
     'Công tắc đèn bật, PSU tắt -> Không có điện thế, đèn không sáng',
-    res02.psuPoweredOn === false && res02.lampSwitchOn === true && res02.isLampLit === false,
+    psu02.instanceState.isPoweredOn === false && lamp02.instanceState.isPoweredOn === true && lampLit(psu02, lamp02, lampWires('psu-2', 'lamp-2')) === false,
     'psu=false, lamp=true, isLampLit=false',
-    `psu=${res02.psuPoweredOn}, lamp=${res02.lampSwitchOn}, isLampLit=${res02.isLampLit}`,
+    `psu=${psu02.instanceState.isPoweredOn}, lamp=${lamp02.instanceState.isPoweredOn}, lampVoltageV=${res02.lampVoltageV}, isLampLit=${lampLit(psu02, lamp02, lampWires('psu-2', 'lamp-2'))}`,
   );
 
   // SCI-03: PSU Toggle Persistence -> Tắt đèn không làm tắt PSU
@@ -181,10 +195,11 @@ async function runScientificTestSuite() {
   for (let cycle = 0; cycle < 3; cycle++) {
     const psu3 = createInstance('psu-3', 'optical-power-supply', [0.2, 0, 0], { isPoweredOn: psu03State });
     const lamp3 = createInstance('lamp-3', 'optical-lamp', [0, 0, 0], { isPoweredOn: lamp03State });
-    const cRes = solveElectricalCircuit(psu3, lamp3);
-    // State machine đảm bảo psu03State không bị ghi đè bởi cRes.isLampLit
+    const cRes = solveWiredCircuit([psu3, lamp3], lampWires('psu-3', 'lamp-3'));
+    // State machine đảm bảo psu03State không bị ghi đè bởi cRes.lampVoltageV
     psu03State = psu3.instanceState.isPoweredOn === true;
     lamp03State = lamp3.instanceState.isPoweredOn === true;
+    void cRes;
   }
   recordTest(
     'SCI-03',
@@ -250,41 +265,41 @@ async function runScientificTestSuite() {
 
   // SCI-07: Rút dây dẫn -> Mạch hở, đèn tắt lập tức
   const psu07 = createInstance('psu-7', 'optical-power-supply', [0.2, 0, 0], { isPoweredOn: true, voltageSetting: 12 });
-  const lamp07 = createInstance('lamp-7', 'optical-lamp', [0, 0, 0], { isPoweredOn: true, isCablesConnected: false });
-  const res07 = solveElectricalCircuit(psu07, lamp07);
+  const lamp07 = createInstance('lamp-7', 'optical-lamp', [0, 0, 0], { isPoweredOn: true });
+  const res07 = solveWiredCircuit([psu07, lamp07], []);
   recordTest(
     'SCI-07',
     'P08',
     'Rút dây cáp điện: Mạch hở tức thời, đèn tắt hoàn toàn',
-    res07.isCircuitClosed === false && res07.isLampLit === false,
-    'isCircuitClosed=false, isLampLit=false',
-    `isCircuitClosed=${res07.isCircuitClosed}, isLampLit=${res07.isLampLit}`,
+    res07.lampConnected === false && res07.lampVoltageV === 0 && lampLit(psu07, lamp07, []) === false,
+    'lampConnected=false, lampVoltageV=0, isLampLit=false',
+    `lampConnected=${res07.lampConnected}, lampVoltageV=${res07.lampVoltageV}, isLampLit=${lampLit(psu07, lamp07, [])}`,
   );
 
   // SCI-08: Kéo khoảng cách vượt quá chiều dài dây (>0.70m)
   const psu08 = createInstance('psu-8', 'optical-power-supply', [0.85, 0, 0], { isPoweredOn: true, voltageSetting: 12 });
-  const lamp08 = createInstance('lamp-8', 'optical-lamp', [0, 0, 0], { isPoweredOn: true, isCablesConnected: true });
-  const res08 = solveElectricalCircuit(psu08, lamp08);
+  const lamp08 = createInstance('lamp-8', 'optical-lamp', [0, 0, 0], { isPoweredOn: true });
+  const res08 = solveWiredCircuit([psu08, lamp08], lampWires('psu-8', 'lamp-8'));
   recordTest(
     'SCI-08',
     'P08',
     'Khoảng cách giữa nguồn và đèn (0.85m) vượt quá chiều dài cáp (0.70m) -> Dây tuột, mạch hở',
-    res08.isWithinMaxReach === false && res08.isLampLit === false,
-    'isWithinMaxReach=false, isLampLit=false',
-    `isWithinMaxReach=${res08.isWithinMaxReach}, cableDist=${res08.cableDistanceM.toFixed(2)}m`,
+    res08.lampConnected === false && res08.lampVoltageV === 0 && lampLit(psu08, lamp08, lampWires('psu-8', 'lamp-8')) === false,
+    'lampConnected=false, lampVoltageV=0, isLampLit=false',
+    `lampConnected=${res08.lampConnected}, lampVoltageV=${res08.lampVoltageV}, isLampLit=${lampLit(psu08, lamp08, lampWires('psu-8', 'lamp-8'))}`,
   );
 
   // SCI-09: Cắm dây trong tầm với (0.35m <= 0.70m)
   const psu09 = createInstance('psu-9', 'optical-power-supply', [0.35, 0, 0], { isPoweredOn: true, voltageSetting: 12 });
-  const lamp09 = createInstance('lamp-9', 'optical-lamp', [0, 0, 0], { isPoweredOn: true, isCablesConnected: true });
-  const res09 = solveElectricalCircuit(psu09, lamp09);
+  const lamp09 = createInstance('lamp-9', 'optical-lamp', [0, 0, 0], { isPoweredOn: true });
+  const res09 = solveWiredCircuit([psu09, lamp09], lampWires('psu-9', 'lamp-9'));
   recordTest(
     'SCI-09',
     'P08',
     'Cắm dây trong tầm với (0.35m <= 0.70m): Dây kết nối vững chắc, mạch đóng thành công',
-    res09.isWithinMaxReach === true && res09.isCablesConnected === true && res09.isLampLit === true,
-    'isWithinMaxReach=true, isCablesConnected=true, isLampLit=true',
-    `isWithinMaxReach=${res09.isWithinMaxReach}, isLampLit=${res09.isLampLit}`,
+    res09.lampConnected === true && res09.lampVoltageV === 12 && lampLit(psu09, lamp09, lampWires('psu-9', 'lamp-9')) === true,
+    'lampConnected=true, lampVoltageV=12, isLampLit=true',
+    `lampConnected=${res09.lampConnected}, lampVoltageV=${res09.lampVoltageV}, isLampLit=${lampLit(psu09, lamp09, lampWires('psu-9', 'lamp-9'))}`,
   );
 
   // -------------------------------------------------------------
@@ -547,15 +562,15 @@ async function runScientificTestSuite() {
 
   // SCI-24: Ngưỡng kích hoạt tối thiểu của bóng đèn vonfram (Threshold Ignition)
   const psu24Low = createInstance('psu-24', 'optical-power-supply', [0.2, 0, 0], { isPoweredOn: true, voltageSetting: 1.5 });
-  const lamp24Low = createInstance('lamp-24', 'optical-lamp', [0, 0, 0], { isPoweredOn: true, isCablesConnected: true });
-  const res24Low = solveElectricalCircuit(psu24Low, lamp24Low);
+  const lamp24Low = createInstance('lamp-24', 'optical-lamp', [0, 0, 0], { isPoweredOn: true });
+  const res24Low = solveWiredCircuit([psu24Low, lamp24Low], lampWires('psu-24', 'lamp-24'));
   recordTest(
     'SCI-24',
     'P02',
     `Điện áp dưới ngưỡng kích sáng (${LAMP_IGNITION_THRESHOLD_VOLTAGE_V}V): Dây dẫn kín nhưng tim đèn chưa đủ nóng để phát xạ quang phổ nhìn thấy`,
-    res24Low.isCircuitClosed === true && res24Low.voltageAtLampV === 1.5 && res24Low.isLampLit === false,
-    'circuitClosed=true, voltage=1.5V, isLampLit=false',
-    `circuitClosed=${res24Low.isCircuitClosed}, voltage=${res24Low.voltageAtLampV}V, isLampLit=${res24Low.isLampLit}`,
+    res24Low.lampConnected === true && res24Low.lampVoltageV === 1.5 && lampLit(psu24Low, lamp24Low, lampWires('psu-24', 'lamp-24')) === false,
+    'lampConnected=true, voltage=1.5V, isLampLit=false',
+    `lampConnected=${res24Low.lampConnected}, voltage=${res24Low.lampVoltageV}V, isLampLit=${lampLit(psu24Low, lamp24Low, lampWires('psu-24', 'lamp-24'))}`,
   );
 
   // -------------------------------------------------------------

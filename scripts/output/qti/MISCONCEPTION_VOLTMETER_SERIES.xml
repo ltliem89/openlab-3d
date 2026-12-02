@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- QTI 2.1 assessmentItem — sinh từ SOCRATIC_MISCONCEPTIONS_PRESET (MISCONCEPTION_VOLTMETER_SERIES).
+     triggerCondition trong app: "voltmeter_series" — KHÔNG có tương đương
+     trong QTI; điều kiện kích hoạt giữ lại trong app, file này chỉ là ngân hàng item. -->
+<assessmentItem xmlns="http://www.imsglobal.org/xsd/imsqti_v2p1"
+                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                xsi:schemaLocation="http://www.imsglobal.org/xsd/imsqti_v2p1 http://www.imsglobal.org/xsd/imsqti_v2p1.xsd"
+                identifier="MISCONCEPTION_VOLTMETER_SERIES"
+                title="CẢNH BÁO: Vôn kế đang mắc nối tiếp vào mạch điện!"
+                adaptive="false" timeDependent="false">
+  <responseDeclaration identifier="RESPONSE" cardinality="single" baseType="identifier">
+    <correctResponse>
+      <value>v_opt2</value>
+    </correctResponse>
+  </responseDeclaration>
+  <outcomeDeclaration identifier="SCORE" cardinality="single" baseType="float">
+    <defaultValue>
+      <value>0</value>
+    </defaultValue>
+  </outcomeDeclaration>
+  <outcomeDeclaration identifier="FEEDBACK" cardinality="single" baseType="identifier" />
+  <itemBody>
+    <p>Thầy Socrates nhận thấy em đang mắc Vôn kế nối tiếp với bóng đèn tải. Em có nhớ Vôn kế lý tưởng có điện trở trong (R_V) như thế nào không?</p>
+    <choiceInteraction responseIdentifier="RESPONSE" shuffle="true" maxChoices="1">
+      <prompt>Chọn một đáp án:</prompt>
+      <simpleChoice identifier="v_opt1">Vôn kế có điện trở rất nhỏ (gần bằng 0 Ω) để dòng điện chạy qua dễ dàng.</simpleChoice>
+      <simpleChoice identifier="v_opt2">Vôn kế có điện trở vô cùng lớn (R_V → ∞), nên khi mắc nối tiếp sẽ chặn gần như toàn bộ dòng điện khiến đèn không sáng.</simpleChoice>
+    </choiceInteraction>
+  </itemBody>
+  <responseProcessing>
+    <responseCondition>
+      <responseIf>
+        <match>
+          <variable identifier="RESPONSE" />
+          <correct identifier="RESPONSE" />
+        </match>
+        <setOutcomeValue identifier="SCORE">
+          <baseValue baseType="float">1</baseValue>
+        </setOutcomeValue>
+      </responseIf>
+      <responseElse>
+        <setOutcomeValue identifier="SCORE">
+          <baseValue baseType="float">0</baseValue>
+        </setOutcomeValue>
+      </responseElse>
+    </responseCondition>
+    <setOutcomeValue identifier="FEEDBACK">
+      <variable identifier="RESPONSE" />
+    </setOutcomeValue>
+  </responseProcessing>
+  <modalFeedback outcomeIdentifier="FEEDBACK" identifier="v_opt1" showHide="show">
+    <p>Nhầm lẫn với Ampe kế rồi em! Nếu Vôn kế có R ≈ 0 thì khi mắc song song hai cực nguồn sẽ bị đoản mạch ngay! Vôn kế có điện trở cực kỳ lớn (hàng triệu Ohm) để không làm suy giảm dòng điện trong mạch.</p>
+  </modalFeedback>
+  <modalFeedback outcomeIdentifier="FEEDBACK" identifier="v_opt2" showHide="show">
+    <p>Tuyệt vời! Do R_V vô cùng lớn nên theo định luật Ohm: I = U / (R_tai + R_V) ≈ 0 A, bóng đèn không thể phát sáng. Quy tắc chuẩn: Luôn mắc Vôn kế SONG SONG với hai đầu đoạn mạch hoặc linh kiện cần đo hiệu điện thế! Bản chất mạch điện: Vôn kế lý tưởng có $R_V \to \infty$. Mắc nối tiếp sẽ biến mạch thành mạch hở ($I \approx 0\text{ A}$), toàn bộ hiệu điện thế nguồn rơi trên hai đầu vôn kế ($U_V \approx U_{\text{nguon}}$).</p>
+  </modalFeedback>
+</assessmentItem>

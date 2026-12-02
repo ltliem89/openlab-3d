@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  OPENLAB 3D — cmi5 course structure (Vòng 7, phần D — frontend-only, mẫu).
+
+  - 1 AU = 1 workflow: 15 AU tương ứng 15 workflow WF-01..WF-15 của OpenLab 3D.
+  - launchURL: URL của app + tham số ?workflow=<id> để app biết mở workflow nào.
+    LMS sẽ gắn thêm các tham số launch chuẩn của cmi5 (endpoint, fetch, actor,
+    registration, activityId) vào URL này khi khởi chạy — file này chỉ là mẫu
+    khai báo cấu trúc khóa học, KHÔNG tự bật chế độ cmi5 trong app.
+  - Chế độ cmi5 trong app mặc định TẮT (xem src/packaging/xapiEmitter.ts —
+    setCmi5Mode). Chỉ bật khi khóa học đã được import vào LMS hỗ trợ cmi5.
+  - CHƯA kiểm chứng trên LMS thật (chưa có LMS). Kiểm định ở đây chỉ là
+    well-formedness của XML (xem scripts/verify-vong7-scorm-tmp.ts).
+-->
+<courseStructure xmlns="http://www.imsglobal.org/xsd/cmi5/v1/CourseStructure.xsd"
+                 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                 xsi:schemaLocation="http://www.imsglobal.org/xsd/cmi5/v1/CourseStructure.xsd http://www.imsglobal.org/xsd/cmi5/v1/CourseStructure.xsd">
+  <course id="https://openlab.edu.vn/courses/openlab3d-khtn">
+    <title>
+      <langstring lang="vi">OpenLab 3D — Phòng thí nghiệm Khoa học tự nhiên 3D</langstring>
+    </title>
+    <description>
+      <langstring lang="vi">15 thí nghiệm ảo KHTN (lớp 6–9) theo chuẩn GDPT 2018: đo lường, quang học, điện học, nhiệt học, hóa học và sinh học.</langstring>
+    </description>
+    <au id="AU_WF-01" launchURL="index.html?workflow=WF-01" masteryScore="0.8" moveOn="CompletedAndPassed" activityType="http://adlnet.gov/expapi/activities/assessment">
+      <title><langstring lang="vi">Đo khối lượng và thực hành trừ bì (TARE) bằng cân điện tử</langstring></title>
+      <description><langstring lang="vi">Workflow WF-01 — Đo khối lượng và thực hành trừ bì (TARE) bằng cân điện tử.</langstring></description>
+    </au>
+    <au id="AU_WF-02" launchURL="index.html?workflow=WF-02" masteryScore="0.8" moveOn="CompletedAndPassed" activityType="http://adlnet.gov/expapi/activities/assessment">
+      <title><langstring lang="vi">Đo thể tích chất lỏng bằng ống đong chia độ 100 ml</langstring></title>
+      <description><langstring lang="vi">Workflow WF-02 — Đo thể tích chất lỏng bằng ống đong chia độ 100 ml.</langstring></description>
+    </au>
+    <au id="AU_WF-03" launchURL="index.html?workflow=WF-03" masteryScore="0.8" moveOn="CompletedAndPassed" activityType="http://adlnet.gov/expapi/activities/assessment">
+      <title><langstring lang="vi">Đo lực kéo và khảo sát độ dãn lò xo bằng lực kế 5 N</langstring></title>
+      <description><langstring lang="vi">Workflow WF-03 — Đo lực kéo và khảo sát độ dãn lò xo bằng lực kế 5 N.</langstring></description>
+    </au>
+    <au id="AU_WF-04" launchURL="index.html?workflow=WF-04" masteryScore="0.8" moveOn="CompletedAndPassed" activityType="http://adlnet.gov/expapi/activities/assessment">
+      <title><langstring lang="vi">Đo tốc độ chuyển động bằng đồng hồ đo thời gian hiện số và cổng quang điện</langstring></title>
+      <description><langstring lang="vi">Workflow WF-04 — Đo tốc độ chuyển động bằng đồng hồ đo thời gian hiện số và cổng quang điện.</langstring></description>
+    </au>
+    <au id="AU_WF-05" launchURL="index.html?workflow=WF-05" masteryScore="0.8" moveOn="CompletedAndPassed" activityType="http://adlnet.gov/expapi/activities/assessment">
+      <title><langstring lang="vi">Đo cường độ dòng điện và hiệu điện thế trong mạch điện đơn giản</langstring></title>
+      <description><langstring lang="vi">Workflow WF-05 — Đo cường độ dòng điện và hiệu điện thế trong mạch điện đơn giản.</langstring></description>
+    </au>
+    <au id="AU_WF-06" launchURL="index.html?workflow=WF-06" masteryScore="0.8" moveOn="CompletedAndPassed" activityType="http://adlnet.gov/expapi/activities/assessment">
+      <title><langstring lang="vi">Khảo sát hiện tượng tạo ảnh qua thấu kính hội tụ trên giá quang học</langstring></title>
+      <description><langstring lang="vi">Workflow WF-06 — Khảo sát hiện tượng tạo ảnh qua thấu kính hội tụ trên giá quang học.</langstring></description>
+    </au>
+    <au id="AU_WF-07" launchURL="index.html?workflow=WF-07" masteryScore="0.8" moveOn="CompletedAndPassed" activityType="http://adlnet.gov/expapi/activities/assessment">
+      <title><langstring lang="vi">Khảo sát hiện tượng khúc xạ ánh sáng và định luật Snell-Descartes</langstring></title>
+      <description><langstring lang="vi">Workflow WF-07 — Khảo sát hiện tượng khúc xạ ánh sáng và định luật Snell-Descartes.</langstring></description>
+    </au>
+    <au id="AU_WF-08" launchURL="index.html?workflow=WF-08" masteryScore="0.8" moveOn="CompletedAndPassed" activityType="http://adlnet.gov/expapi/activities/assessment">
+      <title><langstring lang="vi">Thí nghiệm đòn bẩy và quy tắc mô-men lực</langstring></title>
+      <description><langstring lang="vi">Workflow WF-08 — Thí nghiệm đòn bẩy và quy tắc mô-men lực.</langstring></description>
+    </au>
+    <au id="AU_WF-09" launchURL="index.html?workflow=WF-09" masteryScore="0.8" moveOn="CompletedAndPassed" activityType="http://adlnet.gov/expapi/activities/assessment">
+      <title><langstring lang="vi">Khảo sát lực đẩy Archimedes bằng bình tràn và lực kế</langstring></title>
+      <description><langstring lang="vi">Workflow WF-09 — Khảo sát lực đẩy Archimedes bằng bình tràn và lực kế.</langstring></description>
+    </au>
+    <au id="AU_WF-10" launchURL="index.html?workflow=WF-10" masteryScore="0.8" moveOn="CompletedAndPassed" activityType="http://adlnet.gov/expapi/activities/assessment">
+      <title><langstring lang="vi">Pha chế dung dịch muối ăn NaCl và tính nồng độ phần trăm C%</langstring></title>
+      <description><langstring lang="vi">Workflow WF-10 — Pha chế dung dịch muối ăn NaCl và tính nồng độ phần trăm C%.</langstring></description>
+    </au>
+    <au id="AU_WF-11" launchURL="index.html?workflow=WF-11" masteryScore="0.8" moveOn="CompletedAndPassed" activityType="http://adlnet.gov/expapi/activities/assessment">
+      <title><langstring lang="vi">Thí nghiệm đo nhiệt dung và khảo sát quá trình đun sôi bằng đèn cồn</langstring></title>
+      <description><langstring lang="vi">Workflow WF-11 — Thí nghiệm đo nhiệt dung và khảo sát quá trình đun sôi bằng đèn cồn.</langstring></description>
+    </au>
+    <au id="AU_WF-12" launchURL="index.html?workflow=WF-12" masteryScore="0.8" moveOn="CompletedAndPassed" activityType="http://adlnet.gov/expapi/activities/assessment">
+      <title><langstring lang="vi">Khảo sát định luật Ôm cho đoạn mạch thuần điện trở (I = U / R)</langstring></title>
+      <description><langstring lang="vi">Workflow WF-12 — Khảo sát định luật Ôm cho đoạn mạch thuần điện trở (I = U / R).</langstring></description>
+    </au>
+    <au id="AU_WF-13" launchURL="index.html?workflow=WF-13" masteryScore="0.8" moveOn="CompletedAndPassed" activityType="http://adlnet.gov/expapi/activities/assessment">
+      <title><langstring lang="vi">Khảo sát đoạn mạch nối tiếp và song song hai bóng đèn</langstring></title>
+      <description><langstring lang="vi">Workflow WF-13 — Khảo sát đoạn mạch nối tiếp và song song hai bóng đèn.</langstring></description>
+    </au>
+    <au id="AU_WF-14" launchURL="index.html?workflow=WF-14" masteryScore="0.8" moveOn="CompletedAndPassed" activityType="http://adlnet.gov/expapi/activities/assessment">
+      <title><langstring lang="vi">Thí nghiệm chứng minh sự thoát hơi nước qua khí khổng ở lá cây</langstring></title>
+      <description><langstring lang="vi">Workflow WF-14 — Thí nghiệm chứng minh sự thoát hơi nước qua khí khổng ở lá cây.</langstring></description>
+    </au>
+    <au id="AU_WF-15" launchURL="index.html?workflow=WF-15" masteryScore="0.8" moveOn="CompletedAndPassed" activityType="http://adlnet.gov/expapi/activities/assessment">
+      <title><langstring lang="vi">Đo độ pH của các dung dịch bằng giấy chỉ thị màu và pH kế điện tử</langstring></title>
+      <description><langstring lang="vi">Workflow WF-15 — Đo độ pH của các dung dịch bằng giấy chỉ thị màu và pH kế điện tử.</langstring></description>
+    </au>
+  </course>
+</courseStructure>

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- QTI 2.1 assessmentItem — sinh từ SOCRATIC_MISCONCEPTIONS_PRESET (MISCONCEPTION_MENISCUS_PARALLAX).
+     triggerCondition trong app: "meniscus_parallax" — KHÔNG có tương đương
+     trong QTI; điều kiện kích hoạt giữ lại trong app, file này chỉ là ngân hàng item. -->
+<assessmentItem xmlns="http://www.imsglobal.org/xsd/imsqti_v2p1"
+                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                xsi:schemaLocation="http://www.imsglobal.org/xsd/imsqti_v2p1 http://www.imsglobal.org/xsd/imsqti_v2p1.xsd"
+                identifier="MISCONCEPTION_MENISCUS_PARALLAX"
+                title="CẢNH BÁO ĐỌC SAI: Mắt chưa ngang đáy mặt cong Meniscus!"
+                adaptive="false" timeDependent="false">
+  <responseDeclaration identifier="RESPONSE" cardinality="single" baseType="identifier">
+    <correctResponse>
+      <value>m_opt2</value>
+    </correctResponse>
+  </responseDeclaration>
+  <outcomeDeclaration identifier="SCORE" cardinality="single" baseType="float">
+    <defaultValue>
+      <value>0</value>
+    </defaultValue>
+  </outcomeDeclaration>
+  <outcomeDeclaration identifier="FEEDBACK" cardinality="single" baseType="identifier" />
+  <itemBody>
+    <p>Em vừa xác nhận số đọc ở ống đong trong khi tia nhìn chếch xuống so với phương ngang. Vì sao số đọc này lệch khỏi thể tích thật? Gợi ý: sai số thị sai $\Delta V = \pi R^3 \tan\theta$ với R = 13,5 mm.</p>
+    <choiceInteraction responseIdentifier="RESPONSE" shuffle="true" maxChoices="1">
+      <prompt>Chọn một đáp án:</prompt>
+      <simpleChoice identifier="m_opt1">Nhìn từ trên xuống vẫn đọc đúng vì vạch chia rõ.</simpleChoice>
+      <simpleChoice identifier="m_opt2">Phải đặt mắt ngang đáy mặt cong, tia nhìn vuông góc thành ống thì mới đọc đúng vạch.</simpleChoice>
+      <simpleChoice identifier="m_opt3">Cứ đọc vạch cao nhất của mặt cong là đúng.</simpleChoice>
+    </choiceInteraction>
+  </itemBody>
+  <responseProcessing>
+    <responseCondition>
+      <responseIf>
+        <match>
+          <variable identifier="RESPONSE" />
+          <correct identifier="RESPONSE" />
+        </match>
+        <setOutcomeValue identifier="SCORE">
+          <baseValue baseType="float">1</baseValue>
+        </setOutcomeValue>
+      </responseIf>
+      <responseElse>
+        <setOutcomeValue identifier="SCORE">
+          <baseValue baseType="float">0</baseValue>
+        </setOutcomeValue>
+      </responseElse>
+    </responseCondition>
+    <setOutcomeValue identifier="FEEDBACK">
+      <variable identifier="RESPONSE" />
+    </setOutcomeValue>
+  </responseProcessing>
+  <modalFeedback outcomeIdentifier="FEEDBACK" identifier="m_opt1" showHide="show">
+    <p>Sai lầm! Tia nhìn xiên chiếu mặt cong lên cao hơn vị trí thật nên em đọc thừa thể tích. Hạ camera xuống ngang mực nước rồi bấm &quot;Xác nhận số đọc&quot; lại.</p>
+  </modalFeedback>
+  <modalFeedback outcomeIdentifier="FEEDBACK" identifier="m_opt2" showHide="show">
+    <p>Chính xác! Chỉ khi tia nhìn vuông góc với thành ống và ngang đáy mặt cong thì vạch đọc mới trùng thể tích thật. Hạ camera/xoay góc nhìn xuống ngang mực nước rồi bấm &quot;Xác nhận số đọc&quot; lại. Bản chất thị sai: $\Delta V = \pi R^3 \tan\theta$ với R = 13,5 mm. Ở góc nhìn $\theta = 8^\circ$, $\Delta V \approx 1,09$ ml — đã vượt ĐCNN ±1 ml của ống đong. Chỉ khi $|\theta| &lt; 7,5^\circ$ thì sai số mới nhỏ hơn ĐCNN và số đọc được chấp nhận. Phạm vi: nước/dung dịch nước (mặt cong lõm); thủy ngân (mặt cong lồi, đọc đỉnh) ngoài phạm vi.</p>
+  </modalFeedback>
+  <modalFeedback outcomeIdentifier="FEEDBACK" identifier="m_opt3" showHide="show">
+    <p>Sai lầm! Với nước (mặt cong lõm) phải đọc đáy mặt cong, không phải mép trên. Đặt mắt ngang đáy mặt cong (điểm thấp nhất của mặt nước) rồi đọc vạch.</p>
+  </modalFeedback>
+</assessmentItem>

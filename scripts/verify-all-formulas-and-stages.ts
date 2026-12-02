@@ -5,7 +5,8 @@ import { EPISTEMIC_LAWS_PRESET, SOCRATIC_MISCONCEPTIONS_PRESET } from '../src/do
 import { DEVICE_CONTROL_PROFILES } from '../src/device-control/DeviceControlProfilesData';
 import { EXPERIMENT_WORKFLOWS } from '../src/experiments/ExperimentWorkflows';
 import { equipmentRepository } from '../src/repositories/CatalogRepository';
-import { MOCK_EXPERIMENTS } from '../src/data/mockCatalog';
+// Vòng 8 (A7): MOCK_EXPERIMENTS đã tách sang catalogMeta (dynamic import ở app).
+import { MOCK_EXPERIMENTS } from '../src/data/catalogMeta';
 import { PHYSICS_FIDELITY_SPECS } from '../src/three-runtime/LabEnvironmentEngine';
 import { TT38_METROLOGY_CATALOG } from '../src/core-physics/IsoGUMMetrologyEngine';
 import { MechanicsSolver } from '../src/scientific-solvers/MechanicsSolver';
@@ -278,8 +279,8 @@ if (!thermalExp) {
 }
 
 // 10.8. Socratic Misconceptions Count
-if (SOCRATIC_MISCONCEPTIONS_PRESET.length !== 6) {
-  console.error(`❌ SOCRATIC_MISCONCEPTIONS_PRESET must contain exactly 6 misconceptions (got ${SOCRATIC_MISCONCEPTIONS_PRESET.length})`);
+if (SOCRATIC_MISCONCEPTIONS_PRESET.length !== 8) {
+  console.error(`❌ SOCRATIC_MISCONCEPTIONS_PRESET must contain exactly 8 misconceptions (got ${SOCRATIC_MISCONCEPTIONS_PRESET.length})`);
   physicsErrors++;
 }
 

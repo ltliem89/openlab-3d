@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- QTI 2.1 assessmentItem — sinh từ SOCRATIC_MISCONCEPTIONS_PRESET (MISCONCEPTION_MICROSCOPE_NEAR_FIRE).
+     triggerCondition trong app: "microscope_near_fire" — KHÔNG có tương đương
+     trong QTI; điều kiện kích hoạt giữ lại trong app, file này chỉ là ngân hàng item. -->
+<assessmentItem xmlns="http://www.imsglobal.org/xsd/imsqti_v2p1"
+                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                xsi:schemaLocation="http://www.imsglobal.org/xsd/imsqti_v2p1 http://www.imsglobal.org/xsd/imsqti_v2p1.xsd"
+                identifier="MISCONCEPTION_MICROSCOPE_NEAR_FIRE"
+                title="CẢNH BÁO: Kính hiển vi đặt quá sát ngọn lửa đèn cồn!"
+                adaptive="false" timeDependent="false">
+  <responseDeclaration identifier="RESPONSE" cardinality="single" baseType="identifier">
+    <correctResponse>
+      <value>opt2</value>
+    </correctResponse>
+  </responseDeclaration>
+  <outcomeDeclaration identifier="SCORE" cardinality="single" baseType="float">
+    <defaultValue>
+      <value>0</value>
+    </defaultValue>
+  </outcomeDeclaration>
+  <outcomeDeclaration identifier="FEEDBACK" cardinality="single" baseType="identifier" />
+  <itemBody>
+    <p>Khoảng cách giữa ngọn lửa đèn cồn và kính hiển vi hiện dưới 35 cm. Em có biết nhiệt độ ngọn lửa đèn cồn là bao nhiêu và tác động thế nào đến thấu kính quang học không?</p>
+    <choiceInteraction responseIdentifier="RESPONSE" shuffle="true" maxChoices="1">
+      <prompt>Chọn một đáp án:</prompt>
+      <simpleChoice identifier="opt1">Ngọn lửa đèn cồn chỉ ấm khoảng 40°C nên không ảnh hưởng gì.</simpleChoice>
+      <simpleChoice identifier="opt2">Nhiệt độ ngọn lửa 600-800°C sẽ làm nứt vỡ thấu kính quang học DIN và cháy tiêu bản tế bào.</simpleChoice>
+    </choiceInteraction>
+  </itemBody>
+  <responseProcessing>
+    <responseCondition>
+      <responseIf>
+        <match>
+          <variable identifier="RESPONSE" />
+          <correct identifier="RESPONSE" />
+        </match>
+        <setOutcomeValue identifier="SCORE">
+          <baseValue baseType="float">1</baseValue>
+        </setOutcomeValue>
+      </responseIf>
+      <responseElse>
+        <setOutcomeValue identifier="SCORE">
+          <baseValue baseType="float">0</baseValue>
+        </setOutcomeValue>
+      </responseElse>
+    </responseCondition>
+    <setOutcomeValue identifier="FEEDBACK">
+      <variable identifier="RESPONSE" />
+    </setOutcomeValue>
+  </responseProcessing>
+  <modalFeedback outcomeIdentifier="FEEDBACK" identifier="opt1" showHide="show">
+    <p>Sai lầm phổ biến! Ngọn lửa cồn cháy với nhiệt độ từ 600°C đến 800°C! Hãy kéo ngay đèn cồn ra xa kính hiển vi tối thiểu 50 cm.</p>
+  </modalFeedback>
+  <modalFeedback outcomeIdentifier="FEEDBACK" identifier="opt2" showHide="show">
+    <p>Rất chính xác! Các hệ thấu kính quang học được gắn bằng keo quang học Canada Balsam chuyên dụng, nhiệt độ cao sẽ làm chảy keo và rạn nứt thấu kính. Giữ đèn cồn cách xa các thiết bị quang học và điện tử ít nhất 50 cm. Nhiệt động học &amp; Vật liệu: Bức xạ nhiệt hồng ngoại từ ngọn lửa đèn cồn ($T \approx 700^\circ\text{C}$) gây ứng suất nhiệt không đồng đều trên thủy tinh thấu kính DIN 58145, dẫn đến nứt vỡ giòn do dãn nở nhiệt bất đối xứng.</p>
+  </modalFeedback>
+</assessmentItem>

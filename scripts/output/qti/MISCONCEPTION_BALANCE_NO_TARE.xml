@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- QTI 2.1 assessmentItem — sinh từ SOCRATIC_MISCONCEPTIONS_PRESET (MISCONCEPTION_BALANCE_NO_TARE).
+     triggerCondition trong app: "balance_no_tare" — KHÔNG có tương đương
+     trong QTI; điều kiện kích hoạt giữ lại trong app, file này chỉ là ngân hàng item. -->
+<assessmentItem xmlns="http://www.imsglobal.org/xsd/imsqti_v2p1"
+                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                xsi:schemaLocation="http://www.imsglobal.org/xsd/imsqti_v2p1 http://www.imsglobal.org/xsd/imsqti_v2p1.xsd"
+                identifier="MISCONCEPTION_BALANCE_NO_TARE"
+                title="CẢNH BÁO ĐO SAI: Chưa trừ bì mà đã đọc khối lượng!"
+                adaptive="false" timeDependent="false">
+  <responseDeclaration identifier="RESPONSE" cardinality="single" baseType="identifier">
+    <correctResponse>
+      <value>t_opt2</value>
+    </correctResponse>
+  </responseDeclaration>
+  <outcomeDeclaration identifier="SCORE" cardinality="single" baseType="float">
+    <defaultValue>
+      <value>0</value>
+    </defaultValue>
+  </outcomeDeclaration>
+  <outcomeDeclaration identifier="FEEDBACK" cardinality="single" baseType="identifier" />
+  <itemBody>
+    <p>Cân đang hiện 85 g khi cốc đã có mẫu bên trong — vì sao con số này chưa phải là khối lượng của mẫu? Gợi ý: khối lượng tịnh m_tịnh = m_tổng − m_bì (WF-01 bước 3 dùng đúng công thức này).</p>
+    <choiceInteraction responseIdentifier="RESPONSE" shuffle="true" maxChoices="1">
+      <prompt>Chọn một đáp án:</prompt>
+      <simpleChoice identifier="t_opt1">Số trên cân là khối lượng mẫu luôn, không cần trừ gì.</simpleChoice>
+      <simpleChoice identifier="t_opt2">Phải bấm TARE khi chỉ có vật chứa trên đĩa, để cân trừ khối lượng bì và chỉ hiện khối lượng tịnh.</simpleChoice>
+      <simpleChoice identifier="t_opt3">Cứ trừ khối lượng vỏ cốc in trên nhãn là xong.</simpleChoice>
+    </choiceInteraction>
+  </itemBody>
+  <responseProcessing>
+    <responseCondition>
+      <responseIf>
+        <match>
+          <variable identifier="RESPONSE" />
+          <correct identifier="RESPONSE" />
+        </match>
+        <setOutcomeValue identifier="SCORE">
+          <baseValue baseType="float">1</baseValue>
+        </setOutcomeValue>
+      </responseIf>
+      <responseElse>
+        <setOutcomeValue identifier="SCORE">
+          <baseValue baseType="float">0</baseValue>
+        </setOutcomeValue>
+      </responseElse>
+    </responseCondition>
+    <setOutcomeValue identifier="FEEDBACK">
+      <variable identifier="RESPONSE" />
+    </setOutcomeValue>
+  </responseProcessing>
+  <modalFeedback outcomeIdentifier="FEEDBACK" identifier="t_opt1" showHide="show">
+    <p>Sai lầm! Số trên cân là khối lượng TỔNG — gồm cả vỏ cốc/lọ chứa mẫu, chưa phải khối lượng tịnh của mẫu. Bấm TARE khi chỉ có cốc/lọ đang trên đĩa, đợi màn hình về 0.00 g rồi mới cho mẫu vào.</p>
+  </modalFeedback>
+  <modalFeedback outcomeIdentifier="FEEDBACK" identifier="t_opt2" showHide="show">
+    <p>Chính xác! Bấm TARE khi đĩa chỉ có vật chứa sẽ đặt điểm 0 mới của cân tại đúng khối lượng bì, nên số hiển thị sau đó chính là khối lượng tịnh của mẫu. Bấm TARE khi cốc/lọ đang trên đĩa, đợi màn hình về 0.00 g rồi mới cho mẫu vào. Cân điện tử đo tổng lực nén lên loadcell rồi quy đổi ra khối lượng: m_hiển thị = m_tổng − m_bì. Nếu không bấm TARE, số đọc lệch một sai số hệ thống đúng bằng khối lượng bì — ví dụ cốc thủy tinh ~85 g thì khối lượng mẫu đọc được sẽ thừa đúng ~85 g.</p>
+  </modalFeedback>
+  <modalFeedback outcomeIdentifier="FEEDBACK" identifier="t_opt3" showHide="show">
+    <p>Sai lầm! Khối lượng thực tế của cốc/lọ không bằng con số in trên nhãn (sai số chế tạo, cốc đã mài mòn hoặc dính cặn) — phải tare bằng chính chiếc cân đang dùng. Bấm TARE khi cốc/lọ đang trên đĩa, đợi màn hình về 0.00 g rồi mới cho mẫu vào.</p>
+  </modalFeedback>
+</assessmentItem>

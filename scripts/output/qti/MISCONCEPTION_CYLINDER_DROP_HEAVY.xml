@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- QTI 2.1 assessmentItem — sinh từ SOCRATIC_MISCONCEPTIONS_PRESET (MISCONCEPTION_CYLINDER_DROP_HEAVY).
+     triggerCondition trong app: "cylinder_drop_heavy" — KHÔNG có tương đương
+     trong QTI; điều kiện kích hoạt giữ lại trong app, file này chỉ là ngân hàng item. -->
+<assessmentItem xmlns="http://www.imsglobal.org/xsd/imsqti_v2p1"
+                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                xsi:schemaLocation="http://www.imsglobal.org/xsd/imsqti_v2p1 http://www.imsglobal.org/xsd/imsqti_v2p1.xsd"
+                identifier="MISCONCEPTION_CYLINDER_DROP_HEAVY"
+                title="CẢNH BÁO THAO TÁC: Thả rơi tự do vật nặng vào đáy ống đong!"
+                adaptive="false" timeDependent="false">
+  <responseDeclaration identifier="RESPONSE" cardinality="single" baseType="identifier">
+    <correctResponse>
+      <value>c_opt2</value>
+    </correctResponse>
+  </responseDeclaration>
+  <outcomeDeclaration identifier="SCORE" cardinality="single" baseType="float">
+    <defaultValue>
+      <value>0</value>
+    </defaultValue>
+  </outcomeDeclaration>
+  <outcomeDeclaration identifier="FEEDBACK" cardinality="single" baseType="identifier" />
+  <itemBody>
+    <p>Thả rơi tự do một khối kim loại đặc từ miệng ống đong thẳng đứng xuống đáy chứa nước có thể dẫn đến hậu quả gì?</p>
+    <choiceInteraction responseIdentifier="RESPONSE" shuffle="true" maxChoices="1">
+      <prompt>Chọn một đáp án:</prompt>
+      <simpleChoice identifier="c_opt1">Nước sẽ giảm xóc hoàn toàn nên thả từ độ cao nào cũng an toàn tuyệt đối.</simpleChoice>
+      <simpleChoice identifier="c_opt2">Xung lượng va chạm cơ học giữa khối kim loại và đáy thủy tinh sẽ làm vỡ thủng đáy ống đong.</simpleChoice>
+    </choiceInteraction>
+  </itemBody>
+  <responseProcessing>
+    <responseCondition>
+      <responseIf>
+        <match>
+          <variable identifier="RESPONSE" />
+          <correct identifier="RESPONSE" />
+        </match>
+        <setOutcomeValue identifier="SCORE">
+          <baseValue baseType="float">1</baseValue>
+        </setOutcomeValue>
+      </responseIf>
+      <responseElse>
+        <setOutcomeValue identifier="SCORE">
+          <baseValue baseType="float">0</baseValue>
+        </setOutcomeValue>
+      </responseElse>
+    </responseCondition>
+    <setOutcomeValue identifier="FEEDBACK">
+      <variable identifier="RESPONSE" />
+    </setOutcomeValue>
+  </responseProcessing>
+  <modalFeedback outcomeIdentifier="FEEDBACK" identifier="c_opt1" showHide="show">
+    <p>Sai lầm! Chiều cao cột nước trong ống đong thí nghiệm chỉ vài xentimét, lực cản nhớt không đủ hãm xung lượng va chạm của khối kim loại nặng! Nghiêng ống đong và trượt nhẹ nhàng mẫu vật dọc theo thành ống.</p>
+  </modalFeedback>
+  <modalFeedback outcomeIdentifier="FEEDBACK" identifier="c_opt2" showHide="show">
+    <p>Thao tác chuẩn phòng thí nghiệm! Luôn nghiêng ống đong khoảng 45° rồi thả nhẹ cho vật trượt từ từ dọc theo thành ống chìm vào nước. Nghiêng ống đong 45 độ, cho mẫu vật trượt êm dọc theo thành ống xuống đáy. Cơ học va chạm xung lượng: Khối lượng $m$ rơi tự do độ cao $h$ tích lũy động lượng $p = m \sqrt{2gh}$. Thời gian va chạm tiếp xúc cứng $\Delta t \approx 1\text{ ms}$ tạo xung lực cực đại $F_{\text{impact}} = \frac{\Delta p}{\Delta t} \gg 100\text{ N}$, phá vỡ ứng suất nén của thủy tinh silicat.</p>
+  </modalFeedback>
+</assessmentItem>
