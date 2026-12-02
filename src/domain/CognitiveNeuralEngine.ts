@@ -36,6 +36,204 @@ export interface SocraticDialogState {
   isCorrect?: boolean;
 }
 
+/**
+ * Vòng 10 (1) — Điểm phát hiện runtime ĐẦU TIÊN cho ngộ nhận Socrates:
+ * học sinh đặt vật lên đĩa cân và đọc khối lượng mà CHƯA BAO GIỜ bấm TARE.
+ *
+ * Điều kiện (khớp guard WF-01): có cân BAL visible, số đo measuredMassG > 10 g
+ * (ngưỡng "đã đặt cốc lên đĩa" của WF-01 s2), tareOffsetG <= 0 (chưa từng bấm
+ * TARE — WF-01 s3 dùng tareOffset <= 0 với đúng nghĩa này), và có một vật
+ * đang gắn trên đĩa cân (attachedToInstanceId = cân, attachmentSlot =
+ * 'balance-pan'). Chỉ xét instance visible, bỏ qua đồ trên kệ ('shelf').
+ */
+export function detectBalanceNoTare(instances: SceneInstance[]): boolean {
+  const balance = instances.find(
+    (inst) =>
+      inst.visible &&
+      (inst.assetId.includes('BAL') || inst.assetId.includes('balance')),
+  );
+  if (!balance) return false;
+  const measuredMassG = balance.instanceState?.measuredMassG;
+  if (typeof measuredMassG !== 'number' || !Number.isFinite(measuredMassG) || measuredMassG <= 10) {
+    return false;
+  }
+  const tareOffsetG = balance.instanceState?.tareOffsetG ?? 0;
+  if (tareOffsetG > 0) return false;
+  return instances.some(
+    (inst) =>
+      inst.visible &&
+      inst.instanceState?.attachedToInstanceId === balance.instanceId &&
+      inst.instanceState?.attachmentSlot === 'balance-pan',
+  );
+}
+
+/**
+ * Vòng 11 (b.1) — Kính hiển vi quá sát ngọn lửa đèn cồn đang cháy.
+ * MIC visible (không trên kệ) + ALC visible + lửa đang cháy (isFlameLit ||
+ * isHeating, đúng mẫu guard WF-11) + khoảng cách ngang < 0,35 m (ngưỡng
+ * đúng con số trong câu hỏi preset). Dùng khoảng cách ngang XZ: cả hai
+ * đều đặt trên mặt bàn nên dy không có ý nghĩa. WF-11 đặt ALC sát cốc
+ * (không có MIC trong bài) nên không xung đột workflow nào.
+ */
+export function detectMicroscopeNearFire(instances: SceneInstance[]): boolean {
+  const mic = instances.find(
+    (inst) =>
+      inst.visible &&
+      inst.instanceState?.attachmentSlot !== 'shelf' &&
+      (inst.assetId.includes('MIC') || inst.assetId.includes('microscope')),
+  );
+  if (!mic) return false;
+  const alc = instances.find(
+    (inst) =>
+      inst.visible &&
+      inst.instanceState?.attachmentSlot !== 'shelf' &&
+      (inst.assetId.includes('ALC') || inst.assetId.includes('alcohol')),
+  );
+  if (!alc) return false;
+  const isLit =
+    alc.instanceState?.isFlameLit === true || alc.instanceState?.isHeating === true;
+  if (!isLit) return false;
+  const dx = mic.transform.positionM[0] - alc.transform.positionM[0];
+  const dz = mic.transform.positionM[2] - alc.transform.positionM[2];
+  return Math.hypot(dx, dz) < 0.35;
+}
+
+/**
+ * Vòng 11 (b.2) — Đèn halogen trên ray quang học không sáng dù đã có nguồn.
+ * Chỉ trigger khi ĐÃ CÓ PSU trên bàn mà đèn vẫn tối (bẫy App.tsx:1398:
+ * chưa có PSU thì đèn sáng theo công tắc mặc định BẬT nên không có ngộ
+ * nhận để phát hiện). Đọc isLampLit do reconcile ghi vào instanceState
+ * (App.tsx:1700) — reconcile chạy trong App render, trước effect
+ * syncSceneInstances của LabViewport3D nên giá trị đã mới trong cùng tick.
+ * isLampLit === false tường minh mới trigger (undefined = chưa reconcile,
+ * không đoán).
+ */
+export function detectLampNoPower(instances: SceneInstance[]): boolean {
+  const lamp = instances.find(
+    (inst) =>
+      inst.visible &&
+      inst.instanceState?.attachmentSlot !== 'shelf' &&
+      inst.assetId.includes('OLP'),
+  );
+  if (!lamp) return false;
+  const psu = instances.find(
+    (inst) =>
+      inst.visible &&
+      inst.instanceState?.attachmentSlot !== 'shelf' &&
+      inst.assetId.includes('PSU'),
+  );
+  if (!psu) return false;
+  const lampSwitchOn = lamp.instanceState?.isPoweredOn !== false;
+  if (!lampSwitchOn) return false;
+  return lamp.instanceState?.isLampLit === false;
+}
+
+/**
+ * Vòng 13 (2c) — Đun cốc thủy tinh không có lưới tản nhiệt.
+ * Phương án A (người dùng chọn): WF-11 đã dùng lưới nên detector KHÔNG
+ * cần ngoại lệ workflow — bài chuẩn cũng không trigger.
+ * BKR visible (không trên kệ) + ALC đang cháy (isFlameLit || isHeating,
+ * đúng mẫu guard WF-11) + BKR trong tầm lửa (XZ ≤ 0,35 m, dy ∈ [−0,05,
+ * 0,35] — ngưỡng reconcile App.tsx) + KHÔNG có GRD nào thỏa stack
+ * (XZ(BKR, GRD) < 0,05 m, đáy cốc y ∈ [0,085, 0,100], XZ(ALC, GRD) <
+ * 0,08 m). Lưới lệch tâm XZ > 0,05 m tính là không có bảo vệ. Chỉ
+ * BKR-0001: FLK không nằm trong danh sách vòng này; kit chưng cất DST
+ * đã có lưới tích hợp trong builder nên không xét. Đọc trạng thái đã
+ * reconcile, không tự tính lại (mẫu detectLampNoPower, Vòng 11 b.2).
+ */
+export function detectHeaterNoProtection(instances: SceneInstance[]): boolean {
+  const bkr = instances.find(
+    (inst) =>
+      inst.visible &&
+      inst.instanceState?.attachmentSlot !== 'shelf' &&
+      inst.assetId === 'OL3D-EQP-BKR-0001',
+  );
+  if (!bkr) return false;
+  const alc = instances.find(
+    (inst) =>
+      inst.visible &&
+      inst.instanceState?.attachmentSlot !== 'shelf' &&
+      (inst.assetId.includes('ALC') || inst.assetId.includes('alcohol')),
+  );
+  if (!alc) return false;
+  const isLit =
+    alc.instanceState?.isFlameLit === true || alc.instanceState?.isHeating === true;
+  if (!isLit) return false;
+  const dx = bkr.transform.positionM[0] - alc.transform.positionM[0];
+  const dz = bkr.transform.positionM[2] - alc.transform.positionM[2];
+  const dy = bkr.transform.positionM[1] - alc.transform.positionM[1];
+  if (Math.hypot(dx, dz) > 0.35 || dy < -0.05 || dy > 0.35) return false;
+  const protectedByGauze = instances.some((inst) => {
+    if (inst.assetId !== 'OL3D-EQP-GRD-0001') return false;
+    if (!inst.visible || inst.instanceState?.attachmentSlot === 'shelf') return false;
+    const gx = bkr.transform.positionM[0] - inst.transform.positionM[0];
+    const gz = bkr.transform.positionM[2] - inst.transform.positionM[2];
+    const ax = alc.transform.positionM[0] - inst.transform.positionM[0];
+    const az = alc.transform.positionM[2] - inst.transform.positionM[2];
+    const bkrY = bkr.transform.positionM[1];
+    return (
+      Math.hypot(gx, gz) < 0.05 &&
+      bkrY >= 0.085 &&
+      bkrY <= 0.1 &&
+      Math.hypot(ax, az) < 0.08
+    );
+  });
+  return !protectedByGauze;
+}
+
+/**
+ * Vòng 13 (1f) — Ampe kế mắc SONG SONG (thay vì nối tiếp).
+ * Đọc meterWiring do reconcile ghi (App.tsx) — không tự tính lại trong
+ * engine (mẫu detectLampNoPower, Vòng 11 b.2). Mọi dạng song song đều
+ * trigger: qua nguồn = đoản mạch, qua RES/RHE = song song với linh kiện.
+ * Trigger KHÔNG đòi PSU phải bật — lỗi nằm ở cách mắc dây, modal dạy quy
+ * tắc mắc; học sinh nối sai rồi tự sửa trước khi bật nguồn vẫn thấy modal
+ * 1 lần (mẫu TARE/microscope). Muốn chặt hơn (chỉ trigger khi PSU bật)
+ * thì thêm một điều kiện isPoweredOn — một dòng, ghi làm tuỳ chọn.
+ */
+export function detectAmmeterParallel(instances: SceneInstance[]): boolean {
+  const amp = instances.find(
+    (inst) =>
+      inst.visible &&
+      inst.instanceState?.attachmentSlot !== 'shelf' &&
+      inst.assetId.includes('OL3D-EQP-AMP-0001'),
+  );
+  if (!amp) return false;
+  return amp.instanceState?.meterWiring?.topology === 'parallel';
+}
+
+/**
+ * Vòng 13 (1f) — Vôn kế mắc NỐI TIẾP (thay vì song song).
+ * Cùng mẫu detectAmmeterParallel: đọc meterWiring đã reconcile.
+ */
+export function detectVoltmeterSeries(instances: SceneInstance[]): boolean {
+  const vol = instances.find(
+    (inst) =>
+      inst.visible &&
+      inst.instanceState?.attachmentSlot !== 'shelf' &&
+      inst.assetId.includes('OL3D-EQP-VOL-0001'),
+  );
+  if (!vol) return false;
+  return vol.instanceState?.meterWiring?.topology === 'series';
+}
+
+/**
+ * Vòng 11 (b.3) — Thả rơi vật nặng vào ống đong: pure, nhận khối lượng và
+ * quãng rơi (độ cao lúc thả − cao độ đáy bình). Ngưỡng: m ≥ 50 g (loại
+ * vỏ nhôm 18,6 g và mẫu 33 g) và h ≥ 0,10 m. Cả hai ngưỡng đều là
+ * heuristic — năng lượng va chạm m·g·h và ngưỡng vỡ thủy tinh chưa có
+ * số liệu phòng lab, cần xác nhận (vd 50 g từ 10 cm ≈ 0,05 J).
+ */
+export const CYLINDER_DROP_HEAVY_MIN_MASS_G = 50;
+export const CYLINDER_DROP_HEAVY_MIN_DROP_M = 0.1;
+export function detectCylinderDropHeavy(massG: number, dropHeightM: number): boolean {
+  if (!Number.isFinite(massG) || !Number.isFinite(dropHeightM)) return false;
+  return (
+    massG >= CYLINDER_DROP_HEAVY_MIN_MASS_G &&
+    dropHeightM >= CYLINDER_DROP_HEAVY_MIN_DROP_M
+  );
+}
+
 export class CognitiveNeuralEngine {
   private _isEpistemicLayerEnabled: boolean = false;
   private _variableTags: Map<string, EpistemicVariableTag> = new Map();
@@ -43,6 +241,11 @@ export class CognitiveNeuralEngine {
   private _discoveredLawsHistory: EurekaEventDetail[] = [];
   private _socraticState: SocraticDialogState = { isOpen: false, hasAnswered: false };
   private _subscribers: Array<() => void> = [];
+  // Vòng 10 (1) + Vòng 11 (b.0): mỗi misconception chỉ kích hoạt tối đa
+  // 1 lần/mount (singleton tạo mới mỗi lần tải trang nên Set tự reset khi
+  // reload). Chống lặp tập trung ở tryTriggerMisconceptionOnce; các điểm
+  // phát hiện chỉ gọi helper này, không tự chạm Set.
+  private _firedMisconceptions: Set<string> = new Set();
 
   constructor() {
     this._loadPreference();
@@ -143,6 +346,7 @@ export class CognitiveNeuralEngine {
       if (!inst.visible || inst.instanceState?.attachmentSlot === 'shelf') continue;
       const asset = assetsMap.get(inst.assetId);
       const nameVi = asset?.name.vi || 'Thiết bị';
+      const nameEn = asset?.name.en || 'Device';
       const pos = inst.transform.positionM;
       // Hologram lơ lửng ngay trên đầu thiết bị (offset Y + 0.22m)
       const holoPos: [number, number, number] = [pos[0], pos[1] + 0.22, pos[2]];
@@ -167,12 +371,15 @@ export class CognitiveNeuralEngine {
           symbol: 'm',
           symbolLatex: '$m$',
           nameVi: 'Khối lượng mẫu',
+          nameEn: 'Sample mass',
           unitVi: 'g',
+          unitEn: 'g',
           value: Number(safeMass.toFixed(2)),
           formattedValue: safeMass.toFixed(2),
           sourceInstanceId: inst.instanceId,
           sourceAssetId: inst.assetId,
           sourceDeviceNameVi: nameVi,
+          sourceDeviceNameEn: nameEn,
           uncertaintyTypeA: Number(uA.toFixed(4)),
           uncertaintyTypeB: Number(uB.toFixed(4)),
           expandedUncertainty: Number(U.toFixed(3)),
@@ -210,12 +417,15 @@ export class CognitiveNeuralEngine {
           symbol: 'V',
           symbolLatex: '$V$',
           nameVi: 'Thể tích chiếm chỗ',
+          nameEn: 'Displaced volume',
           unitVi: 'mL',
+          unitEn: 'mL',
           value: Number(safeVol.toFixed(1)),
           formattedValue: safeVol.toFixed(1),
           sourceInstanceId: inst.instanceId,
           sourceAssetId: inst.assetId,
           sourceDeviceNameVi: nameVi,
+          sourceDeviceNameEn: nameEn,
           uncertaintyTypeA: Number(uA.toFixed(3)),
           uncertaintyTypeB: Number(uB.toFixed(3)),
           expandedUncertainty: Number(U.toFixed(2)),
@@ -248,12 +458,15 @@ export class CognitiveNeuralEngine {
           symbol: 'U',
           symbolLatex: '$U$',
           nameVi: 'Hiệu điện thế nguồn',
+          nameEn: 'Source voltage',
           unitVi: 'V',
+          unitEn: 'V',
           value: Number(safeVolt.toFixed(2)),
           formattedValue: safeVolt.toFixed(2),
           sourceInstanceId: inst.instanceId,
           sourceAssetId: inst.assetId,
           sourceDeviceNameVi: nameVi,
+          sourceDeviceNameEn: nameEn,
           uncertaintyTypeA: 0.02,
           uncertaintyTypeB: uB,
           expandedUncertainty: U,
@@ -282,12 +495,15 @@ export class CognitiveNeuralEngine {
           symbol: 'I',
           symbolLatex: '$I$',
           nameVi: 'Cường độ dòng điện',
+          nameEn: 'Electric current',
           unitVi: 'A',
+          unitEn: 'A',
           value: Number(safeCurr.toFixed(2)),
           formattedValue: safeCurr.toFixed(2),
           sourceInstanceId: inst.instanceId,
           sourceAssetId: inst.assetId,
           sourceDeviceNameVi: nameVi,
+          sourceDeviceNameEn: nameEn,
           uncertaintyTypeA: 0.003,
           uncertaintyTypeB: uB,
           expandedUncertainty: U,
@@ -317,12 +533,15 @@ export class CognitiveNeuralEngine {
           symbol: 'F',
           symbolLatex: '$F$',
           nameVi: 'Lực đàn hồi',
+          nameEn: 'Elastic force',
           unitVi: 'N',
+          unitEn: 'N',
           value: Number(safeForce.toFixed(2)),
           formattedValue: safeForce.toFixed(2),
           sourceInstanceId: inst.instanceId,
           sourceAssetId: inst.assetId,
           sourceDeviceNameVi: nameVi,
+          sourceDeviceNameEn: nameEn,
           uncertaintyTypeA: 0.01,
           uncertaintyTypeB: 0.02,
           expandedUncertainty: U,
@@ -343,12 +562,15 @@ export class CognitiveNeuralEngine {
           symbol: 'Δl',
           symbolLatex: '$\\Delta l$',
           nameVi: 'Độ dãn lò xo',
+          nameEn: 'Spring extension',
           unitVi: 'cm',
+          unitEn: 'cm',
           value: Number(dlCm.toFixed(1)),
           formattedValue: dlCm.toFixed(1),
           sourceInstanceId: inst.instanceId,
           sourceAssetId: inst.assetId,
           sourceDeviceNameVi: nameVi,
+          sourceDeviceNameEn: nameEn,
           uncertaintyTypeA: 0.05,
           uncertaintyTypeB: 0.05,
           expandedUncertainty: 0.1,
@@ -373,12 +595,15 @@ export class CognitiveNeuralEngine {
           symbol: 'T',
           symbolLatex: '$T$',
           nameVi: 'Nhiệt độ chất lỏng',
+          nameEn: 'Liquid temperature',
           unitVi: '°C',
+          unitEn: '°C',
           value: Number(safeTemp.toFixed(1)),
           formattedValue: safeTemp.toFixed(1),
           sourceInstanceId: inst.instanceId,
           sourceAssetId: inst.assetId,
           sourceDeviceNameVi: nameVi,
+          sourceDeviceNameEn: nameEn,
           uncertaintyTypeA: 0.2,
           uncertaintyTypeB: 0.29,
           expandedUncertainty: 0.5,
@@ -410,12 +635,15 @@ export class CognitiveNeuralEngine {
           symbol: 'i',
           symbolLatex: '$i$',
           nameVi: 'Góc tới',
+          nameEn: 'Incident angle',
           unitVi: '°',
+          unitEn: '°',
           value: Number(safeInc.toFixed(1)),
           formattedValue: `${safeInc.toFixed(1)}°`,
           sourceInstanceId: inst.instanceId,
           sourceAssetId: inst.assetId,
           sourceDeviceNameVi: nameVi,
+          sourceDeviceNameEn: nameEn,
           uncertaintyTypeA: 0.2,
           uncertaintyTypeB: 0.29,
           expandedUncertainty: 0.5,
@@ -431,12 +659,15 @@ export class CognitiveNeuralEngine {
           symbol: 'r',
           symbolLatex: '$r$',
           nameVi: 'Góc khúc xạ',
+          nameEn: 'Refraction angle',
           unitVi: '°',
+          unitEn: '°',
           value: Number(refAngle.toFixed(1)),
           formattedValue: `${refAngle.toFixed(1)}°`,
           sourceInstanceId: inst.instanceId,
           sourceAssetId: inst.assetId,
           sourceDeviceNameVi: nameVi,
+          sourceDeviceNameEn: nameEn,
           uncertaintyTypeA: 0.2,
           uncertaintyTypeB: 0.29,
           expandedUncertainty: 0.5,
@@ -455,6 +686,19 @@ export class CognitiveNeuralEngine {
       }
     }
 
+    // Vòng 10 (1): ngộ nhận thứ 7 — chưa TARE mà đã đọc khối lượng.
+    // Vòng 11 (b.0/b.1/b.2): 3 ngộ nhận cũ nay có điểm phát hiện runtime
+    // (MICROSCOPE_NEAR_FIRE, LAMP_NO_POWER); mỗi condition tối đa 1 lần/
+    // mount nhờ helper tryTriggerMisconceptionOnce.
+    if (detectBalanceNoTare(instances)) this.tryTriggerMisconceptionOnce('balance_no_tare');
+    if (detectMicroscopeNearFire(instances)) this.tryTriggerMisconceptionOnce('microscope_near_fire');
+    if (detectLampNoPower(instances)) this.tryTriggerMisconceptionOnce('lamp_no_power');
+    // Vòng 13 (2c): đun cốc thủy tinh không có lưới tản nhiệt.
+    if (detectHeaterNoProtection(instances)) this.tryTriggerMisconceptionOnce('heater_no_protection');
+    // Vòng 13 (1f): ampe kế song song / vôn kế nối tiếp (đọc meterWiring).
+    if (detectAmmeterParallel(instances)) this.tryTriggerMisconceptionOnce('ammeter_parallel');
+    if (detectVoltmeterSeries(instances)) this.tryTriggerMisconceptionOnce('voltmeter_series');
+
     this._notify();
   }
 
@@ -462,16 +706,16 @@ export class CognitiveNeuralEngine {
    * KÍCH HOẠT HỢP NHẤT HAI BIẾN SỐ (VARIABLE FUSION -> AHA! EUREKA LAW MOMENT)
    * Học sinh kéo thả một thẻ biến số vào một thẻ biến số khác trong không gian 3D
    */
-  public fuseVariables(tagIdA: string, tagIdB: string): { success: boolean; lawDiscovered?: EpistemicLawDefinition; messageVi: string } {
+  public fuseVariables(tagIdA: string, tagIdB: string): { success: boolean; lawDiscovered?: EpistemicLawDefinition; messageVi: string; messageEn: string } {
     if (tagIdA === tagIdB) {
-      return { success: false, messageVi: 'Không thể hợp nhất cùng một biến số.' };
+      return { success: false, messageVi: 'Không thể hợp nhất cùng một biến số.', messageEn: 'Cannot fuse a variable with itself.' };
     }
 
     const varA = this._variableTags.get(tagIdA);
     const varB = this._variableTags.get(tagIdB);
 
     if (!varA || !varB || !varA.isActive || !varB.isActive) {
-      return { success: false, messageVi: 'Một trong hai biến số không khả dụng trên bàn thí nghiệm.' };
+      return { success: false, messageVi: 'Một trong hai biến số không khả dụng trên bàn thí nghiệm.', messageEn: 'One of the two variables is not available on the bench.' };
     }
 
     const types = new Set([varA.varType, varB.varType]);
@@ -482,7 +726,7 @@ export class CognitiveNeuralEngine {
       const volVar = varA.varType === 'volume' ? varA : varB;
 
       if (volVar.value <= 0) {
-        return { success: false, messageVi: 'Thể tích V bằng 0, không thể thực hiện phép chia cho 0!' };
+        return { success: false, messageVi: 'Thể tích V bằng 0, không thể thực hiện phép chia cho 0!', messageEn: 'Volume V is zero — cannot divide by zero!' };
       }
 
       // ρ = m / V (g/cm³ hoặc g/mL)
@@ -530,6 +774,7 @@ export class CognitiveNeuralEngine {
         success: true,
         lawDiscovered: law,
         messageVi: `KHOẢNH KHẮC EUREKA! Định luật Khối lượng riêng đã bừng sáng: ρ = m / V = ${density.toFixed(2)} g/cm³!`,
+        messageEn: `EUREKA MOMENT! The density law lights up: ρ = m / V = ${density.toFixed(2)} g/cm³!`,
       };
     }
 
@@ -539,7 +784,7 @@ export class CognitiveNeuralEngine {
       const currVar = varA.varType === 'current' ? varA : varB;
 
       if (currVar.value <= 0) {
-        return { success: false, messageVi: 'Dòng điện I bằng 0 (mạch hở), chưa thể xác định điện trở!' };
+        return { success: false, messageVi: 'Dòng điện I bằng 0 (mạch hở), chưa thể xác định điện trở!', messageEn: 'Current I is zero (open circuit) — resistance cannot be determined yet!' };
       }
 
       const resistance = voltVar.value / currVar.value;
@@ -581,6 +826,7 @@ export class CognitiveNeuralEngine {
         success: true,
         lawDiscovered: law,
         messageVi: `KHOẢNH KHẮC EUREKA! Định luật Ohm đã bừng sáng: R = U / I = ${resistance.toFixed(1)} Ω!`,
+        messageEn: `EUREKA MOMENT! Ohm's law lights up: R = U / I = ${resistance.toFixed(1)} Ω!`,
       };
     }
 
@@ -629,6 +875,7 @@ export class CognitiveNeuralEngine {
         success: true,
         lawDiscovered: law,
         messageVi: `KHOẢNH KHẮC EUREKA! Định luật Lực đẩy Archimedes đã bừng sáng: F_A = d · V = ${buoyancy.toFixed(2)} N!`,
+        messageEn: `EUREKA MOMENT! Archimedes' buoyant force law lights up: F_A = d · V = ${buoyancy.toFixed(2)} N!`,
       };
     }
 
@@ -638,7 +885,7 @@ export class CognitiveNeuralEngine {
       const dlVar = varA.varType === 'displacement' ? varA : varB;
 
       if (dlVar.value <= 0) {
-        return { success: false, messageVi: 'Độ dãn lò xo bằng 0, lò xo chưa biến dạng!' };
+        return { success: false, messageVi: 'Độ dãn lò xo bằng 0, lò xo chưa biến dạng!', messageEn: 'Spring extension is zero — the spring has not deformed yet!' };
       }
 
       // k = F / (Δl in meters)
@@ -681,6 +928,7 @@ export class CognitiveNeuralEngine {
         success: true,
         lawDiscovered: law,
         messageVi: `KHOẢNH KHẮC EUREKA! Định luật Hooke đã bừng sáng: k = F / Δl = ${k.toFixed(1)} N/m!`,
+        messageEn: `EUREKA MOMENT! Hooke's law lights up: k = F / Δl = ${k.toFixed(1)} N/m!`,
       };
     }
 
@@ -690,7 +938,7 @@ export class CognitiveNeuralEngine {
       const refVar = varA.varType === 'refraction_angle' ? varA : varB;
 
       if (refVar.value <= 0) {
-        return { success: false, messageVi: 'Góc khúc xạ r = 0, tia sáng truyền thẳng!' };
+        return { success: false, messageVi: 'Góc khúc xạ r = 0, tia sáng truyền thẳng!', messageEn: 'Refraction angle r = 0 — the ray goes straight through!' };
       }
 
       const sinI = Math.sin((incVar.value * Math.PI) / 180);
@@ -734,12 +982,14 @@ export class CognitiveNeuralEngine {
         success: true,
         lawDiscovered: law,
         messageVi: `KHOẢNH KHẮC EUREKA! Định luật Snell đã bừng sáng: n = sin(i) / sin(r) = ${n.toFixed(2)}!`,
+        messageEn: `EUREKA MOMENT! Snell's law lights up: n = sin(i) / sin(r) = ${n.toFixed(2)}!`,
       };
     }
 
     return {
       success: false,
       messageVi: `Hai biến số "${varA.symbol}" và "${varB.symbol}" chưa tạo thành cặp tương tác định luật trực tiếp. Hãy thử kết hợp m & V (KLR), U & I (Ohm), V & F (Archimedes), F & Δl (Hooke), hoặc i & r (Snell)!`,
+      messageEn: `The variables "${varA.symbol}" and "${varB.symbol}" do not form a direct law pair yet. Try combining m & V (density), U & I (Ohm), V & F (Archimedes), F & Δl (Hooke), or i & r (Snell)!`,
     };
   }
 
@@ -764,14 +1014,37 @@ export class CognitiveNeuralEngine {
     window.dispatchEvent(new CustomEvent('openlab:socratic-dialog-open', { detail: item }));
   }
 
-  public answerSocraticQuestion(optionId: string): { isCorrect: boolean; feedbackVi: string; actionVi: string } {
+  /**
+   * Vòng 11 (b.0) — Kích hoạt ngộ nhận tối đa 1 lần/mount. Trả true khi
+   * kích hoạt thành công, false khi condition đã kích hoạt trước đó trong
+   * cùng mount. Mọi điểm phát hiện (syncSceneInstances, handler dock,
+   * handler xác nhận số đọc) đều gọi helper này thay vì tự chạm Set.
+   */
+  public tryTriggerMisconceptionOnce(condition: SocraticMisconception['triggerCondition']): boolean {
+    if (this._firedMisconceptions.has(condition)) return false;
+    this._firedMisconceptions.add(condition);
+    // Vòng 16 §3 (C-20): phát sự kiện để LabViewport3D ghi vào LabEventLog
+    // (autoGrader trừ −10/loại ngộ nhận). Guard typeof window: engine cũng
+    // được import trong test Node không có window.
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(
+        new CustomEvent('openlab:misconception-triggered', { detail: { condition } }),
+      );
+    }
+    this.triggerSocraticMisconception(condition);
+    return true;
+  }
+
+  // Vòng 11 (c): trả thêm feedbackEn/actionEn để modal Socrates hiển
+  // thị tiếng Anh khi lang === 'en' (fallback về Vi khi thiếu).
+  public answerSocraticQuestion(optionId: string): { isCorrect: boolean; feedbackVi: string; actionVi: string; feedbackEn: string; actionEn: string } {
     if (!this._socraticState.activeMisconception) {
-      return { isCorrect: false, feedbackVi: '', actionVi: '' };
+      return { isCorrect: false, feedbackVi: '', actionVi: '', feedbackEn: '', actionEn: '' };
     }
 
     const opt = this._socraticState.activeMisconception.options.find((o) => o.id === optionId);
     if (!opt) {
-      return { isCorrect: false, feedbackVi: '', actionVi: '' };
+      return { isCorrect: false, feedbackVi: '', actionVi: '', feedbackEn: '', actionEn: '' };
     }
 
     this._socraticState.selectedOptionId = optionId;
@@ -789,6 +1062,8 @@ export class CognitiveNeuralEngine {
       isCorrect: opt.isCorrectUnderstanding,
       feedbackVi: opt.socraticFeedbackVi,
       actionVi: opt.correctiveActionVi,
+      feedbackEn: opt.socraticFeedbackEn,
+      actionEn: opt.correctiveActionEn,
     };
   }
 
@@ -810,12 +1085,15 @@ export class CognitiveNeuralEngine {
       symbol: 'm',
       symbolLatex: '$m$',
       nameVi: 'Khối lượng mẫu nhôm',
+      nameEn: 'Aluminium sample mass',
       unitVi: 'g',
+      unitEn: 'g',
       value: 66.25,
       formattedValue: '66.25',
       sourceInstanceId: 'inst_golden_balance',
       sourceAssetId: 'OL3D-EQP-BAL-0001',
       sourceDeviceNameVi: 'Cân điện tử hiện số 500g',
+      sourceDeviceNameEn: '500 g digital electronic balance',
       uncertaintyTypeA: 0.015,
       uncertaintyTypeB: 0.0058,
       expandedUncertainty: 0.032,
@@ -831,12 +1109,15 @@ export class CognitiveNeuralEngine {
       symbol: 'V',
       symbolLatex: '$V$',
       nameVi: 'Thể tích nước dâng lên (V₂ - V₁)',
+      nameEn: 'Water level rise (V₂ - V₁)',
       unitVi: 'mL',
+      unitEn: 'mL',
       value: 24.5,
       formattedValue: '24.5',
       sourceInstanceId: 'inst_golden_cylinder',
       sourceAssetId: 'OL3D-EQP-CYL-0001',
       sourceDeviceNameVi: 'Ống đong thủy tinh 100ml',
+      sourceDeviceNameEn: '100 ml glass graduated cylinder',
       uncertaintyTypeA: 0.25,
       uncertaintyTypeB: 0.58,
       expandedUncertainty: 1.26,

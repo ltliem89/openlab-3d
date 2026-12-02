@@ -13,6 +13,9 @@
 
 import { SolverInput, SolverResult } from './types';
 import { MetrologyEngine } from './MetrologyEngine';
+// Vòng 7 (B): nối C% với lan truyền GUM (phần E đã viết helper).
+import { IsoGUMMetrologyEngine } from '../core-physics/IsoGUMMetrologyEngine';
+import { formatWithUncertainty } from '../core-physics/measurementDisplay';
 
 export interface ChemicalSolutionDerivedOutputs {
   // 1. Hòa tan & Nồng độ
@@ -31,7 +34,7 @@ export interface ChemicalSolutionDerivedOutputs {
   solutionVolumeMl: number;
 
   // 2. Cân bằng Acid - Base & Thang đo pH
-  sampleKind: 'water' | 'hcl' | 'naoh' | 'ch3cooh' | 'lemon' | 'soap' | 'limewater' | 'custom';
+  sampleKind: 'water' | 'hcl' | 'naoh' | 'ch3cooh' | 'vinegar' | 'lemon' | 'soap' | 'limewater' | 'custom';
   hydrogenIonConcentrationM: number;
   hydroxideIonConcentrationM: number;
   measuredPH: number;
@@ -186,6 +189,9 @@ export class ChemicalSolutionSolver {
         }
         case 'ch3cooh':
         case 'vinegar': {
+          // V43 (CM-12-S-1): 'vinegar' = giấm PHA LOÃNG 0,1 M (pH ≈ 2,88),
+          // "giả định — cần xác nhận". Giấm chai ~0,83 M cho pH ≈ 2,42 —
+          // lệch 0,46 so với dung sai ±0,05 nên KHÔNG dùng nồng độ chai.
           const cM = Math.max(1e-5, Number(state.concentrationM ?? 0.10));
           const Ka = 1.75e-5;
           // [H+] = sqrt(Ka * C)
@@ -214,22 +220,43 @@ export class ChemicalSolutionSolver {
     let phClassificationVi: ChemicalSolutionDerivedOutputs['phClassificationVi'] = 'neutral';
     let litmusPaperColorVi: ChemicalSolutionDerivedOutputs['litmusPaperColorVi'] = 'purple';
 
-    if (calculatedPH < 3.5) {
-      phClassificationVi = 'acid_strong';
-      litmusPaperColorVi = 'red';
-    } else if (calculatedPH < 6.8) {
-      phClassificationVi = 'acid_weak';
-      litmusPaperColorVi = 'red';
-    } else if (calculatedPH <= 7.2) {
-      phClassificationVi = 'neutral';
-      litmusPaperColorVi = 'purple';
-    } else if (calculatedPH <= 11.0) {
-      phClassificationVi = 'base_weak';
-      litmusPaperColorVi = 'blue';
-    } else {
-      phClassificationVi = 'base_strong';
-      litmusPaperColorVi = 'blue';
+    // V43 (solver, Phiên 12 §3.A): phân loại độ mạnh theo BẢN CHẤT chất
+    // (sampleKind), không theo ngưỡng pH — CH₃COOH 0,1 M (pH ≈ 2,88) là
+    // axit YẾU dù pH < 3,5; HCl 10⁻⁴ M (pH 4) vẫn là axit MẠNH; NaOH loãng
+    // pH 8 vẫn là bazơ MẠNH. Màu giấy quỳ vẫn theo pH thật (quỳ đổi màu
+    // theo [H+], không theo bản chất chất) nên giữ logic cũ cho litmus.
+    switch (sampleKind) {
+      case 'hcl':
+        phClassificationVi = 'acid_strong';
+        break;
+      case 'ch3cooh':
+      case 'vinegar':
+      case 'lemon':
+        phClassificationVi = 'acid_weak';
+        break;
+      case 'naoh':
+      case 'limewater':
+        phClassificationVi = 'base_strong';
+        break;
+      case 'soap':
+        phClassificationVi = 'base_weak';
+        break;
+      case 'water':
+      case 'custom':
+      default:
+        // Fallback: nhãn theo pH như trước V43 — KHÔNG phải "độ mạnh của
+        // chất" (vd. nước có phSetting = 2 vẫn bị gán 'acid_strong'); giới
+        // hạn này ghi rõ trong bảng tổng giả định lab (V43 mục C).
+        if (calculatedPH < 3.5) phClassificationVi = 'acid_strong';
+        else if (calculatedPH < 6.8) phClassificationVi = 'acid_weak';
+        else if (calculatedPH <= 7.2) phClassificationVi = 'neutral';
+        else if (calculatedPH <= 11.0) phClassificationVi = 'base_weak';
+        else phClassificationVi = 'base_strong';
+        break;
     }
+    if (calculatedPH < 6.8) litmusPaperColorVi = 'red';
+    else if (calculatedPH <= 7.2) litmusPaperColorVi = 'purple';
+    else litmusPaperColorVi = 'blue';
 
     const universalIndicatorHex = ChemicalSolutionSolver.getUniversalIndicatorHex(calculatedPH);
 
@@ -246,7 +273,28 @@ export class ChemicalSolutionSolver {
     // ========================================================
     let reasonVi = '';
     if (soluteAddedG > 0) {
-      reasonVi = `Pha ${soluteAddedG.toFixed(1)}g ${soluteType.toUpperCase()} vào ${waterMassG.toFixed(1)}g nước (${tempC.toFixed(1)}°C) -> Đã hòa tan ${actualDissolvedG.toFixed(1)}g, C% = ${massPercentageCPercent.toFixed(2)}%, CM = ${molarityCM.toFixed(2)} M. ${isSaturated ? `Dung dịch bão hòa (Độ tan S = ${S.toFixed(1)}g/100g H2O).` : 'Dung dịch chưa bão hòa.'}`;
+      // Vòng 7 (B) — nối C% với lan truyền GUM (phần E):
+      // C% = 100·m_tan/(m_nước + m_tan), U(C) từ cân ±0,03 g cho cả hai khối
+      // lượng. Đủ dữ kiện → "C% = 5,00 ± 0,03 % (k = 2)"; thiếu dữ kiện →
+      // helper trả null → giữ chuỗi cũ, không bịa.
+      const cPercentGum = IsoGUMMetrologyEngine.propagateMassPercentUncertainty(
+        actualDissolvedG,
+        waterMassG,
+      );
+      const cPercentText = cPercentGum
+        ? formatWithUncertainty(
+            {
+              value: cPercentGum.value,
+              unit: '%',
+              // roundedU95 (làm tròn tới ĐCNN) để khớp hiển thị chuẩn phần (E):
+              // "C% = 5,00 ± 0,03 % (k = 2)".
+              uncertainty: cPercentGum.roundedU95,
+              status: 'verified',
+            },
+            cPercentGum.leastCount,
+          )
+        : `${massPercentageCPercent.toFixed(2)}%`;
+      reasonVi = `Pha ${soluteAddedG.toFixed(1)}g ${soluteType.toUpperCase()} vào ${waterMassG.toFixed(1)}g nước (${tempC.toFixed(1)}°C) -> Đã hòa tan ${actualDissolvedG.toFixed(1)}g, C% = ${cPercentText}, CM = ${molarityCM.toFixed(2)} M. ${isSaturated ? `Dung dịch bão hòa (Độ tan S = ${S.toFixed(1)}g/100g H2O).` : 'Dung dịch chưa bão hòa.'}`;
     } else {
       reasonVi = `Mẫu dung dịch: ${sampleKind.toUpperCase()} -> pH = ${calculatedPH.toFixed(2)} (${phClassificationVi}), giấy quỳ chuyển màu ${litmusPaperColorVi === 'red' ? 'Đỏ' : litmusPaperColorVi === 'blue' ? 'Xanh' : 'Tím'}.`;
     }

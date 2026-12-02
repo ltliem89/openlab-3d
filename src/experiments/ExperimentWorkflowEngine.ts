@@ -41,6 +41,8 @@ export interface ARNeuralRecommendation {
   hasRecommendation: boolean;
   stepIndex: number;
   titleVi: string;
+  // Vòng 9 (2a'): tiêu đề bước song ngữ — UI chọn theo lang, fallback titleVi.
+  titleEn: string;
   instructionVi: string;
   actionVerbVi: string;
   scientificConceptVi: string;
@@ -48,6 +50,18 @@ export interface ARNeuralRecommendation {
   sourceAssetId?: string;
   targetAssetId?: string;
   hintVi?: string;
+  // Vòng 10 (3): khóa dịch song song cho dữ liệu hướng dẫn (mẫu reasonKey
+  // Vòng 7). instruction/action/hint lấy từ step spec + guard return;
+  // passedHint: key tĩnh của 'Thao tác chuẩn xác!' khi guard pass;
+  // rhoHint: key + params của câu gợi ý sai số ρ (chỉ WF-01 s4).
+  instructionKey?: string;
+  instructionParams?: Record<string, number | string | undefined>;
+  actionKey?: string;
+  actionParams?: Record<string, number | string | undefined>;
+  hintKey?: string;
+  hintParams?: Record<string, number | string | undefined>;
+  rhoHintKey?: string;
+  rhoHintParams?: Record<string, number | string | undefined>;
 }
 
 export class ExperimentWorkflowEngine {
@@ -168,7 +182,15 @@ export class ExperimentWorkflowEngine {
   public evaluateCurrentStep(
     instances: SceneInstance[],
     topology?: any
-  ): { isPassed: boolean; reasonVi: string; hintVi?: string } {
+  ): {
+    isPassed: boolean;
+    reasonVi: string;
+    hintVi?: string;
+    reasonKey?: string;
+    reasonParams?: Record<string, number | string | undefined>;
+    hintKey?: string;
+    hintParams?: Record<string, number | string | undefined>;
+  } {
     const step = this.getCurrentStep();
     if (!step) {
       return { isPassed: false, reasonVi: 'Không có bài thí nghiệm nào đang diễn ra' };
@@ -240,6 +262,7 @@ export class ExperimentWorkflowEngine {
         hasRecommendation: false,
         stepIndex: 0,
         titleVi: '',
+        titleEn: '',
         instructionVi: '',
         actionVerbVi: '',
         scientificConceptVi: '',
@@ -268,17 +291,50 @@ export class ExperimentWorkflowEngine {
       if (matchInstB) targetAssetId = matchInstB.assetId;
     }
 
+    // Vòng 7 (B) — câu gợi ý sai số ρ, CHỈ cho bước tính ρ của WF-01
+    // (WF01-STEP-04, khái niệm m = D·V — WF-01 không có guard tính ρ riêng
+    // nên đây là bước duy nhất của WF-01 gắn với ρ). hintVi được sinh tại
+    // đây (hint của guard, hoặc reasonVi khi không có hint); các bước và
+    // workflow khác không đổi. Câu này chỉ hiện khi guard fail (học sinh
+    // kẹt); khi pass, hint vẫn là 'Thao tác chuẩn xác!'.
+    const isRhoStep =
+      this.getActiveWorkflow()?.workflowId === 'WF-01' &&
+      step.stepId === 'WF01-STEP-04';
+    const rhoHintSuffix = isRhoStep
+      ? ' Ống đong đang quyết định sai số của em: ±1 ml trên 24,5 ml (≈5,8%) áp đảo cân ±0,03 g trên 66,25 g (≈0,05%) — muốn ρ chính xác hơn, hãy đọc mực nước thật ngang tầm mắt, mắt ngang đáy mặt cong.'
+      : '';
+    // Vòng 10 (3) + Vòng 11 (d): rhoHintKey + params song song với
+    // rhoHintSuffix — giá trị số truyền qua params DẠNG SỐ THÔ, không
+    // hard-code số trong bản dịch (Vòng 7 C); translate() format theo
+    // locale (vi: 24,5 / en: 24.5). Dấu ± nằm trong TEMPLATE, không nằm
+    // trong params.
+    const rhoHintParams = isRhoStep
+      ? { vU: 1, v: 24.5, vRel: 5.8, mU: 0.03, m: 66.25, mRel: 0.05 }
+      : undefined;
+
     return {
       hasRecommendation: true,
       stepIndex: step.stepIndex,
       titleVi: step.titleVi,
+      titleEn: step.titleEn,
       instructionVi: step.instructionVi,
       actionVerbVi: step.suggestedActionVi,
       scientificConceptVi: step.scientificConceptVi,
       mathFormulaLatex: step.mathFormulaLatex,
       sourceAssetId,
       targetAssetId,
-      hintVi: !evalResult.isPassed ? evalResult.hintVi || evalResult.reasonVi : 'Thao tác chuẩn xác!',
+      hintVi: !evalResult.isPassed
+        ? (evalResult.hintVi || evalResult.reasonVi) + rhoHintSuffix
+        : 'Thao tác chuẩn xác!',
+      // Vòng 10 (3): copy key từ step/guard; hintVi giữ nguyên làm fallback.
+      instructionKey: step.instructionKey,
+      instructionParams: step.instructionParams,
+      actionKey: step.actionKey,
+      actionParams: step.actionParams,
+      hintKey: evalResult.hintKey ?? (evalResult.isPassed ? 'guide.passedHint' : undefined),
+      hintParams: evalResult.hintParams,
+      rhoHintKey: isRhoStep ? 'guide.wf01.rhoHint' : undefined,
+      rhoHintParams,
     };
   }
 

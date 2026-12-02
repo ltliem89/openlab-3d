@@ -1,7 +1,5 @@
 import {
   AssetDefinition,
-  EquipmentKit,
-  ExperimentDefinition,
   LabEnvironment,
   LabScene,
 } from '../domain/types';
@@ -642,7 +640,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     category: 'solid-specimens',
     categoryIds: ['solid-specimens'],
     tags: ['vat-mau', 'hinh-cau', 'thep', 'khoi-luong-rieng'],
-    summary: 'Viên bi cầu đặc bằng thép không gỉ đường kính 28 mm đặt trên vòng đế cao su mỏng chống lăn trên mặt bàn.',
+    summary: 'Viên bi cầu đặc bằng thép không gỉ đường kính 20 mm đặt trên vòng đế cao su mỏng chống lăn trên mặt bàn.',
     assetVersion: '1.0.0',
     manifestSchemaVersion: '1.0.0',
     moduleApiVersion: '1.0.0',
@@ -1951,6 +1949,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
       measuredQuantity: 'magnification',
       rangeMin: { value: 5, unit: 'x (Bội giác G)', status: 'verified' },
       rangeMax: { value: 5, unit: 'x (Bội giác G)', status: 'verified' },
+      leastCount: { value: 1, unit: 'x', status: 'reported', methodRef: 'Vòng 6 (C) — thang nhà sản xuất', notes: 'Bội giác cố định 5x, không có thang chia vạch; 1x là bước ghi nhận, cần phòng lab xác nhận' },
     },
     capabilities: [
       { id: 'selectable', state: 'implemented' },
@@ -2124,7 +2123,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
       measuredQuantity: 'voltage-resistance',
       rangeMin: { value: 0, unit: 'V / A / Ω', status: 'verified' },
       rangeMax: { value: 600, unit: 'V', status: 'verified' },
-      leastCount: { value: 0.01, unit: 'V / A', status: 'verified' },
+      leastCount: { value: 0.01, unit: 'V / A', uncertainty: 0.02, uncertaintyUnit: 'V', status: 'verified', methodRef: 'Vòng 6 (C) — sai số dụng cụ 0,02 V theo TT38 DIGITAL_MULTIMETER_DMM' },
     },
     capabilities: [
       { id: 'selectable', state: 'implemented' },
@@ -2542,6 +2541,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
       measuredQuantity: 'magnification',
       rangeMin: { value: 100, unit: 'x (Độ phóng đại)', status: 'verified' },
       rangeMax: { value: 1000, unit: 'x (Độ phóng đại)', status: 'verified' },
+      leastCount: { value: 300, unit: 'x', status: 'reported', methodRef: 'Vòng 6 (C) — thang nhà sản xuất', notes: 'Bước nhỏ nhất giữa các mức phóng đại 100x → 400x → 1000x (vật kính 10x/40x/100x × thị kính 10x); cần phòng lab xác nhận' },
     },
     capabilities: [
       { id: 'selectable', state: 'implemented' },
@@ -2974,15 +2974,17 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     assetId: 'OL3D-EQP-STW-0001',
     slug: 'dong-ho-bam-giay-hien-so',
     name: {
-      vi: 'Đồng hồ bấm giây hiện số điện tử (0.01 s)',
-      en: 'Digital Electronic Stopwatch (0.01 s)',
+      // Vòng 15 (A.0): bỏ "(0.01 s)" — đó là độ phân giải phần cứng thật,
+      // còn trong mô phỏng đồng hồ chạy theo nhịp 0,45 s/lần bấm (xem summary).
+      vi: 'Đồng hồ bấm giây hiện số điện tử',
+      en: 'Digital Electronic Stopwatch',
     },
     kind: 'equipment',
     subject: 'physics',
     category: 'measuring-instrument',
     categoryIds: ['measuring-instrument'],
     tags: ['dong-ho', 'thoi-gian', 'khtn-7', 'dao-dong'],
-    summary: 'Đồng hồ bấm giây kỹ thuật số màn hình LCD độ phân giải 0.01 giây dùng đo thời gian dao động và chuyển động.',
+    summary: 'Đồng hồ bấm giây kỹ thuật số màn hình LCD dùng đo thời gian dao động và chuyển động. Trong mô phỏng, đồng hồ chạy theo nhịp 0,45 s/lần bấm (độ phân giải sim 0,45 s), không phải 0,01 s như đồng hồ thật.',
     assetVersion: '1.0.0',
     manifestSchemaVersion: '1.0.0',
     moduleApiVersion: '2.4.0',
@@ -3015,7 +3017,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
       measuredQuantity: 'time',
       rangeMin: { value: 0.0, unit: 's', status: 'verified' },
       rangeMax: { value: 3599.99, unit: 's', status: 'verified' },
-      leastCount: { value: 0.01, unit: 's', status: 'verified' },
+      leastCount: { value: 0.01, unit: 's', status: 'verified', notes: 'Độ phân giải phần cứng thật; độ phân giải trong mô phỏng là 0,45 s/tick (xem SIM_DIGITAL_STOPWATCH)' },
       zeroOffsetSupported: true,
       referenceStandard: 'Thông tư 38/2021/TT-BGDĐT',
     },
@@ -3087,6 +3089,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     },
     measurementMetadata: {
       isMeasuringInstrument: false,
+      measuredQuantity: 'none', // Vòng 6 (C): không phải thiết bị đo — ghi rõ thay vì để trống
       zeroOffsetSupported: false,
       referenceStandard: 'Thông tư 38/2021/TT-BGDĐT',
     },
@@ -3158,6 +3161,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     },
     measurementMetadata: {
       isMeasuringInstrument: false,
+      measuredQuantity: 'none', // Vòng 6 (C): không phải thiết bị đo — ghi rõ thay vì để trống
       zeroOffsetSupported: false,
       referenceStandard: 'Thông tư 38/2021/TT-BGDĐT',
     },
@@ -3303,7 +3307,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     subject: 'chemistry',
     category: 'thermal-equipment',
     categoryIds: ['thermal-equipment', 'chemical-apparatus'],
-    tags: ['máy khuấy từ', 'gia nhiệt', 'cá từ', 'hòa tan', 'hóa học 9'],
+    tags: ['máy khuấy từ', 'gia nhiệt', 'cá từ', 'hòa tan', 'hóa học 9', 'magnetic stirrer', 'stirrer'],
     summary:
       'Máy khuấy từ gia nhiệt hiện số (0 – 1500 vòng/phút, gia nhiệt tới 280°C) dùng mâm gốm Ceramic chống ăn mòn và thanh cá từ PTFE khuấy đều dung dịch hóa chất tự động.',
     textbookRef: {
@@ -3400,7 +3404,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     subject: 'chemistry',
     category: 'chemical-apparatus',
     categoryIds: ['chemical-apparatus', 'laboratory-glassware'],
-    tags: ['muối ăn', 'NaCl', 'pha chế', 'hóa học 8'],
+    tags: ['muối ăn', 'NaCl', 'pha chế', 'hóa học 8', 'salt', 'sodium chloride'],
     summary:
       'Lọ đựng muối ăn NaCl dùng cho bài pha chế dung dịch: đặt lên đĩa cân, trừ bì rồi xúc muối bằng thanh trượt khối lượng mẫu (0–20 g).',
     textbookRef: {
@@ -3443,6 +3447,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     },
     measurementMetadata: {
       isMeasuringInstrument: false,
+      measuredQuantity: 'none', // Vòng 6 (C): không phải thiết bị đo — ghi rõ thay vì để trống
       zeroOffsetSupported: false,
       referenceStandard: 'SGK KHTN 8 · Bài 4',
     },
@@ -3484,7 +3489,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     subject: 'physics',
     category: 'electrical-equipment',
     categoryIds: ['electrical-equipment', 'measuring-instrument'],
-    tags: ['ampe kế', 'dòng điện', 'định luật Ôm', 'khtn-9'],
+    tags: ['ampe kế', 'dòng điện', 'định luật Ôm', 'khtn-9', 'ammeter'],
     summary:
       'Ampe kế hiện số đo cường độ dòng điện một chiều trong mạch điện trở (thang DCA); số đo do solver mạch tính từ U và R toàn mạch, không bấm preset.',
     assetVersion: '1.0.0',
@@ -3563,7 +3568,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     subject: 'physics',
     category: 'electrical-equipment',
     categoryIds: ['electrical-equipment', 'measuring-instrument'],
-    tags: ['vôn kế', 'hiệu điện thế', 'định luật Ôm', 'khtn-9'],
+    tags: ['vôn kế', 'hiệu điện thế', 'định luật Ôm', 'khtn-9', 'voltmeter'],
     summary:
       'Vôn kế hiện số đo hiệu điện thế một chiều trên điện trở / nhánh bóng đèn (thang DCV); số đo do solver mạch tính, không bấm preset.',
     assetVersion: '1.0.0',
@@ -3599,7 +3604,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
       measuredQuantity: 'voltage-resistance',
       rangeMin: { value: 0, unit: 'V', status: 'reported', methodRef: 'Vòng 4 — giá trị danh nghĩa, cần phòng lab xác nhận' },
       rangeMax: { value: 30, unit: 'V', status: 'reported', methodRef: 'Vòng 4 — giá trị danh nghĩa, cần phòng lab xác nhận' },
-      leastCount: { value: 0.01, unit: 'V', status: 'reported', methodRef: 'Vòng 4 — giá trị danh nghĩa, cần phòng lab xác nhận' },
+      leastCount: { value: 0.01, unit: 'V', uncertainty: 0.02, uncertaintyUnit: 'V', status: 'reported', methodRef: 'Vòng 4 — giá trị danh nghĩa, cần phòng lab xác nhận; Vòng 6 (C) — sai số dụng cụ 0,02 V theo TT38 DIGITAL_MULTIMETER_DMM' },
       zeroOffsetSupported: true,
       calibrationMethod: 'Hiệu chuẩn thang DCV theo nguồn chuẩn',
       referenceStandard: 'Thông tư 38/2021/TT-BGDĐT · SGK KHTN 9',
@@ -3642,7 +3647,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     subject: 'physics',
     category: 'electrical-equipment',
     categoryIds: ['electrical-equipment'],
-    tags: ['điện trở', 'định luật Ôm', 'khtn-9'],
+    tags: ['điện trở', 'định luật Ôm', 'khtn-9', 'resistor'],
     summary:
       'Điện trở mẫu R = 10 Ω (vạch màu nâu–đen–đen–vàng) dùng cho bài khảo sát định luật Ôm I = U/R.',
     assetVersion: '1.0.0',
@@ -3674,6 +3679,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     },
     measurementMetadata: {
       isMeasuringInstrument: false,
+      measuredQuantity: 'none', // Vòng 6 (C): không phải thiết bị đo — ghi rõ thay vì để trống
       zeroOffsetSupported: false,
       referenceStandard: 'SGK KHTN 9 · Bài 9: Định luật Ôm',
     },
@@ -3716,7 +3722,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     subject: 'physics',
     category: 'electrical-equipment',
     categoryIds: ['electrical-equipment'],
-    tags: ['biến trở', 'định luật Ôm', 'khtn-9'],
+    tags: ['biến trở', 'định luật Ôm', 'khtn-9', 'rheostat'],
     summary:
       'Biến trở con chạy 0–20 Ω điều chỉnh dòng điện trong mạch; vặn núm để thay đổi điện trở toàn mạch và quan sát I thay đổi theo định luật Ôm.',
     assetVersion: '1.0.0',
@@ -3749,6 +3755,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     },
     measurementMetadata: {
       isMeasuringInstrument: false,
+      measuredQuantity: 'none', // Vòng 6 (C): không phải thiết bị đo — ghi rõ thay vì để trống
       zeroOffsetSupported: false,
       referenceStandard: 'SGK KHTN 9 · Bài 9: Định luật Ôm',
     },
@@ -3778,6 +3785,94 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     },
   },
   {
+    // Vòng 13 (2a): lưới tản nhiệt trên kiềng ba chân dùng RIÊNG (không kèm
+    // bình cầu/đèn cồn như kit DST-0001). Geometry tái dùng nguyên vẹn của
+    // kit DST-0001 qua helper buildTripodWithGauze (ProceduralLabModels).
+    // Khối lượng kiềng+lưới là GIÁ TRỊ DANH NGHĨA (cần cân thật trong phòng
+    // lab) — mẫu AMP/VOL 250 g ở Vòng 4.
+    assetId: 'OL3D-EQP-GRD-0001',
+    slug: 'luoi-tan-nhiet',
+    name: {
+      vi: 'Lưới tản nhiệt (lưới thép phủ sứ) trên kiềng ba chân',
+      en: 'Wire Gauze on Tripod (Heat-Diffusion Gauze)',
+    },
+    kind: 'equipment',
+    subject: 'physics',
+    category: 'thermal-equipment',
+    categoryIds: ['thermal-equipment', 'laboratory-glassware'],
+    tags: ['lưới tản nhiệt', 'wire gauze', 'kiềng', 'đun nóng', 'khtn-8', 'khtn-9'],
+    summary:
+      'Kiềng ba chân bằng thép với lưới tản nhiệt phủ sứ (tâm sứ) đặt trên vòng kiềng; đặt giữa ngọn lửa đèn cồn và đáy bình/cốc thuỷ tinh để phân tán đều nhiệt, tránh nứt vỡ đáy bình khi đun.',
+    textbookRef: {
+      bookTitle: 'SGK Khoa học tự nhiên 9 (Kết nối tri thức)',
+      chapter: 'Mở đầu & Chương VII: Hydrocarbon',
+      lesson: 'Bài 1 (Hình 1.9, Hình 1.10) & Bài 24: Alkene (Hình 24.1)',
+      figureRef: 'Hình 1.9, Hình 1.10, Hình 24.1',
+      standardFunction:
+        'Lưới tản nhiệt giúp phân tán đều nhiệt lượng khi đốt bằng đèn cồn, tránh làm nứt vỡ đáy bình thuỷ tinh.',
+      usageGuidelines:
+        'Luôn đặt lưới tản nhiệt giữa ngọn lửa đèn cồn và đáy bình cầu/cốc thuỷ tinh; đặt đèn cồn dưới vòng kiềng, đặt bình/cốc lên mặt lưới.',
+      safetyNote: 'Tắt đèn cồn bằng nắp chụp chuyên dụng, tuyệt đối không thổi tắt bằng miệng.',
+    },
+    assetVersion: '1.0.0',
+    manifestSchemaVersion: '1.0.0',
+    moduleApiVersion: '2.0.0',
+    geometry: {
+      modelFormat: 'PROCEDURAL_PBR',
+      modelUri: 'procedural://wire-gauze-tripod',
+      modelFileVersion: '1.0.0',
+      proceduralArchetype: 'wire-gauze',
+      upAxis: 'Y',
+      anchor: 'base-center',
+      boundingBoxM: { width: 0.096, height: 0.093, depth: 0.096 },
+      dimensions: {
+        height: { value: 93, unit: 'mm', status: 'reported', methodRef: 'Vòng 13 — giá trị danh nghĩa, cần phòng lab xác nhận' },
+        widthOrDiameter: { value: 96, unit: 'mm', status: 'reported', methodRef: 'Vòng 13 — giá trị danh nghĩa, cần phòng lab xác nhận' },
+        depth: { value: 96, unit: 'mm', status: 'reported', methodRef: 'Vòng 13 — giá trị danh nghĩa, cần phòng lab xác nhận' },
+      },
+      triangleCount: 900,
+      materialCount: 3,
+      namedNodes: [
+        { nodeName: 'body', role: 'body', description: 'Kiềng ba chân thép + lưới tản nhiệt phủ sứ' },
+      ],
+      scaleValidation: 'partially-verified',
+    },
+    scientificProperties: {
+      material: { value: 'Lưới thép phủ sứ & Kiềng thép', status: 'reported', methodRef: 'Vòng 13 — giá trị danh nghĩa, cần phòng lab xác nhận' },
+      referenceMass: { value: 180, unit: 'g', status: 'reported', methodRef: 'Vòng 13 — giá trị danh nghĩa, cần phòng lab xác nhận' },
+    },
+    measurementMetadata: {
+      isMeasuringInstrument: false,
+      measuredQuantity: 'none', // Vòng 6 (C): không phải thiết bị đo — ghi rõ thay vì để trống
+      zeroOffsetSupported: false,
+      referenceStandard: 'SGK KHTN 9 · Bài 1: Hình 1.10 Lưới tản nhiệt',
+    },
+    capabilities: [
+      { id: 'selectable', state: 'implemented' },
+      { id: 'translatable', state: 'implemented' },
+      { id: 'rotatable', state: 'implemented' },
+      { id: 'readScale', state: 'implemented' },
+    ],
+    behaviorIds: ['bhv-core-spatial'],
+    validation: {
+      assetReviewStatus: 'published',
+      geometryStatus: 'verified',
+      metrologyStatus: 'verified',
+      behaviorStatus: 'implemented',
+      safetyStatus: 'reviewed',
+    },
+    provenance: {
+      createdBy: 'Nhóm Mô phỏng Vật lí OpenLab',
+      authorRole: 'Giáo viên Vật lí & Kỹ sư 3D OpenLab',
+      organization: 'OpenLab Vietnam',
+      sourceType: 'manufacturer-spec',
+      createdAt: '2026-11-27',
+      updatedAt: '2026-11-27',
+      license: 'CC BY-NC-SA 4.0',
+      redistributionAllowed: true,
+    },
+  },
+  {
     // C-18/C-19 (Vòng 4): đui đèn + bóng đèn dùng cho WF-13 (2 bóng mắc nối tiếp/song song).
     // Điện trở bóng đèn bulbResistanceOhms = 12 Ω là GIẢ ĐỊNH MÔ PHỎNG
     // (chưa có số liệu phòng lab) — ghi rõ trong guard và tài liệu Vòng 4.
@@ -3791,7 +3886,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     subject: 'physics',
     category: 'electrical-equipment',
     categoryIds: ['electrical-equipment'],
-    tags: ['đui đèn', 'bóng đèn', 'nối tiếp', 'song song', 'khtn-9'],
+    tags: ['đui đèn', 'bóng đèn', 'nối tiếp', 'song song', 'khtn-9', 'lamp socket', 'bulb socket'],
     summary:
       'Đui đèn kèm bóng đèn vonfram dùng cho bài mạch nối tiếp/song song: dùng 2 instance cho 2 bóng, chọn cách mắc trên nguồn PSU.',
     assetVersion: '1.0.0',
@@ -3824,6 +3919,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     },
     measurementMetadata: {
       isMeasuringInstrument: false,
+      measuredQuantity: 'none', // Vòng 6 (C): không phải thiết bị đo — ghi rõ thay vì để trống
       zeroOffsetSupported: false,
       referenceStandard: 'SGK KHTN 9 · Bài 10: Đoạn mạch nối tiếp, song song',
     },
@@ -3853,6 +3949,82 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     },
   },
   {
+    // Vòng 35 (WF-05 bước 1, Đ2): công tắc đóng ngắt (khóa K) rời — asset
+    // mới, chưa từng tồn tại trong catalog. Mọi số kích thước/khối lượng
+    // đều là GIÁ TRỊ DANH NGHĨA, cần phòng lab xác nhận (giả định #32).
+    assetId: 'OL3D-EQP-SWT-0001',
+    slug: 'cong-tac-dong-ngat-khoa-k',
+    name: {
+      vi: 'Công tắc đóng ngắt (khóa K)',
+      en: 'SPST Switch (Switch K)',
+    },
+    kind: 'equipment',
+    subject: 'physics',
+    category: 'electrical-equipment',
+    categoryIds: ['electrical-equipment'],
+    tags: ['công tắc', 'khóa K', 'đóng ngắt', 'mạch điện', 'khtn-8', 'switch', 'spst'],
+    summary:
+      'Công tắc đóng ngắt một cực (khóa K) dùng cho mạch điện đơn giản WF-05: cần gạt đóng/mở bằng quick-action trong viewport, mặc định MỞ khi đặt lên bàn.',
+    assetVersion: '1.0.0',
+    manifestSchemaVersion: '1.0.0',
+    moduleApiVersion: '2.0.0',
+    geometry: {
+      modelFormat: 'PROCEDURAL_PBR',
+      modelUri: 'procedural://switch-spst',
+      modelFileVersion: '1.0.0',
+      proceduralArchetype: 'switch-spst',
+      upAxis: 'Y',
+      anchor: 'base-center',
+      boundingBoxM: { width: 0.08, height: 0.035, depth: 0.05 },
+      dimensions: {
+        height: { value: 35, unit: 'mm', status: 'reported', methodRef: 'Vòng 35 — giá trị danh nghĩa, cần phòng lab xác nhận' },
+        widthOrDiameter: { value: 80, unit: 'mm', status: 'reported', methodRef: 'Vòng 35 — giá trị danh nghĩa, cần phòng lab xác nhận' },
+        depth: { value: 50, unit: 'mm', status: 'reported', methodRef: 'Vòng 35 — giá trị danh nghĩa, cần phòng lab xác nhận' },
+      },
+      triangleCount: 600,
+      materialCount: 3,
+      namedNodes: [
+        { nodeName: 'body', role: 'body', description: 'Đế công tắc' },
+        { nodeName: 'lever-pivot', role: 'body', description: 'Trục cần gạt đóng/mở khóa K' },
+      ],
+      scaleValidation: 'partially-verified',
+    },
+    scientificProperties: {
+      material: { value: 'Đế bakelit + 2 cực đồng + cần gạt kim loại', status: 'reported', methodRef: 'Vòng 35 — giá trị danh nghĩa, cần phòng lab xác nhận' },
+      referenceMass: { value: 120, unit: 'g', status: 'reported', methodRef: 'Vòng 35 — giá trị danh nghĩa, cần phòng lab xác nhận' },
+    },
+    measurementMetadata: {
+      isMeasuringInstrument: false,
+      measuredQuantity: 'none', // Vòng 35: không phải thiết bị đo — ghi rõ thay vì để trống
+      zeroOffsetSupported: false,
+      referenceStandard: 'SGK KHTN 8 · Bài 22: Mạch điện đơn giản',
+    },
+    capabilities: [
+      { id: 'selectable', state: 'implemented' },
+      { id: 'translatable', state: 'implemented' },
+      { id: 'rotatable', state: 'implemented' },
+      { id: 'readScale', state: 'implemented' },
+    ],
+    behaviorIds: ['bhv-core-spatial'],
+    validation: {
+      assetReviewStatus: 'published',
+      geometryStatus: 'verified',
+      metrologyStatus: 'verified',
+      behaviorStatus: 'implemented',
+      safetyStatus: 'reviewed',
+    },
+    provenance: {
+      createdBy: 'Nhóm Mô phỏng Vật lí OpenLab',
+      authorRole: 'Giáo viên Vật lí & Kỹ sư 3D OpenLab',
+      organization: 'OpenLab Vietnam',
+      sourceType: 'manufacturer-spec',
+      createdAt: '2026-11-27',
+      updatedAt: '2026-11-27',
+      license: 'CC BY-NC-SA 4.0',
+      redistributionAllowed: true,
+    },
+  },
+  {
     // C-18/C-19 (Vòng 4): cành cây có lá dùng cho WF-14.
     // kind 'specimen' để được phép dock vào bình tam giác (inside-vessel).
     assetId: 'OL3D-EQP-TWG-0001',
@@ -3865,7 +4037,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     subject: 'biology',
     category: 'solid-specimens',
     categoryIds: ['solid-specimens'],
-    tags: ['cành cây', 'thoát hơi nước', 'lá', 'sinh học'],
+    tags: ['cành cây', 'thoát hơi nước', 'lá', 'sinh học', 'twig', 'leafy twig'],
     summary:
       'Cành cây có lá cắm vào bình tam giác chứa nước để quan sát hiện tượng thoát hơi nước ở lá dưới ánh sáng.',
     assetVersion: '1.0.0',
@@ -3878,16 +4050,17 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
       proceduralArchetype: 'plant-twig-leafy',
       upAxis: 'Y',
       anchor: 'base-center',
-      boundingBoxM: { width: 0.06, height: 0.15, depth: 0.06 },
+      boundingBoxM: { width: 0.09, height: 0.15, depth: 0.09 },
       dimensions: {
         height: { value: 150, unit: 'mm', status: 'reported', methodRef: 'Vòng 4 — giá trị danh nghĩa, cần phòng lab xác nhận' },
-        widthOrDiameter: { value: 60, unit: 'mm', status: 'reported', methodRef: 'Vòng 4 — giá trị danh nghĩa, cần phòng lab xác nhận' },
-        depth: { value: 60, unit: 'mm', status: 'reported', methodRef: 'Vòng 4 — giá trị danh nghĩa, cần phòng lab xác nhận' },
+        widthOrDiameter: { value: 90, unit: 'mm', status: 'reported', methodRef: 'Vòng 18 — rộng theo bình tam giác gắn sẵn (đáy Ø84 mm), cần phòng lab xác nhận' },
+        depth: { value: 90, unit: 'mm', status: 'reported', methodRef: 'Vòng 18 — rộng theo bình tam giác gắn sẵn (đáy Ø84 mm), cần phòng lab xác nhận' },
       },
-      triangleCount: 800,
-      materialCount: 2,
+      triangleCount: 1400,
+      materialCount: 4,
       namedNodes: [
         { nodeName: 'body', role: 'body', description: 'Cành cây có lá' },
+        { nodeName: 'builtin-flask', role: 'body', description: 'Bình tam giác chứa nước gắn sẵn (Vòng 18) — ẩn khi cành dock vào bình FLK thật' },
       ],
       scaleValidation: 'partially-verified',
     },
@@ -3897,6 +4070,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     },
     measurementMetadata: {
       isMeasuringInstrument: false,
+      measuredQuantity: 'none', // Vòng 6 (C): không phải thiết bị đo — ghi rõ thay vì để trống
       zeroOffsetSupported: false,
       referenceStandard: 'SGK KHTN 7 · Bài: Thoát hơi nước ở lá',
     },
@@ -3938,7 +4112,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     subject: 'biology',
     category: 'solid-specimens',
     categoryIds: ['solid-specimens'],
-    tags: ['cành cây', 'đối chứng', 'thoát hơi nước', 'sinh học'],
+    tags: ['cành cây', 'đối chứng', 'thoát hơi nước', 'sinh học', 'twig', 'bare twig'],
     summary:
       'Cành cây đã tuốt hết lá cắm vào bình tam giác đối chứng: tốc độ thoát hơi nước gần như bằng 0, làm đối chứng với bình có lá.',
     assetVersion: '1.0.0',
@@ -3951,16 +4125,17 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
       proceduralArchetype: 'plant-twig-bare',
       upAxis: 'Y',
       anchor: 'base-center',
-      boundingBoxM: { width: 0.04, height: 0.15, depth: 0.04 },
+      boundingBoxM: { width: 0.09, height: 0.15, depth: 0.09 },
       dimensions: {
         height: { value: 150, unit: 'mm', status: 'reported', methodRef: 'Vòng 4 — giá trị danh nghĩa, cần phòng lab xác nhận' },
-        widthOrDiameter: { value: 40, unit: 'mm', status: 'reported', methodRef: 'Vòng 4 — giá trị danh nghĩa, cần phòng lab xác nhận' },
-        depth: { value: 40, unit: 'mm', status: 'reported', methodRef: 'Vòng 4 — giá trị danh nghĩa, cần phòng lab xác nhận' },
+        widthOrDiameter: { value: 90, unit: 'mm', status: 'reported', methodRef: 'Vòng 18 — rộng theo bình tam giác gắn sẵn (đáy Ø84 mm), cần phòng lab xác nhận' },
+        depth: { value: 90, unit: 'mm', status: 'reported', methodRef: 'Vòng 18 — rộng theo bình tam giác gắn sẵn (đáy Ø84 mm), cần phòng lab xác nhận' },
       },
-      triangleCount: 500,
-      materialCount: 2,
+      triangleCount: 1100,
+      materialCount: 3,
       namedNodes: [
         { nodeName: 'body', role: 'body', description: 'Cành cây không lá' },
+        { nodeName: 'builtin-flask', role: 'body', description: 'Bình tam giác chứa nước gắn sẵn (Vòng 18) — ẩn khi cành dock vào bình FLK thật' },
       ],
       scaleValidation: 'partially-verified',
     },
@@ -3970,6 +4145,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     },
     measurementMetadata: {
       isMeasuringInstrument: false,
+      measuredQuantity: 'none', // Vòng 6 (C): không phải thiết bị đo — ghi rõ thay vì để trống
       zeroOffsetSupported: false,
       referenceStandard: 'SGK KHTN 7 · Bài: Thoát hơi nước ở lá',
     },
@@ -4012,7 +4188,7 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
     subject: 'chemistry',
     category: 'chemical-apparatus',
     categoryIds: ['chemical-apparatus'],
-    tags: ['giấy chỉ thị', 'pH', 'axit', 'bazơ', 'hóa học 9'],
+    tags: ['giấy chỉ thị', 'pH', 'axit', 'bazơ', 'hóa học 9', 'pH paper', 'litmus', 'indicator paper'],
     summary:
       'Giấy chỉ thị pH vạn năng: nhúng vào ống mẫu, màu giấy đổi theo pH của mẫu (đỏ → vàng → lục → lam → tím).',
     assetVersion: '1.0.0',
@@ -4078,168 +4254,6 @@ export const MOCK_EQUIPMENT_ASSETS: AssetDefinition[] = [
   },
 ];
 
-export const MOCK_EQUIPMENT_KITS: EquipmentKit[] = [
-  {
-    kitId: 'OL3D-KIT-DENSITY-0001',
-    kitVersion: '1.1.0',
-    name: {
-      vi: 'Bộ thí nghiệm đo khối lượng riêng của vật rắn',
-      en: 'Solid Density Measurement Kit',
-    },
-    subject: 'physics',
-    purpose: 'Xác định khối lượng riêng ρ = m / V của vật rắn hình học đều và không đều bằng cân điện tử, ống đong, bình tràn và thước cặp.',
-    categoryIds: ['mass-measurement', 'volume-measurement', 'solid-specimens', 'length-measurement'],
-    publicationStatus: 'published',
-    verificationStatus: 'partially-verified',
-    items: [
-      { assetId: 'OL3D-EQP-BAL-0001', assetVersion: '1.2.0', quantity: 1, role: 'Đo khối lượng mẫu vật m (g)', optional: false },
-      { assetId: 'OL3D-EQP-CYL-0001', assetVersion: '1.1.0', quantity: 1, role: 'Đo thể tích nước dời chỗ V (ml = cm³)', optional: false },
-      { assetId: 'OL3D-EQP-OVF-0001', assetVersion: '1.0.0', quantity: 1, role: 'Bình tràn cho mẫu vật lớn hơn miệng ống đong', optional: false },
-      { assetId: 'OL3D-EQP-BKR-0001', assetVersion: '1.0.2', quantity: 1, role: 'Chứa nước tiếp thêm hoặc hứng nước tràn', optional: false },
-      { assetId: 'OL3D-EQP-SLD-0001', assetVersion: '1.0.0', quantity: 1, role: 'Mẫu vật rắn hình trụ nhôm', optional: false },
-      { assetId: 'OL3D-EQP-BLK-0001', assetVersion: '1.0.0', quantity: 1, role: 'Mẫu vật rắn hình hộp đồng thau', optional: true },
-      { assetId: 'OL3D-EQP-CAL-0001', assetVersion: '1.1.0', quantity: 1, role: 'Đo kích thước hình học kiểm chứng thể tích', optional: true },
-    ],
-  },
-  {
-    kitId: 'OL3D-KIT-OPTICS-KHTN9',
-    kitVersion: '1.1.0',
-    name: {
-      vi: 'Bộ thí nghiệm Quang học KHTN 9 (Khúc xạ, Phản xạ toàn phần, Lăng kính & Thấu kính)',
-      en: 'Grade 9 Optics Complete Kit (Refraction, Prism, Lens & Magnifier)',
-    },
-    subject: 'physics',
-    purpose: 'Thực hiện đầy đủ các thí nghiệm Chương II SGK KHTN 9 (Bài 5 đến Bài 10): Khúc xạ ánh sáng, Phản xạ toàn phần, Tán sắc qua lăng kính, Đo tiêu cự thấu kính hội tụ và Kính lúp.',
-    categoryIds: ['optical-equipment', 'length-measurement'],
-    publicationStatus: 'published',
-    verificationStatus: 'verified',
-    items: [
-      { assetId: 'OL3D-EQP-LSR-0001', assetVersion: '1.1.0', quantity: 1, role: 'Nguồn phát chùm tia sáng hẹp / 3 tia laser (Hình 1.1)', optional: false },
-      { assetId: 'OL3D-EQP-SLB-0001', assetVersion: '1.1.0', quantity: 1, role: 'Bản bán trụ thuỷ tinh và bảng chia độ 360° (Hình 1.2, Bài 5, 6)', optional: false },
-      { assetId: 'OL3D-EQP-PRM-0001', assetVersion: '1.0.0', quantity: 1, role: 'Lăng kính tam giác tạo quang phổ ánh sáng trắng (Bài 7)', optional: false },
-      { assetId: 'OL3D-EQP-OPT-0001', assetVersion: '1.2.0', quantity: 1, role: 'Thấu kính hội tụ f = 100 mm đo tiêu cự (Bài 8, 9)', optional: false },
-      { assetId: 'OL3D-EQP-MAG-0001', assetVersion: '1.0.0', quantity: 1, role: 'Kính lúp cầm tay 5x quan sát vật nhỏ (Bài 10)', optional: true },
-    ],
-  },
-  {
-    kitId: 'OL3D-KIT-ELECTROMAG-KHTN9',
-    kitVersion: '1.1.0',
-    name: {
-      vi: 'Bộ thí nghiệm Điện & Cảm ứng điện từ KHTN 9 (Bài 11, 12, 14)',
-      en: 'Grade 9 Electricity & Electromagnetic Induction Kit',
-    },
-    subject: 'physics',
-    purpose: 'Khảo sát Định luật Ohm, mạch điện nối tiếp/song song bằng Đồng hồ đo điện đa năng và thực hành Cảm ứng điện từ với Điện kế nhạy, Cuộn dây 2 đèn LED (Chương III & IV SGK KHTN 9).',
-    categoryIds: ['electrical-equipment'],
-    publicationStatus: 'published',
-    verificationStatus: 'verified',
-    items: [
-      { assetId: 'OL3D-EQP-GLV-0001', assetVersion: '1.1.0', quantity: 1, role: 'Điện kế vạch 0 ở giữa phát hiện dòng cảm ứng (Hình 1.4, Bài 14)', optional: false },
-      { assetId: 'OL3D-EQP-COIL-0001', assetVersion: '1.1.0', quantity: 1, role: 'Cuộn dây dẫn kín có 2 đèn LED & Nam châm (Hình 1.6, Bài 14)', optional: false },
-      { assetId: 'OL3D-EQP-DMM-0001', assetVersion: '1.1.0', quantity: 1, role: 'Đồng hồ đo điện đa năng đo U, I, R (Hình 1.5, Bài 11, 12)', optional: false },
-    ],
-  },
-  {
-    kitId: 'OL3D-KIT-CHEM-KHTN9',
-    kitVersion: '1.1.0',
-    name: {
-      vi: 'Bộ dụng cụ Hoá học KHTN 9 (Chất & Sự biến đổi chất: Bát sứ, Phễu chiết, Bình cầu)',
-      en: 'Grade 9 Chemistry Synthesis, Extraction & Combustion Kit',
-    },
-    subject: 'chemistry',
-    purpose: 'Thực hành các thí nghiệm Hoá học trong SGK KHTN 9 (Bài 1, Bài 21, Bài 24, Bài 26, Bài 27): Đun nóng bình cầu trên lưới tản nhiệt điều chế ethylene, tách chất bằng phễu chiết, và đốt cháy ethylic alcohol trong bát sứ.',
-    categoryIds: ['chemical-apparatus', 'laboratory-glassware', 'thermal-equipment'],
-    publicationStatus: 'published',
-    verificationStatus: 'verified',
-    items: [
-      { assetId: 'OL3D-EQP-DSH-0001', assetVersion: '1.0.0', quantity: 1, role: 'Bát sứ cô đặc và đốt cháy ethylic alcohol (Hình 1.7, Bài 26)', optional: false },
-      { assetId: 'OL3D-EQP-SEP-0001', assetVersion: '1.0.0', quantity: 1, role: 'Phễu chiết tách chất lỏng & Phễu lọc than gỗ (Hình 1.8, Bài 21, 27)', optional: false },
-      { assetId: 'OL3D-EQP-DST-0001', assetVersion: '1.1.0', quantity: 1, role: 'Bình cầu có nhánh 250 mL, Lưới tản nhiệt & Đèn cồn (Hình 1.9, 1.10, Bài 24)', optional: false },
-      { assetId: 'OL3D-EQP-BKR-0001', assetVersion: '1.0.2', quantity: 1, role: 'Cốc thuỷ tinh 250 mL hứng dung dịch', optional: false },
-      { assetId: 'OL3D-EQP-FLK-0001', assetVersion: '1.0.1', quantity: 1, role: 'Bình tam giác 250 mL lắc phản ứng', optional: true },
-    ],
-  },
-  {
-    kitId: 'OL3D-KIT-BIOLOGY-KHTN9',
-    kitVersion: '1.1.0',
-    name: {
-      vi: 'Bộ dụng cụ Sinh học & Di truyền KHTN 9 (Kính hiển vi NST & Mô hình DNA)',
-      en: 'Grade 9 Genetics & Chromosome Microscopy Kit',
-    },
-    subject: 'biology',
-    purpose: 'Thực hành quan sát tiêu bản cố định Nhiễm sắc thể dưới kính hiển vi quang học (10x, 40x, 100x) và tìm hiểu cấu trúc không gian của phân tử DNA xoắn kép (Chương XI & XII SGK KHTN 9).',
-    categoryIds: ['biology-microscopy', 'optical-equipment'],
-    publicationStatus: 'published',
-    verificationStatus: 'verified',
-    items: [
-      { assetId: 'OL3D-EQP-MIC-0001', assetVersion: '1.1.0', quantity: 1, role: 'Kính hiển vi quang học & Tiêu bản cố định NST (Hình 1.11, Bài 42)', optional: false },
-      { assetId: 'OL3D-EQP-DNA-0001', assetVersion: '1.0.0', quantity: 1, role: 'Mô hình cấu trúc phân tử DNA xoắn kép (Hình 38.1, Bài 38)', optional: false },
-      { assetId: 'OL3D-EQP-MAG-0001', assetVersion: '1.0.0', quantity: 1, role: 'Kính lúp cầm tay hỗ trợ quan sát mẫu sinh vật', optional: true },
-    ],
-  },
-  {
-    kitId: 'OL3D-KIT-VOLUME-0001',
-    kitVersion: '1.0.0',
-    name: {
-      vi: 'Bộ dụng cụ đo thể tích chất lỏng & dụng cụ thủy tinh',
-      en: 'Liquid Volume & Glassware Kit',
-    },
-    subject: 'chemistry',
-    purpose: 'Làm quen với độ chia nhỏ nhất, giới hạn đo và quy tắc đọc mặt khum chất lỏng (meniscus) trong ống đong, cốc chia độ và bình tam giác.',
-    categoryIds: ['volume-measurement', 'laboratory-glassware'],
-    publicationStatus: 'published',
-    verificationStatus: 'verified',
-    items: [
-      { assetId: 'OL3D-EQP-CYL-0001', assetVersion: '1.1.0', quantity: 1, role: 'Dụng cụ đo thể tích chính xác', optional: false },
-      { assetId: 'OL3D-EQP-BKR-0001', assetVersion: '1.0.2', quantity: 1, role: 'Dụng cụ chứa và rót chất lỏng', optional: false },
-      { assetId: 'OL3D-EQP-FLK-0001', assetVersion: '1.0.1', quantity: 1, role: 'Bình tam giác lắc dung dịch', optional: false },
-      { assetId: 'OL3D-EQP-OVF-0001', assetVersion: '1.0.0', quantity: 1, role: 'Bình tràn thực hành dời chỗ', optional: true },
-    ],
-  },
-  {
-    kitId: 'OL3D-KIT-FORCE-0001',
-    kitVersion: '1.0.0',
-    name: {
-      vi: 'Bộ thí nghiệm đo lực & lực đẩy Archimedes cơ bản',
-      en: 'Force & Archimedes Buoyancy Kit',
-    },
-    subject: 'physics',
-    purpose: 'Khảo sát trọng lượng P của vật trong không khí và hợp lực khi nhúng chìm vật rắn trong chất lỏng bằng lực kế lò xo trên giá đỡ.',
-    categoryIds: ['force-measurement', 'support-hardware', 'solid-specimens'],
-    publicationStatus: 'published',
-    verificationStatus: 'partially-verified',
-    items: [
-      { assetId: 'OL3D-EQP-STD-0001', assetVersion: '1.1.0', quantity: 1, role: 'Giá đỡ treo lực kế thẳng đứng', optional: false },
-      { assetId: 'OL3D-EQP-DYN-0001', assetVersion: '1.0.0', quantity: 1, role: 'Lực kế lò xo 5 N', optional: false },
-      { assetId: 'OL3D-EQP-WGT-0001', assetVersion: '1.0.0', quantity: 1, role: 'Quả cân chuẩn 50 g (P ≈ 0.49 N)', optional: false },
-      { assetId: 'OL3D-EQP-SLD-0001', assetVersion: '1.0.0', quantity: 1, role: 'Vật rắn nhúng trong chất lỏng', optional: false },
-      { assetId: 'OL3D-EQP-BKR-0001', assetVersion: '1.0.2', quantity: 1, role: 'Cốc chứa nước nhúng vật', optional: false },
-    ],
-  },
-  {
-    kitId: 'OL3D-KIT-OPTICS-0001',
-    kitVersion: '1.2.0',
-    name: {
-      vi: 'Bộ thí nghiệm Thấu kính trên Giá quang học — Hình 8.12 SGK KHTN 9',
-      en: 'Modular Optical Bench & Lens Experiment Kit (Fig 8.12 Grade 9)',
-    },
-    subject: 'physics',
-    purpose: 'Phân rã đầy đủ 7 chi tiết của Bộ thí nghiệm Thấu kính (Hình 8.12 SGK KHTN 9 — Bài 8 & Bài 9) để học sinh tự lắp ráp từ kệ trưng bày lên Giá quang học: (1) Đèn chiếu sáng, (2) Vật sáng chữ F, (3) Thấu kính trên đế trượt, (4) Màn chắn hứng ảnh, (5) Giá quang học 90 cm, (6) Nguồn điện 3V–12V và Hộp bộ 6 thấu kính.',
-    categoryIds: ['optical-equipment', 'length-measurement', 'electrical-equipment'],
-    publicationStatus: 'published',
-    verificationStatus: 'verified',
-    items: [
-      { assetId: 'OL3D-EQP-OBN-0001', assetVersion: '1.0.0', quantity: 1, role: '(5) Giá quang học 90 cm có thước chia độ (-45 .. 0 .. +45 cm)', optional: false },
-      { assetId: 'OL3D-EQP-OLP-0001', assetVersion: '1.0.0', quantity: 1, role: '(1) Đèn chiếu sáng Halogen kèm Đầu chắn khe sáng', optional: false },
-      { assetId: 'OL3D-EQP-FOB-0001', assetVersion: '1.0.0', quantity: 1, role: '(2) Vật sáng bằng kính mờ hình chữ F', optional: false },
-      { assetId: 'OL3D-EQP-OPT-0001', assetVersion: '1.2.0', quantity: 1, role: '(3) Thấu kính trên đế trượt quang học (f = +10 cm)', optional: false },
-      { assetId: 'OL3D-EQP-SCR-0001', assetVersion: '1.0.0', quantity: 1, role: '(4) Màn chắn hứng ảnh trên Giá quang học', optional: false },
-      { assetId: 'OL3D-EQP-PSU-0001', assetVersion: '1.0.0', quantity: 1, role: '(6) Nguồn điện hạ áp 3V–12V cấp điện cho đèn', optional: false },
-      { assetId: 'OL3D-EQP-LBX-0001', assetVersion: '1.0.0', quantity: 1, role: 'Hộp bộ 6 Thấu kính tiêu chuẩn (+5, +10, +15, -10, -20, ∞)', optional: false },
-    ],
-  },
-];
-
 export const MOCK_LAB_ENVIRONMENTS: LabEnvironment[] = [
   {
     environmentId: 'OL3D-ENV-PHYSICS-0001',
@@ -4249,7 +4263,7 @@ export const MOCK_LAB_ENVIRONMENTS: LabEnvironment[] = [
       en: 'Physics & Metrology Laboratory',
     },
     subject: 'physics',
-    description: 'Bàn thí nghiệm mặt đá Phenolic chống rung, lưới tọa độ chuẩn hóa mét (m) và hệ thống chiếu sáng Studio PBR độ tương phản cao giúp đọc rõ vạch chia.',
+    description: { vi: 'Bàn thí nghiệm mặt đá Phenolic chống rung, lưới tọa độ chuẩn hóa mét (m) và hệ thống chiếu sáng Studio PBR độ tương phản cao giúp đọc rõ vạch chia.', en: 'Vibration-resistant Phenolic stone bench top, metre-standardised coordinate grid and a high-contrast Studio PBR lighting system that makes scale marks easy to read.' },
     publicationStatus: 'published',
     visualPreset: {
       skyColorHex: '#DCEBFA',
@@ -4263,7 +4277,6 @@ export const MOCK_LAB_ENVIRONMENTS: LabEnvironment[] = [
       hemisphereGroundHex: '#CBD5E1',
       accentColorHex: '#00BCEB',
     },
-    benchDimensionsM: { width: 1.4, depth: 0.75, surfaceHeight: 0.0 },
     anchors: [
       { anchorId: 'zone-scale', label: 'Vùng đặt Cân điện tử', positionM: [-0.36, 0, 0.02] },
       { anchorId: 'zone-glassware', label: 'Vùng Dụng cụ thể tích', positionM: [0.05, 0, 0.02] },
@@ -4278,7 +4291,7 @@ export const MOCK_LAB_ENVIRONMENTS: LabEnvironment[] = [
       en: 'Analytical Chemistry Wet Lab',
     },
     subject: 'chemistry',
-    description: 'Mặt bàn sứ kỹ thuật kháng axit màu xám sáng, ánh sáng trắng lạnh tiêu chuẩn 5500K giúp quan sát rõ màu dung dịch và mặt khum chất lỏng.',
+    description: { vi: 'Mặt bàn sứ kỹ thuật kháng axit màu xám sáng, ánh sáng trắng lạnh tiêu chuẩn 5500K giúp quan sát rõ màu dung dịch và mặt khum chất lỏng.', en: 'Light-grey acid-resistant technical ceramic bench top with standard 5500K cool white light for clear observation of solution colours and the liquid meniscus.' },
     publicationStatus: 'published',
     visualPreset: {
       skyColorHex: '#0D1520',
@@ -4292,7 +4305,6 @@ export const MOCK_LAB_ENVIRONMENTS: LabEnvironment[] = [
       hemisphereGroundHex: '#1E293B',
       accentColorHex: '#14B8A6',
     },
-    benchDimensionsM: { width: 1.4, depth: 0.75, surfaceHeight: 0.0 },
     anchors: [
       { anchorId: 'zone-titration', label: 'Vùng Chuẩn độ & Bình tam giác', positionM: [-0.25, 0, 0] },
       { anchorId: 'zone-measuring', label: 'Vùng Ống đong & Cốc thủy tinh', positionM: [0.22, 0, 0] },
@@ -4306,7 +4318,7 @@ export const MOCK_LAB_ENVIRONMENTS: LabEnvironment[] = [
       en: 'Biology & Life Science Lab',
     },
     subject: 'biology',
-    description: 'Không gian bàn thực hành sinh học với ánh sáng ấm tự nhiên kết hợp mặt bàn composite xanh đá trầm.',
+    description: { vi: 'Không gian bàn thực hành sinh học với ánh sáng ấm tự nhiên kết hợp mặt bàn composite xanh đá trầm.', en: 'Biology bench space with warm natural light combined with a dark stone-green composite bench top.' },
     publicationStatus: 'published',
     visualPreset: {
       skyColorHex: '#0C1618',
@@ -4320,7 +4332,6 @@ export const MOCK_LAB_ENVIRONMENTS: LabEnvironment[] = [
       hemisphereGroundHex: '#132A2E',
       accentColorHex: '#10B981',
     },
-    benchDimensionsM: { width: 1.4, depth: 0.75, surfaceHeight: 0.0 },
     anchors: [
       { anchorId: 'zone-main', label: 'Tâm bàn thực hành Sinh học', positionM: [0, 0, 0] },
     ],
@@ -4333,7 +4344,7 @@ export const MOCK_LAB_ENVIRONMENTS: LabEnvironment[] = [
       en: 'Minimalist Metrology Inspection Stage',
     },
     subject: 'general-science',
-    description: 'Bàn chuẩn tối giản độ tương phản cao dành cho việc kiểm duyệt kích thước bao (bounding box), tâm gốc (anchor) và vật liệu PBR của tài sản mới.',
+    description: { vi: 'Bàn chuẩn tối giản độ tương phản cao dành cho việc kiểm duyệt kích thước bao (bounding box), tâm gốc (anchor) và vật liệu PBR của tài sản mới.', en: 'Minimal high-contrast reference bench for reviewing the bounding box, origin (anchor) and PBR materials of new assets.' },
     publicationStatus: 'published',
     visualPreset: {
       skyColorHex: '#090B10',
@@ -4347,7 +4358,6 @@ export const MOCK_LAB_ENVIRONMENTS: LabEnvironment[] = [
       hemisphereGroundHex: '#1E293B',
       accentColorHex: '#38BDF8',
     },
-    benchDimensionsM: { width: 1.4, depth: 0.75, surfaceHeight: 0.0 },
     anchors: [
       { anchorId: 'zone-origin', label: 'Tâm gốc kiểm chuẩn (0, 0, 0)', positionM: [0, 0, 0] },
     ],
@@ -4360,7 +4370,7 @@ export const MOCK_LAB_ENVIRONMENTS: LabEnvironment[] = [
       en: 'STEM Maker & Engineering Studio',
     },
     subject: 'stem',
-    description: 'Bàn gỗ kỹ thuật ghép thanh của phòng học STEM dùng lắp ráp bộ thí nghiệm, đo kích thước cơ khí bằng thước cặp và thử nghiệm nguyên mẫu.',
+    description: { vi: 'Bàn gỗ kỹ thuật ghép thanh của phòng học STEM dùng lắp ráp bộ thí nghiệm, đo kích thước cơ khí bằng thước cặp và thử nghiệm nguyên mẫu.', en: 'Engineered laminated-wood bench of the STEM classroom, used for assembling experiment kits, measuring mechanical dimensions with a vernier caliper and testing prototypes.' },
     publicationStatus: 'published',
     visualPreset: {
       skyColorHex: '#121016',
@@ -4374,7 +4384,6 @@ export const MOCK_LAB_ENVIRONMENTS: LabEnvironment[] = [
       hemisphereGroundHex: '#292524',
       accentColorHex: '#F59E0B',
     },
-    benchDimensionsM: { width: 1.4, depth: 0.75, surfaceHeight: 0.0 },
     anchors: [
       { anchorId: 'zone-stem-center', label: 'Vùng lắp ráp STEM', positionM: [0, 0, 0] },
     ],
@@ -4387,7 +4396,7 @@ export const MOCK_LAB_ENVIRONMENTS: LabEnvironment[] = [
       en: 'Outdoor Field Survey Station',
     },
     subject: 'general-science',
-    description: 'Bàn dã ngoại dưới ánh sáng bầu trời tự nhiên dùng kiểm tra độ hiển thị của mô hình 3D dưới điều kiện chiếu sáng ngoài trời.',
+    description: { vi: 'Bàn dã ngoại dưới ánh sáng bầu trời tự nhiên dùng kiểm tra độ hiển thị của mô hình 3D dưới điều kiện chiếu sáng ngoài trời.', en: 'Outdoor bench under natural sky light, used to check how 3D models display under outdoor lighting conditions.' },
     publicationStatus: 'approved',
     visualPreset: {
       skyColorHex: '#0F1E2E',
@@ -4401,406 +4410,8 @@ export const MOCK_LAB_ENVIRONMENTS: LabEnvironment[] = [
       hemisphereGroundHex: '#334155',
       accentColorHex: '#38BDF8',
     },
-    benchDimensionsM: { width: 1.4, depth: 0.75, surfaceHeight: 0.0 },
     anchors: [
       { anchorId: 'zone-field', label: 'Bàn đo thực địa', positionM: [0, 0, 0] },
-    ],
-  },
-];
-
-export const MOCK_EXPERIMENTS: ExperimentDefinition[] = [
-  {
-    experimentId: 'OL3D-EXP-DENSITY-SOLID-0001',
-    experimentVersion: '1.1.0',
-    title: 'Xác định khối lượng riêng của vật rắn không thấm nước (KHTN 8)',
-    subject: 'physics',
-    gradeLevel: 'Lớp 8 — Khoa học Tự nhiên',
-    objective: 'Bố trí dụng cụ thí nghiệm trên bàn 3D, đo khối lượng m bằng cân điện tử, xác định thể tích V bằng ống đong hoặc bình tràn, từ đó tính khối lượng riêng ρ = m / V.',
-    recommendedKitId: 'OL3D-KIT-DENSITY-0001',
-    recommendedEnvironmentId: 'OL3D-ENV-PHYSICS-0001',
-    simulationFidelity: 'interactive-demo',
-    safetyNotes: [
-      'Đặt cân điện tử trên mặt bàn phẳng, nhấn nút Tare (0.00 g) trước khi đặt vật mẫu lên đĩa cân.',
-      'Khi đọc thể tích trên ống đong, đặt mắt ngang với đáy mặt khum chất lỏng (meniscus).',
-      'Thả vật rắn từ từ vào ống đong hoặc bình tràn để tránh làm văng nước hoặc vỡ đáy thủy tinh.',
-    ],
-    formulas: [
-      { expression: 'V = V_2 - V_1', description: 'Thể tích vật rắn bằng hiệu mực nước sau và trước khi thả vật vào ống đong ($V = V_2 - V_1$).' },
-      { expression: '\\rho = \\frac{m}{V}', description: 'Khối lượng riêng $\\rho$ (g/cm³ hoặc kg/m³) bằng thương số giữa khối lượng $m$ và thể tích $V$.' },
-    ],
-    steps: [
-      {
-        stepNumber: 1,
-        id: 'step-prepare',
-        title: 'Chuẩn bị dụng cụ và kiểm tra giới hạn đo',
-        description: 'Kiểm tra sự có mặt của cân điện tử, ống đong 100 ml, bình tràn, cốc thủy tinh và vật rắn hình trụ nhôm trên bàn thí nghiệm.',
-        instructionDetail: 'Chọn từng thiết bị trong Viewport 3D hoặc cây đối tượng (Scene Hierarchy) để kiểm tra Giới hạn đo (GHĐ) và Độ chia nhỏ nhất (ĐCNN) trong bảng Inspector bên phải.',
-        requiredAssetIds: ['OL3D-EQP-BAL-0001', 'OL3D-EQP-CYL-0001', 'OL3D-EQP-SLD-0001'],
-        highlightCapability: 'selectable',
-      },
-      {
-        stepNumber: 2,
-        id: 'step-weigh',
-        title: 'Đo khối lượng vật rắn trên cân điện tử ($m$)',
-        description: 'Hiệu chỉnh cân về số 0 (Tare) và xác định khối lượng mẫu vật rắn hình trụ nhôm.',
-        instructionDetail: 'Chọn Cân điện tử 500 g trong cảnh 3D, mở tab "Hành vi tương tác" ở Inspector để kiểm tra trạng thái đọc số cân (giá trị mẫu minh họa $m = 66.25\\text{ g}$).',
-        requiredAssetIds: ['OL3D-EQP-BAL-0001', 'OL3D-EQP-SLD-0001'],
-        highlightCapability: 'weighObject',
-      },
-      {
-        stepNumber: 3,
-        id: 'step-volume',
-        title: 'Đo thể tích vật rắn bằng ống đong dời chỗ ($V = V_2 - V_1$)',
-        description: 'Ghi nhận mực nước ban đầu $V_1 = 50.0\\text{ ml}$ và mực nước sau khi thả ngập vật rắn $V_2 = 74.5\\text{ ml}$.',
-        instructionDetail: 'Chọn Ống đong thủy tinh 100 ml, quan sát vạch chia và điều chỉnh mực chất lỏng minh họa trong tab Hành vi tương tác để thấy độ dâng thể tích $\\Delta V = 24.5\\text{ ml}$.',
-        requiredAssetIds: ['OL3D-EQP-CYL-0001', 'OL3D-EQP-OVF-0001', 'OL3D-EQP-BKR-0001'],
-        highlightCapability: 'displacementVolume',
-      },
-      {
-        stepNumber: 4,
-        id: 'step-calculate',
-        title: 'Tính toán khối lượng riêng ($\\rho = \\frac{m}{V}$)',
-        description: 'Thay các giá trị đo minh họa vào công thức $\\rho = \\frac{m}{V_2 - V_1}$ và đối chiếu bảng hằng số vật liệu.',
-        instructionDetail: 'Mở tab "Kết quả minh họa" ở khay dưới để kiểm tra tính nhất quán đơn vị: $m = 66.25\\text{ g}$, $V = 24.54\\text{ cm}^3 \\implies \\rho \\approx 2.70\\text{ g/cm}^3$ (hợp kim nhôm đặc).',
-        requiredAssetIds: ['OL3D-EQP-SLD-0001', 'OL3D-EQP-CAL-0001'],
-        highlightCapability: 'showDimensions',
-      },
-      {
-        stepNumber: 5,
-        id: 'step-review',
-        title: 'Nhận xét sai số và phân biệt vật đặc / vật rỗng',
-        description: 'So sánh kết quả với trường hợp vật rắn có khoang rỗng bên trong (OL3D-EQP-HLW-0001).',
-        instructionDetail: 'Thử thêm "Ống trụ kim loại rỗng có khoang kín" từ Asset Explorer vào cảnh để thấy vì sao không được kết luận chất làm vật chỉ qua hình dáng bề ngoài.',
-        requiredAssetIds: ['OL3D-EQP-HLW-0001'],
-        highlightCapability: 'selectable',
-      },
-    ],
-    sampleResults: [
-      {
-        id: 'row-m',
-        quantityName: 'Khối lượng vật rắn hình trụ nhôm',
-        symbol: 'm',
-        value: 66.25,
-        unit: 'g',
-        formulaNote: 'Đọc từ màn hình cân điện tử (ĐCNN 0.01 g)',
-        status: 'illustrative',
-      },
-      {
-        id: 'row-v1',
-        quantityName: 'Thể tích nước ban đầu trong ống đong',
-        symbol: 'V_1',
-        value: 50.0,
-        unit: 'cm³ (ml)',
-        formulaNote: 'Mực đáy mặt khum trước khi thả vật ($V_1 = 50.0\\text{ ml}$, ĐCNN 1 ml)',
-        status: 'illustrative',
-      },
-      {
-        id: 'row-v2',
-        quantityName: 'Thể tích nước + vật rắn sau khi nhúng chìm',
-        symbol: 'V_2',
-        value: 74.54,
-        unit: 'cm³ (ml)',
-        formulaNote: 'Kết hợp đối chiếu kích thước thước cặp ($V_2 = 74.54\\text{ cm}^3$)',
-        status: 'illustrative',
-      },
-      {
-        id: 'row-v',
-        quantityName: 'Thể tích vật rắn chiếm chỗ',
-        symbol: 'V = V_2 - V_1',
-        value: 24.54,
-        unit: 'cm³',
-        formulaNote: '$74.54 - 50.00 = 24.54\\text{ cm}^3$',
-        status: 'illustrative',
-      },
-      {
-        id: 'row-rho',
-        quantityName: 'Khối lượng riêng của mẫu nhôm',
-        symbol: '\\rho = \\frac{m}{V}',
-        value: 2.70,
-        unit: 'g/cm³',
-        formulaNote: '$66.25 / 24.54 \\approx 2.70\\text{ g/cm}^3$ ($2700\\text{ kg/m}^3$)',
-        status: 'illustrative',
-      },
-    ],
-  },
-  {
-    experimentId: 'OL3D-EXP-DISPLACEMENT-0001',
-    experimentVersion: '1.0.0',
-    title: 'Đo thể tích vật rắn bằng Bình tràn Eureka và Lực đẩy Archimedes',
-    subject: 'physics',
-    gradeLevel: 'Lớp 8 — Khoa học Tự nhiên',
-    objective: 'Sử dụng bình tràn kết hợp cốc hứng và ống đong để đo thể tích vật rắn lớn, đồng thời kiểm tra độ giảm số chỉ lực kế khi nhúng vật vào nước.',
-    recommendedKitId: 'OL3D-KIT-FORCE-0001',
-    recommendedEnvironmentId: 'OL3D-ENV-PHYSICS-0001',
-    simulationFidelity: 'illustrative',
-    safetyNotes: [
-      'Đảm bảo chân đế giá đỡ thí nghiệm đặt vững trên mặt bàn trước khi treo lực kế và vật nặng.',
-      'Đặt mỏ bình tràn hướng thẳng vào miệng cốc thủy tinh hứng nước.',
-    ],
-    formulas: [
-      { expression: 'F_A = P - F', description: 'Lực đẩy Archimedes bằng hiệu trọng lượng vật ngoài không khí $P$ và số chỉ lực kế khi vật chìm trong nước $F$.' },
-      { expression: 'F_A = d \\cdot V', description: 'Độ lớn lực đẩy Archimedes bằng trọng lượng riêng chất lỏng $d$ nhân với thể tích phần chất lỏng bị vật chiếm chỗ $V$.' },
-    ],
-    steps: [
-      {
-        stepNumber: 1,
-        id: 'disp-1',
-        title: 'Lắp đặt giá đỡ và treo lực kế 5 N',
-        description: 'Bố trí giá đỡ thí nghiệm và lực kế lò xo thẳng đứng cạnh bình tràn Eureka.',
-        instructionDetail: 'Sử dụng công cụ Di chuyển (Translate Gizmo) trong Viewport 3D để căn chỉnh vị trí Bình tràn ngay dưới móc treo của Lực kế.',
-        requiredAssetIds: ['OL3D-EQP-STD-0001', 'OL3D-EQP-DYN-0001', 'OL3D-EQP-OVF-0001'],
-        highlightCapability: 'translatable',
-      },
-      {
-        stepNumber: 2,
-        id: 'disp-2',
-        title: 'Đo trọng lượng P của vật ngoài không khí',
-        description: 'Treo vật rắn vào móc lực kế và đọc giá trị $P$ (N).',
-        instructionDetail: 'Chọn Lực kế 5 N để xem thông số thang đo (0.1 N) và giá trị trọng lượng minh họa $P = 0.65\\text{ N}$.',
-        requiredAssetIds: ['OL3D-EQP-DYN-0001', 'OL3D-EQP-SLD-0001'],
-        highlightCapability: 'measureForce',
-      },
-      {
-        stepNumber: 3,
-        id: 'disp-3',
-        title: 'Hứng nước tràn và đo thể tích V trên ống đong',
-        description: 'Hạ vật ngập trong bình tràn, hứng toàn bộ nước chảy ra vào cốc rồi đổ sang ống đong 100 ml.',
-        instructionDetail: 'Kiểm tra thể tích nước thu được trong ống đong ($V \\approx 24.5\\text{ ml}$) và đối chiếu với lực đẩy $F_A = P - F$.',
-        requiredAssetIds: ['OL3D-EQP-OVF-0001', 'OL3D-EQP-BKR-0001', 'OL3D-EQP-CYL-0001'],
-        highlightCapability: 'displacementVolume',
-      },
-    ],
-    sampleResults: [
-      {
-        id: 'arch-p',
-        quantityName: 'Trọng lượng vật ngoài không khí',
-        symbol: 'P',
-        value: 0.65,
-        unit: 'N',
-        formulaNote: 'Đọc trên lực kế 5 N (ĐCNN 0.1 N)',
-        status: 'illustrative',
-      },
-      {
-        id: 'arch-f',
-        quantityName: 'Hợp lực chỉ trên lực kế khi vật ngập trong nước',
-        symbol: 'F',
-        value: 0.41,
-        unit: 'N',
-        formulaNote: 'Số chỉ lực kế giảm do lực đẩy Archimedes',
-        status: 'illustrative',
-      },
-      {
-        id: 'arch-fa',
-        quantityName: 'Độ lớn lực đẩy Archimedes',
-        symbol: 'F_A = P - F',
-        value: 0.24,
-        unit: 'N',
-        formulaNote: '$0.65 - 0.41 = 0.24\\text{ N}$ (Tương ứng $\\approx 24.5\\text{ cm}^3$ nước)',
-        status: 'illustrative',
-      },
-    ],
-  },
-  {
-    experimentId: 'OL3D-EXP-OPTICS-LENS-0001',
-    experimentVersion: '1.2.0',
-    title: 'Lắp ráp & Khảo sát Thấu kính trên Giá quang học — Hình 8.12 (SGK KHTN 9)',
-    subject: 'physics',
-    gradeLevel: 'Lớp 9 — Khoa học Tự nhiên (Bài 8 & Bài 9)',
-    objective: 'Lắp ráp 7 chi tiết rời trên kệ trưng bày thành Bộ thí nghiệm Thấu kính hoàn chỉnh trên Giá quang học (Hình 8.12 SGK KHTN 9), khảo sát đường truyền tia sáng, hứng ảnh thật của vật sáng chữ F trên màn chắn và đo tiêu cự thấu kính hội tụ theo phương pháp đối xứng d = d\' = 2f.',
-    recommendedKitId: 'OL3D-KIT-OPTICS-0001',
-    recommendedEnvironmentId: 'OL3D-ENV-PHYSICS-0001',
-    simulationFidelity: 'interactive-demo',
-    safetyNotes: [
-      'Đặt Giá quang học (5) nằm ngang ở giữa bàn trước, sau đó kéo thả Đèn (1), Vật sáng chữ F (2), Thấu kính (3) và Màn chắn (4) trượt vào đúng rãnh đồng trục.',
-      'Cầm thấu kính ở vành khung bảo vệ hoặc thẻ tiêu cự, không chạm tay trực tiếp vào mặt kính quang học.',
-      'Bật công tắc Nguồn điện (6) để cấp điện 6V–12V cho Đèn chiếu sáng (1) trước khi dịch chuyển Màn chắn (4) tìm ảnh rõ nét.',
-    ],
-    formulas: [
-      { expression: 'f = \\frac{d + d\'}{4}', description: 'Công thức đo tiêu cự thực hành Bài 9 SGK KHTN 9 khi dịch chuyển vật và màn để thu được ảnh thật rõ nét cao bằng vật ($d = d\' = 2f$).' },
-      { expression: '\\frac{1}{f} = \\frac{1}{d} + \\frac{1}{d\'}', description: 'Công thức thấu kính mỏng liên hệ tiêu cự $f$, khoảng cách từ vật tới thấu kính $d$ và khoảng cách từ thấu kính tới ảnh $d\'$.' },
-      { expression: 'k = -\\frac{d\'}{d}', description: 'Số phóng đại ảnh $k$ ($k < 0$: ảnh thật ngược chiều với vật; $k > 0$: ảnh ảo cùng chiều với vật).' },
-    ],
-    steps: [
-      {
-        stepNumber: 1,
-        id: 'opt-1',
-        title: 'Bước 1: Đặt (5) Giá quang học và (6) Nguồn điện xuống bàn',
-        description: 'Kéo (5) Giá quang học 90 cm từ kệ trưng bày xuống giữa bàn thí nghiệm và đặt (6) Nguồn điện hạ áp ở phía bên trái.',
-        instructionDetail: 'Bạn có thể kéo từng thiết bị từ Kệ trưng bày xuống bàn hoặc nhấn nút "⚡ Lắp nhanh bộ Thấu kính (Hình 8.12)" để tự động căn chỉnh đồng trục.',
-        requiredAssetIds: ['OL3D-EQP-OBN-0001', 'OL3D-EQP-PSU-0001', 'OL3D-EQP-LBX-0001'],
-        highlightCapability: 'translatable',
-      },
-      {
-        stepNumber: 2,
-        id: 'opt-2',
-        title: 'Bước 2: Lắp (3) Thấu kính tại vạch O = 0 cm và (2) Vật sáng chữ F, (1) Đèn chiếu',
-        description: 'Kéo (3) Thấu kính hội tụ $f = +10\\text{ cm}$ lắp vào vạch 0 cm trên Giá quang học, lắp (2) Vật sáng chữ F ở vạch -20 cm ($d = 2f = 20\\text{ cm}$) và (1) Đèn chiếu sáng ở vạch -32 cm.',
-        instructionDetail: 'Khi kéo lại gần Giá quang học (5), đế trượt chữ U của các chi tiết (1), (2), (3), (4) sẽ tự động bắt dính vào sống trượt đồng trục và hiển thị tọa độ thước đo.',
-        requiredAssetIds: ['OL3D-EQP-OPT-0001', 'OL3D-EQP-FOB-0001', 'OL3D-EQP-OLP-0001'],
-        highlightCapability: 'opticalFocus',
-      },
-      {
-        stepNumber: 3,
-        id: 'opt-3',
-        title: 'Bước 3: Trượt (4) Màn chắn hứng ảnh thật chữ F rõ nét ($d\' = 20\\text{ cm}$)',
-        description: 'Lắp (4) Màn chắn vào nhánh phải của Giá quang học và trượt tới vạch +20 cm để hứng ảnh thật chữ F ngược chiều rõ nét nhất.',
-        instructionDetail: 'Quan sát trực tiếp trên bề mặt Màn chắn (4): khi màn chắn lệch khỏi $d\' = 20\\text{ cm}$, chữ F bị mờ nhòe; khi đúng $d\' = 20\\text{ cm}$, màn hiện "★ ẢNH THẬT RÕ NÉT ($d\' = 20.0\\text{ cm}, k = 1.00\\text{x}$)".',
-        requiredAssetIds: ['OL3D-EQP-SCR-0001', 'OL3D-EQP-OPT-0001', 'OL3D-EQP-FOB-0001'],
-        highlightCapability: 'opticalFocus',
-      },
-      {
-        stepNumber: 4,
-        id: 'opt-4',
-        title: 'Bước 4: Đổi thấu kính trong Hộp 6 thấu kính & khảo sát Ảnh ảo / Phân kì',
-        description: 'Thử kéo Vật sáng chữ F vào trong khoảng tiêu cự ($d = 6\\text{ cm} < f$) hoặc chọn thấu kính phân kì ($-10\\text{ cm}$) từ Hộp thấu kính.',
-        instructionDetail: 'Quan sát đường truyền 3 tia sáng đặc trưng và ảnh ảo chữ F màu xanh dương xuất hiện cùng chiều ở phía vật sáng (không hứng được trên màn chắn).',
-        requiredAssetIds: ['OL3D-EQP-LBX-0001', 'OL3D-EQP-OPT-0001', 'OL3D-EQP-SCR-0001'],
-        highlightCapability: 'opticalFocus',
-      },
-    ],
-    sampleResults: [
-      {
-        id: 'opt-d',
-        quantityName: 'Khoảng cách từ Vật sáng chữ F (2) đến Thấu kính (3)',
-        symbol: 'd = 2f',
-        value: 20.0,
-        unit: 'cm (200 mm)',
-        formulaNote: 'Đọc tại kim chỉ vạch của đế trượt Vật sáng F trên Giá quang học',
-        status: 'verified',
-      },
-      {
-        id: 'opt-dprime',
-        quantityName: 'Khoảng cách từ Thấu kính (3) đến Màn chắn (4) khi ảnh nét nhất',
-        symbol: 'd\'',
-        value: 20.0,
-        unit: 'cm (200 mm)',
-        formulaNote: 'Ảnh thật chữ F ngược chiều, cao bằng vật (|k| = 1.00x)',
-        status: 'verified',
-      },
-      {
-        id: 'opt-f',
-        quantityName: 'Tiêu cự thấu kính hội tụ đo được theo phương pháp đối xứng',
-        symbol: 'f = \\frac{d + d\'}{4}',
-        value: 10.0,
-        unit: 'cm (100 mm)',
-        formulaNote: '$(20.0 + 20.0) / 4 = 10.0\\text{ cm}$ (Khớp tiêu cự danh định $+10\\text{ cm}$)',
-        status: 'verified',
-      },
-    ],
-  },
-  {
-    experimentId: 'OL3D-EXP-THERMAL-BOIL-0001',
-    experimentVersion: '1.2.0',
-    title: 'Khảo sát Truyền nhiệt, Đo nhiệt độ sôi & Định luật Bảo toàn năng lượng (KHTN 8)',
-    subject: 'physics',
-    gradeLevel: 'Lớp 8 — Khoa học Tự nhiên (Bài 26 & Bài 27)',
-    objective: 'Bố trí kiềng sắt, lưới amiăng tản nhiệt, cốc chứa 100 mL nước cùng nhiệt kế và đèn cồn. Đun nóng, theo dõi đường cong tăng nhiệt T(t), quan sát bình nguyên sôi ở 100°C và tính nhiệt lượng thu vào Q = m c ΔT theo định luật bảo toàn năng lượng.',
-    recommendedKitId: 'OL3D-KIT-OPTICS-KHTN9',
-    recommendedEnvironmentId: 'OL3D-ENV-PHYSICS-0001',
-    simulationFidelity: 'interactive-demo',
-    safetyNotes: [
-      'Luôn lót lưới amiăng lên trên kiềng sắt trước khi đặt cốc đun để phân tán nhiệt đều và chống nứt vỡ.',
-      'Không để bầu cảm ứng nhiệt kế chạm vào đáy cốc đang đun để tránh sai số đo nhiệt độ ngọn lửa.',
-      'Dập tắt đèn cồn bằng cách đậy nắp chụp thủy tinh, tuyệt đối không thổi bằng miệng.',
-    ],
-    formulas: [
-      { expression: 'Q = m \\cdot c \\cdot \\Delta T', description: 'Nhiệt lượng nước thu vào để tăng nhiệt độ ($c = 4184\\,\\text{J/(kg}\\cdot\\text{K)}$).' },
-      { expression: 'P_{\\text{toa}} = \\frac{Q}{\\Delta t}', description: 'Công suất nhiệt hữu ích truyền từ ngọn lửa đèn cồn vào cốc nước.' },
-      { expression: 'Q_{\\text{hoa hoi}} = L \\cdot m_{\\text{bay hoi}}', description: 'Nhiệt lượng hóa hơi tại nhiệt độ sôi 100°C ($L = 2.26 \\times 10^6\\,\\text{J/kg}$).' },
-    ],
-    steps: [
-      {
-        stepNumber: 1,
-        id: 'boil-1',
-        title: 'Bước 1: Bố trí kiềng đun, lưới amiăng và cốc 100 mL nước',
-        description: 'Đặt kiềng đun trên mặt bàn, trải lưới amiăng lên trên và đặt cốc chứa 100 mL nước nguyên chất.',
-        instructionDetail: 'Kéo Kiềng sắt, Lưới amiăng và Cốc 250 mL lên bàn thí nghiệm.',
-        requiredAssetIds: ['OL3D-EQP-STD-0001', 'OL3D-EQP-BKR-0001'],
-        highlightCapability: 'translatable',
-      },
-      {
-        stepNumber: 2,
-        id: 'boil-2',
-        title: 'Bước 2: Cắm nhiệt kế đo nhiệt độ phòng ban đầu ($T_0 = 25.0^\\circ\\text{C}$)',
-        description: 'Cắm nhiệt kế rượu chia độ vào trong lòng cốc nước sao cho bầu nhiệt ngập hoàn toàn trong nước.',
-        instructionDetail: 'Ghi nhận nhiệt độ ban đầu của khối nước $T_0 = 25.0^\\circ\\text{C}$.',
-        requiredAssetIds: ['OL3D-EQP-THM-0001', 'OL3D-EQP-BKR-0001'],
-        highlightCapability: 'readScale',
-      },
-      {
-        stepNumber: 3,
-        id: 'boil-3',
-        title: 'Bước 3: Đặt đèn cồn vào tâm kiềng, châm lửa đun & bấm giờ',
-        description: 'Mở nắp đèn cồn, đặt dưới kiềng và châm lửa để truyền công suất nhiệt vào đáy cốc, bấm đồng hồ bấm giây.',
-        instructionDetail: 'Quan sát ngọn lửa xanh truyền nhiệt lượng làm cột rượu nhiệt kế dâng dần đều đặn.',
-        requiredAssetIds: ['OL3D-EQP-ALC-0001', 'OL3D-EQP-STW-0001', 'OL3D-EQP-THM-0001'],
-        highlightCapability: 'readScale',
-      },
-      {
-        stepNumber: 4,
-        id: 'boil-4',
-        title: 'Bước 4: Quan sát bọt khí sôi ở $100^\\circ\\text{C}$ & tính nhiệt lượng $Q$',
-        description: 'Nước bắt đầu sôi sùng sục ở $100.0^\\circ\\text{C}$, nhiệt độ không tăng thêm dù tiếp tục đun (bình nguyên sôi).',
-        instructionDetail: 'Tính nhiệt lượng nước thu vào: $Q = m \\cdot c \\cdot \\Delta T = 0.10 \\times 4184 \\times 75.0 = 31380\\,\\text{J}$.',
-        requiredAssetIds: ['OL3D-EQP-THM-0001', 'OL3D-EQP-BKR-0001', 'OL3D-EQP-ALC-0001'],
-        highlightCapability: 'readScale',
-      },
-    ],
-    sampleResults: [
-      {
-        id: 'boil-m',
-        quantityName: 'Khối lượng nước trong cốc',
-        symbol: 'm',
-        value: 0.10,
-        unit: 'kg (100 g)',
-        formulaNote: 'Đong 100 mL nước có khối lượng m = 100 g = 0.10 kg',
-        status: 'verified',
-      },
-      {
-        id: 'boil-t0',
-        quantityName: 'Nhiệt độ ban đầu',
-        symbol: 'T_0',
-        value: 25.0,
-        unit: '°C (298.15 K)',
-        formulaNote: 'Nhiệt kế rượu đo ở nhiệt độ phòng',
-        status: 'verified',
-      },
-      {
-        id: 'boil-t1',
-        quantityName: 'Nhiệt độ sôi quan sát được',
-        symbol: 'T_{\\text{soi}}',
-        value: 100.0,
-        unit: '°C (373.15 K)',
-        formulaNote: 'Nhiệt độ giữ nguyên không đổi trong suốt quá trình sôi',
-        status: 'verified',
-      },
-      {
-        id: 'boil-delta-t',
-        quantityName: 'Độ tăng nhiệt độ',
-        symbol: '\\Delta T',
-        value: 75.0,
-        unit: '°C (K)',
-        formulaNote: '100.0°C - 25.0°C = 75.0 K',
-        status: 'verified',
-      },
-      {
-        id: 'boil-q',
-        quantityName: 'Nhiệt lượng nước thu vào',
-        symbol: 'Q',
-        value: 31380,
-        unit: 'J (31.38 kJ)',
-        formulaNote: 'Q = 0.10 kg × 4184 J/(kg·K) × 75.0 K = 31380 J',
-        status: 'verified',
-      },
-      {
-        id: 'boil-p',
-        quantityName: 'Công suất nhiệt hữu ích của đèn cồn',
-        symbol: 'P_{\\text{toa}}',
-        value: 348.7,
-        unit: 'W (J/s)',
-        formulaNote: 'P = 31380 J / 90 s = 348.7 W',
-        status: 'verified',
-      },
     ],
   },
 ];
@@ -4811,6 +4422,8 @@ export const INITIAL_DEMO_SCENE: LabScene = {
   name: 'Đo khối lượng riêng của vật rắn',
   environmentId: 'OL3D-ENV-PHYSICS-0001',
   experimentId: 'OL3D-EXP-DENSITY-SOLID-0001',
+  // Vòng 13 (1a): cảnh demo chưa có dây nối nào.
+  circuitWires: [],
   cameraPreset: {
     position: [0.0, 0.42, 0.82],
     target: [0.0, 0.09, 0.0],
