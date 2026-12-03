@@ -51,6 +51,34 @@ export interface HandPerfStats {
   rotateDepthDiff: number | null;
   /** Vòng 47: lý do đóng băng Z (null khi Z tin được). */
   depthFreezeReason: string | null;
+  /**
+   * Vòng 56 (bước 0 — HUD chẩn đoán xoay khung nhìn 2 tay): ảnh chụp
+   * chẩn đoán mới nhất — panel ghi mỗi khung, PerfHud (?perf=1) đọc mỗi 1 s.
+   * Chỉ đo, KHÔNG đổi ngưỡng/gain (xem THIET_KE_V56_SUA_XOAY_KHUNG_NHIN.md §3).
+   */
+  /** Trạng thái tracker xoay khung nhìn 2 tay. */
+  rotateDiagState: 'idle' | 'intent' | 'rotating';
+  /** |P đã lọc| hiện tại (null khi chưa có 2 tay trong phiên). */
+  rotateDiagP: number | null;
+  /** |P đã lọc| lớn nhất lần thử hiện tại / lần thử cuối (null khi chưa thử). */
+  rotateDiagPMax: number | null;
+  /** Cổng 2 tay có đang mở không. */
+  rotateDiagGateOpen: boolean;
+  /** Khóa chéo đang giữ ('zoom' | 'viewport' | null). */
+  rotateDiagLock: 'zoom' | 'viewport' | null;
+  /**
+   * Mã lý do chặn xoay khung nhìn (null khi đang xoay / không chặn):
+   * 'holding' | 'gate-closed' | 'lost' | 'zoom-lock' |
+   * 'freeze-both' | 'freeze-right' | 'freeze-left' |
+   * 'not-open-both' | 'not-open-right' | 'not-open-left' |
+   * 'p-low' | 'slow'. Nhãn tiếng Việt ở HandCameraPanel (ROTATE_BLOCK_LABELS).
+   */
+  rotateDiagBlockReason: string | null;
+  /** Bộ đếm chẩn đoán trong phiên: lần vào intent / lần confirm / lần kill-switch G12 giết phiên / khung rotating có median > 50 ms. */
+  rotateDiagIntentCount: number;
+  rotateDiagConfirmCount: number;
+  rotateDiagKillCount: number;
+  rotateDiagSlowFrames: number;
 }
 
 export const handPerfStats: HandPerfStats = {
@@ -64,6 +92,16 @@ export const handPerfStats: HandPerfStats = {
   zoomSpan: null,
   rotateDepthDiff: null,
   depthFreezeReason: null,
+  rotateDiagState: 'idle',
+  rotateDiagP: null,
+  rotateDiagPMax: null,
+  rotateDiagGateOpen: false,
+  rotateDiagLock: null,
+  rotateDiagBlockReason: null,
+  rotateDiagIntentCount: 0,
+  rotateDiagConfirmCount: 0,
+  rotateDiagKillCount: 0,
+  rotateDiagSlowFrames: 0,
 };
 
 export function updateHandPerfStats(patch: Partial<HandPerfStats>): void {
@@ -81,6 +119,16 @@ export function resetHandPerfStats(): void {
   handPerfStats.zoomSpan = null;
   handPerfStats.rotateDepthDiff = null;
   handPerfStats.depthFreezeReason = null;
+  handPerfStats.rotateDiagState = 'idle';
+  handPerfStats.rotateDiagP = null;
+  handPerfStats.rotateDiagPMax = null;
+  handPerfStats.rotateDiagGateOpen = false;
+  handPerfStats.rotateDiagLock = null;
+  handPerfStats.rotateDiagBlockReason = null;
+  handPerfStats.rotateDiagIntentCount = 0;
+  handPerfStats.rotateDiagConfirmCount = 0;
+  handPerfStats.rotateDiagKillCount = 0;
+  handPerfStats.rotateDiagSlowFrames = 0;
 }
 
 /**

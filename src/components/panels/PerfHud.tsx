@@ -33,6 +33,23 @@ export function PerfHud() {
     zoom: '—',
     rotate: '—',
     freeze: '—',
+    // Vòng 56 (bước 0): dòng chẩn đoán xoay khung nhìn 2 tay (đọc từ kho
+    // handPerfStats — panel ghi mỗi khung; null = chưa có số trong phiên).
+    // Lưu giá trị thô, chuỗi dịch format ở JSX (t() trong loop bị tham số
+    // timestamp t: number của rAF che mất).
+    rotateDiag: null as {
+      state: string;
+      p: string;
+      pmax: string;
+      gate: string;
+      median: string;
+      lock: string;
+      block: string;
+      intent: number;
+      confirm: number;
+      kill: number;
+      slow: number;
+    } | null,
   });
   const prevRenderCountRef = useRef(perfRenderStats.renderCount);
 
@@ -84,6 +101,36 @@ export function PerfHud() {
               ? '—'
               : String(Math.round(handPerfStats.rotateDepthDiff * 100) / 100),
           freeze: handPerfStats.depthFreezeReason ?? '—',
+          // Vòng 56 (bước 0): chẩn đoán xoay khung nhìn 2 tay — hiện khi
+          // đã có P / tracker không idle / đã vào intent lần nào. (K) i18n:
+          // làm tròn bằng Math.round (không dùng hàm làm tròn chuỗi); mã
+          // trạng thái/khóa/lý do chặn hiển thị dạng mã (như freeze reason).
+          rotateDiag:
+            handPerfStats.rotateDiagP !== null ||
+            handPerfStats.rotateDiagState !== 'idle' ||
+            handPerfStats.rotateDiagIntentCount > 0
+              ? {
+                  state: handPerfStats.rotateDiagState,
+                  p:
+                    handPerfStats.rotateDiagP === null
+                      ? '—'
+                      : String(Math.round(handPerfStats.rotateDiagP * 100) / 100),
+                  pmax:
+                    handPerfStats.rotateDiagPMax === null
+                      ? '—'
+                      : String(Math.round(handPerfStats.rotateDiagPMax * 100) / 100),
+                  gate: handPerfStats.rotateDiagGateOpen ? 'open' : 'closed',
+                  median: Number.isFinite(handPerfStats.inferenceMedianMs)
+                    ? String(Math.round(handPerfStats.inferenceMedianMs))
+                    : '—',
+                  lock: handPerfStats.rotateDiagLock ?? '—',
+                  block: handPerfStats.rotateDiagBlockReason ?? '—',
+                  intent: handPerfStats.rotateDiagIntentCount,
+                  confirm: handPerfStats.rotateDiagConfirmCount,
+                  kill: handPerfStats.rotateDiagKillCount,
+                  slow: handPerfStats.rotateDiagSlowFrames,
+                }
+              : null,
         });
         frames = 0;
         lastT = t;
@@ -129,6 +176,8 @@ export function PerfHud() {
           })}
         </div>
       )}
+      {/* Vòng 56 (bước 0): dòng chẩn đoán xoay khung nhìn 2 tay. */}
+      {hand.rotateDiag && <div>{t('perf.handRotate', { ...hand.rotateDiag })}</div>}
       {Object.keys(timings).length > 0 && (
         <div>
           {Object.entries(timings)

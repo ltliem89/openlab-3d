@@ -644,6 +644,10 @@ export const STRINGS_VI = {
     hand: 'Tay: suy luận {median} ms · trễ {latency} ms · bỏ {dropped} khung · {delegate} {resolution}',
     // Vòng 47: 3 số mới + lý do đóng băng Z (HUD ?perf=1).
     handExtra: 'Kệ: s/sRef {shelf} · Zoom: span {zoom} px · Xoay: P {rotate} · Đóng băng Z: {freeze}',
+    // Vòng 56 (bước 0): chẩn đoán xoay khung nhìn 2 tay (HUD ?perf=1) —
+    // state/lock/block hiển thị dạng mã (idle/intent/rotating, zoom/viewport, p-low/slow/...).
+    handRotate:
+      'Xoay khung nhìn: {state} · P {p} (max {pmax}) · Cổng {gate} · median {median} ms · Khóa {lock} · Chặn: {block} · intent {intent}/confirm {confirm}/giết {kill}/chậm {slow}',
   },
   scene: {
     line: '{name} — {zone}, x = {x} cm, z = {z} cm, cao {y} cm{locked}',

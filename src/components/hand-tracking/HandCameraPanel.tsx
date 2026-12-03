@@ -65,6 +65,7 @@ import {
   HandIntentMachine,
   HandVelocityTracker,
   handSizePx,
+  HAND_VIEWPORT_ROTATE_ENTER,
   HAND_VIEWPORT_ROTATE_SLOW_MEDIAN_MS,
   isDepthFreezeOverridable,
   isGrabPinch,
@@ -190,6 +191,31 @@ export interface HandViewportRotateDetail {
   deltaYawDeg: number;
 }
 
+/**
+ * Vòng 56 (bước 0 — HUD chẩn đoán xoay khung nhìn 2 tay): nhãn tiếng Việt
+ * cho mã lý do chặn (mã lưu trong kho handPerfStats để ?perf=1 hiển thị
+ * dạng mã, như freeze reason). Thứ tự ưu tiên khi chọn mã (xem block
+ * viewport): holding → gate-closed → lost → zoom-lock → freeze → not-open
+ * → p-low → slow. Điều kiện twist-idle không có mã riêng: twist đòi 2 tay
+ * chụm nên đã bị 'not-open' bao (pose chụm loại trừ pose mở).
+ */
+const ROTATE_BLOCK_LABELS: Record<string, string> = {
+  holding: 'đang cầm — không xoay',
+  'gate-closed': 'cổng 2 tay chưa mở',
+  lost: 'mất dấu tay',
+  'zoom-lock': 'zoom đang giữ khóa',
+  'freeze-both': 'đóng băng Z cả 2 tay',
+  'freeze-right': 'đóng băng Z tay phải',
+  'freeze-left': 'đóng băng Z tay trái',
+  'not-open-both': 'cả 2 tay chưa mở đủ',
+  'not-open-right': 'tay phải chưa mở đủ',
+  'not-open-left': 'tay trái chưa mở đủ',
+  'p-low': 'P chưa tới 0,12',
+  slow: 'máy chậm (median > 50 ms)',
+  freeze: 'đóng băng Z 1 tay',
+  'not-open': '1 tay chưa mở đủ',
+};
+
 /** Trạng thái riêng của một slot tay (GĐ3: slot A + slot B song song). */
 interface HandSlotState {
   intent: HandIntentMachine;
@@ -314,6 +340,51 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     const lab = cursorLabelRef.current;
     if (lab) lab.textContent = label ?? '';
   };
+  // Vòng 56 (bước 0 — HUD chẩn đoán xoay khung nhìn 2 tay): chip chẩn đoán
+  // trong panel (luôn hiện ở panel đầy đủ — cả khi cổng đóng để đọc được
+  // "cổng đóng"; mini 96×72 không hiện, đọc qua ?perf=1). Nội dung cập nhật
+  // trực tiếp qua ref DOM mỗi khung (như updateCursorDot — không qua React
+  // state để khỏi re-render mỗi khung) + mirror vào kho handPerfStats để
+  // PerfHud (?perf=1) đọc được (nhịp 1 s). Nhãn tiếng Việt cho mã lý do
+  // chặn (mã lưu trong kho để ?perf=1 hiển thị dạng mã, như freeze reason).
+  const rotateDiagRef = useRef<HTMLDivElement | null>(null);
+  const updateRotateDiagHud = () => {
+    const st = stateRef.current;
+    const el = rotateDiagRef.current;
+    const median = handPerfStats.inferenceMedianMs;
+    const medianTxt = Number.isFinite(median) ? String(Math.round(median)) : '—';
+    const pTxt = Number.isFinite(st.rotatePCurrent)
+      ? String(Math.round(st.rotatePCurrent * 100) / 100)
+      : '—';
+    const pMaxTxt = Number.isFinite(st.rotatePMax)
+      ? String(Math.round(st.rotatePMax * 100) / 100)
+      : '—';
+    const gateTxt = st.gateEnabled ? 'MỞ' : 'ĐÓNG';
+    const lockTxt = st.rotateLock ?? '—';
+    const blockTxt = st.rotateBlockReason
+      ? (ROTATE_BLOCK_LABELS[st.rotateBlockReason] ?? st.rotateBlockReason)
+      : '—';
+    if (el) {
+      el.textContent =
+        'Xoay khung nhìn 2 tay — chẩn đoán\n' +
+        `P: ${pTxt} (max lần này ${pMaxTxt}) · Trạng thái: ${st.rotateState}\n` +
+        `Cổng 2 tay: ${gateTxt} · median: ${medianTxt} ms\n` +
+        `Khóa: ${lockTxt} · Chặn: ${blockTxt}\n` +
+        `Intent: ${st.rotateIntentCount} · Confirm: ${st.rotateConfirmCount} · Giết (G12): ${st.rotateKillCount} · Khung chậm >50ms: ${st.rotateSlowFrames}`;
+    }
+    updateHandPerfStats({
+      rotateDiagState: st.rotateState,
+      rotateDiagP: Number.isFinite(st.rotatePCurrent) ? st.rotatePCurrent : null,
+      rotateDiagPMax: Number.isFinite(st.rotatePMax) ? st.rotatePMax : null,
+      rotateDiagGateOpen: st.gateEnabled,
+      rotateDiagLock: st.rotateLock,
+      rotateDiagBlockReason: st.rotateBlockReason,
+      rotateDiagIntentCount: st.rotateIntentCount,
+      rotateDiagConfirmCount: st.rotateConfirmCount,
+      rotateDiagKillCount: st.rotateKillCount,
+      rotateDiagSlowFrames: st.rotateSlowFrames,
+    });
+  };
   // Vòng 53: Esc thoát chế độ con trỏ (fail-safe — không kẹt ở chế độ).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -412,6 +483,19 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     viewportFirstHintShown: false,
     viewportEdgeHintShown: false,
     viewportSlowHintShown: false,
+    // Vòng 56 (bước 0 — HUD chẩn đoán xoay khung nhìn 2 tay): trạng thái
+    // hiển thị + bộ đếm + P_max + mã lý do chặn cho HUD (xem thiết kế §3).
+    // Chỉ đo, KHÔNG đổi ngưỡng/gain — mọi hằng số xoay giữ nguyên (§6).
+    viewportPrevState: 'idle' as 'idle' | 'intent' | 'rotating',
+    rotateState: 'idle' as 'idle' | 'intent' | 'rotating',
+    rotatePCurrent: NaN,
+    rotatePMax: NaN,
+    rotateLock: null as 'zoom' | 'viewport' | null,
+    rotateBlockReason: null as string | null,
+    rotateIntentCount: 0,
+    rotateConfirmCount: 0,
+    rotateKillCount: 0,
+    rotateSlowFrames: 0,
     // GĐ3: panel có đang giữ vật không + tay nào là tay dẫn ('A' | 'B').
     holding: false,
     guideSlot: null as 'A' | 'B' | null,
@@ -444,6 +528,18 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     st.viewportFirstHintShown = false;
     st.viewportEdgeHintShown = false;
     st.viewportSlowHintShown = false;
+    // Vòng 56 (bước 0 — HUD chẩn đoán): reset bộ đếm + P_max + lý do chặn
+    // mỗi phiên camera để phiên sau đo lại từ đầu.
+    st.viewportPrevState = 'idle';
+    st.rotateState = 'idle';
+    st.rotatePCurrent = NaN;
+    st.rotatePMax = NaN;
+    st.rotateLock = null;
+    st.rotateBlockReason = null;
+    st.rotateIntentCount = 0;
+    st.rotateConfirmCount = 0;
+    st.rotateKillCount = 0;
+    st.rotateSlowFrames = 0;
     const emitHandEvent = (e: HandEvent) => onHandEventRef.current(e);
 
     // GĐ3: bật/tắt 2 tay sau khi cổng hiệu năng đổi (chỉ gọi khi không cầm
@@ -971,7 +1067,15 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
             const lmB = handB?.landmarks ?? null;
             const lm9A = lmA?.[9] ?? null;
             const lm9B = lmB?.[9] ?? null;
-            if (!lm9A && !lm9B) return;
+            if (!lm9A && !lm9B) {
+              // Vòng 56 (bước 0 — HUD chẩn đoán): không thấy tay nào thì
+              // lý do chặn là mất dấu (tracker không được gọi khung này nên
+              // giữ nguyên trạng thái cuối của nó).
+              st.rotatePCurrent = NaN;
+              st.rotateBlockReason = 'lost';
+              updateRotateDiagHud();
+              return;
+            }
             // GĐ3: tay dẫn (đang cầm) đi chậm một nửa khi cầm 2 tay.
             const guideSpeedScale =
               st.holding && st.grabMode === 'two-hand' ? 0.5 : 1;
@@ -1103,6 +1207,10 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 lmB && pointB ? { landmarks: lmB, point: pointB } : null,
                 null,
               );
+              // Vòng 56 (bước 0 — HUD chẩn đoán): chế độ con trỏ loại trừ
+              // xoay khung nhìn — giữ nguyên số chẩn đoán cuối, chỉ refresh
+              // chip/mirror cho đồng bộ.
+              updateRotateDiagHud();
               return;
             }
 
@@ -1253,6 +1361,14 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               st.viewportRotating = false;
               st.viewportDir = null;
               st.viewportEdgeHintShown = false;
+              // Vòng 56 (bước 0 — HUD chẩn đoán): đang cầm thì tracker đã
+              // reset — đồng bộ trạng thái hiển thị + lý do chặn 'holding'
+              // (P_max giữ nguyên để vẫn đọc được lần thử cuối).
+              st.viewportPrevState = 'idle';
+              st.rotateState = 'idle';
+              st.rotatePCurrent = NaN;
+              st.rotateLock = null;
+              st.rotateBlockReason = 'holding';
             } else {
               const bothOpenViewport =
                 (lmA ? isZoomOpenPose(lmA) : false) && (lmB ? isZoomOpenPose(lmB) : false);
@@ -1275,6 +1391,17 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 nowMs,
                 dtMs: dtMsViewport,
               });
+              // Vòng 56 (bước 0 — HUD chẩn đoán): đếm khung rotating có
+              // median > 50 ms (ngưỡng G12 cũ) — đếm TRƯỚC khi kill-switch
+              // reset, để sau này dù nâng ngưỡng kill-switch thì vẫn đo
+              // được "đáng lẽ đã bị giết bao nhiêu lần".
+              if (
+                vu.state === 'rotating' &&
+                Number.isFinite(handPerfStats.inferenceMedianMs) &&
+                handPerfStats.inferenceMedianMs > HAND_VIEWPORT_ROTATE_SLOW_MEDIAN_MS
+              ) {
+                st.rotateSlowFrames += 1;
+              }
               // G12: máy yếu — median inference > 50 ms trong lúc xoay →
               // dừng phiên (giữ góc) + 1 hint mỗi phiên camera. Vu này bị
               // ép về idle để các nhánh dưới (end event, khóa chéo) xử lý
@@ -1284,6 +1411,9 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 Number.isFinite(handPerfStats.inferenceMedianMs) &&
                 handPerfStats.inferenceMedianMs > HAND_VIEWPORT_ROTATE_SLOW_MEDIAN_MS
               ) {
+                // Vòng 56 (bước 0 — HUD chẩn đoán): đếm lần kill-switch
+                // G12 giết phiên (ngưỡng 50 ms giữ nguyên — chỉ đếm).
+                st.rotateKillCount += 1;
                 st.viewport.reset();
                 vu = {
                   state: 'idle',
@@ -1333,6 +1463,57 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 st.zoom.reset();
                 st.zooming = false;
               }
+              // Vòng 56 (bước 0 — HUD chẩn đoán): đếm lần vào intent /
+              // confirm + P_max lần thử + mã lý do chặn + trạng thái/khóa
+              // hiển thị. Chỉ đếm, KHÔNG đổi ngưỡng/gain.
+              const prevViewportState = st.viewportPrevState;
+              if (prevViewportState === 'idle' && vu.state === 'intent') {
+                st.rotateIntentCount += 1;
+                st.rotatePMax = vu.signalAbs;
+              }
+              if (prevViewportState === 'intent' && vu.state === 'rotating') {
+                st.rotateConfirmCount += 1;
+              }
+              if (
+                (vu.state === 'intent' || vu.state === 'rotating') &&
+                vu.signalAbs > st.rotatePMax
+              ) {
+                st.rotatePMax = vu.signalAbs;
+              }
+              st.viewportPrevState = vu.state;
+              st.rotateState = vu.state;
+              st.rotatePCurrent = vu.signalAbs;
+              st.rotateLock = st.arbiter.current;
+              // Mã lý do chặn (ưu tiên: cổng → mất dấu → khóa zoom →
+              // freezeZ → chưa mở đủ → P thấp → máy chậm). Tay nào = theo
+              // primarySide (slot A là tay xuất hiện đầu phiên); không rõ
+              // phía thì dùng mã chung không ghi phía.
+              let blockReason: string | null = null;
+              if (vu.state !== 'rotating') {
+                const sideA =
+                  st.primarySide === 'Right' ? 'right' : st.primarySide === 'Left' ? 'left' : null;
+                const sideB = sideA === 'right' ? 'left' : sideA === 'left' ? 'right' : null;
+                const frozenA = !(resA?.trusted ?? false);
+                const frozenB = !(resB?.trusted ?? false);
+                const openA = lmA ? isZoomOpenPose(lmA) : false;
+                const openB = lmB ? isZoomOpenPose(lmB) : false;
+                if (!st.gateEnabled) blockReason = 'gate-closed';
+                else if (viewportHandMissing) blockReason = 'lost';
+                else if (st.arbiter.current === 'zoom') blockReason = 'zoom-lock';
+                else if (frozenA && frozenB) blockReason = 'freeze-both';
+                else if (frozenA) blockReason = sideA ? `freeze-${sideA}` : 'freeze';
+                else if (frozenB) blockReason = sideB ? `freeze-${sideB}` : 'freeze';
+                else if (!openA && !openB) blockReason = 'not-open-both';
+                else if (!openA) blockReason = sideA ? `not-open-${sideA}` : 'not-open';
+                else if (!openB) blockReason = sideB ? `not-open-${sideB}` : 'not-open';
+                else if (vu.signalAbs < HAND_VIEWPORT_ROTATE_ENTER) blockReason = 'p-low';
+                else if (
+                  Number.isFinite(handPerfStats.inferenceMedianMs) &&
+                  handPerfStats.inferenceMedianMs > HAND_VIEWPORT_ROTATE_SLOW_MEDIAN_MS
+                )
+                  blockReason = 'slow';
+              }
+              st.rotateBlockReason = blockReason;
               if (vu.state === 'rotating' && vu.deltaYawDeg !== 0) {
                 window.dispatchEvent(
                   new CustomEvent<HandViewportRotateDetail>('openlab:hand-viewport-rotate', {
@@ -1579,6 +1760,9 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               lmB && pointB ? { landmarks: lmB, point: pointB } : null,
               anchorSide,
             );
+            // Vòng 56 (bước 0 — HUD chẩn đoán): refresh chip xoay khung
+            // nhìn + mirror vào kho handPerfStats mỗi khung.
+            updateRotateDiagHud();
           },
           (msg) => {
             if (!cancelled) onError(msg);
@@ -1653,6 +1837,18 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       stateRef.current.viewportFirstHintShown = false;
       stateRef.current.viewportEdgeHintShown = false;
       stateRef.current.viewportSlowHintShown = false;
+      // Vòng 56 (bước 0 — HUD chẩn đoán): tắt camera → reset bộ đếm + P_max
+      // + lý do chặn để phiên sau đo lại từ đầu.
+      stateRef.current.viewportPrevState = 'idle';
+      stateRef.current.rotateState = 'idle';
+      stateRef.current.rotatePCurrent = NaN;
+      stateRef.current.rotatePMax = NaN;
+      stateRef.current.rotateLock = null;
+      stateRef.current.rotateBlockReason = null;
+      stateRef.current.rotateIntentCount = 0;
+      stateRef.current.rotateConfirmCount = 0;
+      stateRef.current.rotateKillCount = 0;
+      stateRef.current.rotateSlowFrames = 0;
       // GĐ4 (thắng 7): báo camera đã tắt để viewport mở lại thẻ chỉ dẫn
       // theo lựa chọn tay (guideForceCollapsed hết hiệu lực) và App biết.
       window.dispatchEvent(
@@ -1929,6 +2125,17 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       <p className="mt-1 text-[11px] leading-snug text-[#94A3B8]">
         {twoHands ? t('layout.handTwoHandsOn') : t('layout.handOneHandOnly')}
       </p>
+      {/* Vòng 56 (bước 0 — HUD chẩn đoán xoay khung nhìn 2 tay): chip luôn
+          hiện ở panel đầy đủ (cả khi cổng đóng — để đọc được "cổng đóng");
+          nội dung cập nhật trực tiếp qua ref mỗi khung. Mini 96×72 không
+          hiện — đọc qua ?perf=1. */}
+      <div
+        ref={rotateDiagRef}
+        aria-live="off"
+        className="mt-1 whitespace-pre-line rounded-md bg-black/60 px-2 py-1 font-mono text-[11px] leading-snug text-amber-200"
+      >
+        Xoay khung nhìn 2 tay — đang đo…
+      </div>
     </div>
   );
 }

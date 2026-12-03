@@ -638,6 +638,10 @@ export const STRINGS_EN = {
     hand: 'Hand: inference {median} ms · latency {latency} ms · dropped {dropped} frames · {delegate} {resolution}',
     // Vòng 47: 3 new numbers + depth-freeze reason (HUD ?perf=1).
     handExtra: 'Shelf: s/sRef {shelf} · Zoom: span {zoom} px · Rotate: P {rotate} · Depth freeze: {freeze}',
+    // Vòng 56 (step 0): two-hand viewport-rotate diagnostics (HUD ?perf=1) —
+    // state/lock/block shown as codes (idle/intent/rotating, zoom/viewport, p-low/slow/...).
+    handRotate:
+      'Viewport rotate: {state} · P {p} (max {pmax}) · Gate {gate} · median {median} ms · Lock {lock} · Blocked: {block} · intent {intent}/confirm {confirm}/killed {kill}/slow {slow}',
   },
   scene: {
     line: '{name} — {zone}, x = {x} cm, z = {z} cm, height {y} cm{locked}',
