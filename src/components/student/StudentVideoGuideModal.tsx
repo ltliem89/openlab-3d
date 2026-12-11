@@ -28,7 +28,7 @@ export const StudentVideoGuideModal: React.FC<StudentVideoGuideModalProps> = ({
               Minh họa trực quan: Đo khối lượng riêng của vật rắn
             </h2>
           </div>
-          <button
+          <button data-hand-clickable="video-guide-close"
             type="button"
             onClick={onClose}
             className="p-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-white cursor-pointer"
@@ -84,14 +84,14 @@ export const StudentVideoGuideModal: React.FC<StudentVideoGuideModalProps> = ({
           </p>
 
           <div className="flex items-center justify-end gap-3">
-            <button
+            <button data-hand-clickable="video-guide-close"
               type="button"
               onClick={onClose}
               className="px-4 py-2 rounded-[9px] bg-white/80 hover:bg-white border border-[#7DA4D9] text-[14px] font-extrabold text-[#051630] cursor-pointer"
             >
               Đóng
             </button>
-            <button
+            <button data-hand-clickable="video-guide-demo"
               type="button"
               onClick={() => {
                 onRunAutoDemo();

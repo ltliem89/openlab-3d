@@ -276,7 +276,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               </div>
             </div>
 
-            <button
+            <button data-hand-clickable="reset-confirm-close"
               type="button"
               onClick={() => setShowResetConfirmModal(false)}
               className={`w-8 h-8 rounded-[8px] border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
@@ -305,7 +305,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               isDarkMode ? 'border-white/20' : 'border-slate-300/80'
             }`}
           >
-            <button
+            <button data-hand-clickable="reset-confirm-cancel"
               type="button"
               onClick={() => setShowResetConfirmModal(false)}
               className={`px-4 py-2 rounded-[10px] border text-[13.5px] font-extrabold cursor-pointer transition-colors ${
@@ -316,7 +316,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             >
               {t('nav.reset.cancel')}
             </button>
-            <button
+            <button data-hand-clickable="reset-confirm-ok"
               type="button"
               onClick={() => {
                 setShowResetConfirmModal(false);
@@ -400,7 +400,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         }`}
       />
       {globalSearch ? (
-        <button
+        <button data-hand-clickable="search-clear"
           type="button"
           onClick={() => {
             onGlobalSearchChange('');
@@ -413,7 +413,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           <X className="w-3 h-3 stroke-[2.8]" />
         </button>
       ) : (
-        <button
+        <button data-hand-clickable="search-toggle"
           type="button"
           onClick={() => setIsSearchDropdownOpen((v) => !v)}
           className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full hover:bg-white/15 text-[#7DD3FC] flex items-center justify-center cursor-pointer transition-colors"
@@ -458,7 +458,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             </div>
 
             {displayedRecentSearches.length > 0 && onClearRecentSearches && (
-              <button
+              <button data-hand-clickable="search-recent-clear"
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onClearRecentSearches()}
@@ -486,7 +486,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                       : 'bg-white/60 hover:bg-[#DCE8F8]/90 border-[#9BB8DC] hover:border-[#1D63E8]'
                   }`}
                 >
-                  <button
+                  <button data-hand-clickable="search-recent-term"
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => handleApplyTerm(term)}
@@ -509,7 +509,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   </button>
 
                   {onRemoveRecentSearch && (
-                    <button
+                    <button data-hand-clickable="search-recent-remove"
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={(e) => {
@@ -541,7 +541,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {SUGGESTED_EQUIPMENT_TERMS.map((termKey) => (
-                  <button
+                  <button data-hand-clickable="search-suggest-term"
                     key={termKey}
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
@@ -609,7 +609,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
       >
         {/* Left: compact OpenLab 3D logo + Style 1: Save/Open Project + Top Quick Equipment Search Bar */}
         <div className="flex items-center gap-2 min-w-0 shrink-0">
-          <button
+          <button data-hand-clickable="nav-logo-home"
             type="button"
             onClick={() => onSelectStudentScreen('lab-room')}
             className="flex items-center gap-2 text-left whitespace-nowrap shrink-0 cursor-pointer min-w-0 group"
@@ -627,7 +627,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
           {/* Style 1: Save and Open project button pair (replacing the COSMOS · KHTN 9 text position) */}
           <div className="flex items-center gap-1 shrink-0">
-            <button
+            <button data-hand-clickable="nav-save-project"
               type="button"
               onClick={() => onOpenSaveProject?.()}
               className="h-7 px-2 rounded-[6px] bg-[#10223D] hover:bg-[#1E6BFF] border border-[#48D6A0]/55 hover:border-[#48D6A0] text-[#48D6A0] hover:text-white text-[12px] font-bold flex items-center gap-1 cursor-pointer transition-all shadow-xs"
@@ -638,7 +638,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               <span className="hidden sm:inline">{t('nav.project.save')}</span>
             </button>
 
-            <button
+            <button data-hand-clickable="nav-project-list"
               type="button"
               onClick={() => onOpenProjectList?.()}
               className="h-7 px-2 rounded-[6px] bg-[#10223D] hover:bg-[#163056] border border-[#41D9F5]/45 hover:border-[#41D9F5] text-[#E8F2FF] text-[12px] font-bold flex items-center gap-1 cursor-pointer transition-all shadow-xs"
@@ -663,7 +663,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
         {/* Guided-practice step navigation button cluster (RotateCcw & RotateCw) */}
         <div className="flex items-center gap-1 sm:gap-1.5 px-2 py-1 rounded-[10px] bg-[#0B1930]/95 border border-[#41D9F5]/30 shadow-inner shrink-0">
-          <button
+          <button data-hand-clickable="nav-step-back"
             type="button"
             onClick={handleStepBack}
             disabled={currentGuidedStep <= 1}
@@ -691,7 +691,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             </span>
           </div>
 
-          <button
+          <button data-hand-clickable="nav-step-forward"
             type="button"
             onClick={handleStepForward}
             disabled={currentGuidedStep >= maxGuidedSteps}
@@ -709,7 +709,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
         {/* MOBILE ACTION BAR (< 768px): catalogue, guide and tools-menu toggle buttons */}
         <div className="flex md:hidden items-center gap-1 shrink-0 relative">
-          <button
+          <button data-hand-clickable="nav-library-toggle"
             type="button"
             onClick={() => {
               if (studentScreen !== 'lab-room' && studentScreen !== 'explore-equipment') {
@@ -726,7 +726,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             <span>{isLibraryOpen ? t('nav.common.hide') : t('nav.library.addEquipment')}</span>
           </button>
 
-          <button
+          <button data-hand-clickable="nav-guide-toggle"
             type="button"
             onClick={() => {
               if (
@@ -747,7 +747,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             <span>{isGuideOpen ? t('nav.common.hide') : 'HD'}</span>
           </button>
 
-          <button
+          <button data-hand-clickable="nav-mobile-menu"
             type="button"
             onClick={() => setShowMobileMenuPopover((v) => !v)}
             className="w-8 h-8 rounded-[7px] bg-[#10223D] hover:bg-[#4D8DFF] border border-[#41D9F5]/55 text-[#E8F2FF] flex items-center justify-center transition-colors cursor-pointer shadow-xs"
@@ -778,7 +778,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   }`}
                 >
                   <span>{t('nav.mobileMenu.title')}</span>
-                  <button
+                  <button data-hand-clickable="nav-mobile-menu-close"
                     type="button"
                     onClick={() => setShowMobileMenuPopover(false)}
                     className="h-6 px-2 rounded-[5px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[11px] font-extrabold flex items-center gap-0.5 cursor-pointer"
@@ -788,7 +788,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   </button>
                 </div>
 
-                <button
+                <button data-hand-clickable="nav-micro-macro"
                   type="button"
                   onClick={() => {
                     setShowMobileMenuPopover(false);
@@ -817,7 +817,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
 
 
-                <button
+                <button data-hand-clickable="nav-reset-open"
                   type="button"
                   onClick={() => {
                     setShowMobileMenuPopover(false);
@@ -832,7 +832,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                 </button>
 
                 {onToggleDarkMode && (
-                  <button
+                  <button data-hand-clickable="nav-dark-toggle"
                     type="button"
                     onClick={() => {
                       setShowMobileMenuPopover(false);
@@ -852,7 +852,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                 )}
 
                 {onToggleFullscreen && (
-                  <button
+                  <button data-hand-clickable="nav-fullscreen"
                     type="button"
                     onClick={() => {
                       setShowMobileMenuPopover(false);
@@ -871,7 +871,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   </button>
                 )}
 
-                <button
+                <button data-hand-clickable="nav-help-open"
                   type="button"
                   onClick={() => {
                     setShowMobileMenuPopover(false);
@@ -885,7 +885,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   <span>{t('nav.help.action')}</span>
                 </button>
 
-                <button
+                <button data-hand-clickable="nav-screen-toggle"
                   type="button"
                   onClick={() => {
                     setShowMobileMenuPopover(false);
@@ -901,7 +901,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   <span>{studentScreen === 'home' ? t('nav.home.enterLab') : t('nav.home.goHome')}</span>
                 </button>
 
-                <button
+                <button data-hand-clickable="nav-role-teacher"
                   type="button"
                   onClick={() => {
                     setShowMobileMenuPopover(false);
@@ -918,7 +918,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                 </button>
 
                 {/* Vong 7 (C): nut chuyen ngon ngu trong menu mobile */}
-                <button
+                <button data-hand-clickable="nav-lang-toggle"
                   type="button"
                   onClick={() => {
                     setShowMobileMenuPopover(false);
@@ -939,7 +939,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         {/* DESKTOP ACTION BAR (md+ >= 768px) */}
         <div className="hidden md:flex items-center gap-1 2xl:gap-1.5 shrink-0">
           {/* Experiment Guide panel toggle button */}
-          <button
+          <button data-hand-clickable="nav-guide-toggle"
             type="button"
             onClick={() => {
               if (
@@ -969,7 +969,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               the button renders dimmed + unclickable, with a note; the App
               toggle handler also refuses to enable it. */}
           {onToggleHandCamera && (
-            <button
+            <button data-hand-clickable="nav-hand-camera"
               type="button"
               onClick={onToggleHandCamera}
               disabled={isCameraDisabledByTeacher}
@@ -1002,7 +1002,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           )}
 
           {/* Multi-scale Micro Lens button (Micro-Macro Lens) */}
-          <button
+          <button data-hand-clickable="nav-micro-macro"
             type="button"
             onClick={() => {
               if (onOpenMicroMacroLens) onOpenMicroMacroLens();
@@ -1035,7 +1035,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               actions live here; the bar keeps guide / hand camera / lens /
               neural map only. */}
           <div className="relative shrink-0">
-            <button
+            <button data-hand-clickable="nav-settings-open"
               type="button"
               onClick={() => setShowSettingsPopover((v) => !v)}
               className="w-8 h-8 2xl:w-9 2xl:h-9 rounded-[8px] bg-[#0B1930] hover:bg-[#10223D] border border-[#41D9F5]/30 text-[#E8F2FF] flex items-center justify-center transition-colors cursor-pointer"
@@ -1050,46 +1050,46 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                 <div className="fixed inset-0 z-40" onClick={() => setShowSettingsPopover(false)} />
                 <div className="absolute right-0 top-[calc(100%+6px)] z-50 w-[268px] rounded-[13px] border border-[#41D9F5]/50 bg-[#0B1930]/95 backdrop-blur-2xl p-2 shadow-[0_16px_42px_rgba(3,8,20,0.72)] space-y-1 text-[#E8F2FF]">
                   {onToggleNeuralGuide && (
-                    <button type="button" onClick={() => { setShowSettingsPopover(false); onToggleNeuralGuide(); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
+                    <button data-hand-clickable="settings-neural-guide" type="button" onClick={() => { setShowSettingsPopover(false); onToggleNeuralGuide(); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
                       <span aria-hidden="true">🧠</span>
                       <span>{isNeuralGuideEnabled ? t('nav.neural.on') : t('nav.neural.off')}</span>
                     </button>
                   )}
                   {onToggleSocraticAutoPopup && (
-                    <button type="button" onClick={() => { setShowSettingsPopover(false); onToggleSocraticAutoPopup(); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
+                    <button data-hand-clickable="settings-socratic" type="button" onClick={() => { setShowSettingsPopover(false); onToggleSocraticAutoPopup(); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
                       <span aria-hidden="true">💬</span>
                       <span>{isSocraticAutoPopupEnabled ? t('nav.neural.socraticOn') : t('nav.neural.socraticOff')}</span>
                     </button>
                   )}
                   {onToggleFullscreen && (
-                    <button type="button" onClick={() => { setShowSettingsPopover(false); onToggleFullscreen(); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
+                    <button data-hand-clickable="settings-fullscreen" type="button" onClick={() => { setShowSettingsPopover(false); onToggleFullscreen(); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
                       {isFullscreen ? <Minimize2 className="w-4 h-4 text-[#41D9F5] shrink-0" /> : <Maximize2 className="w-4 h-4 text-[#41D9F5] shrink-0" />}
                       <span>{isFullscreen ? t('nav.fullscreen.exitScreen') : t('nav.fullscreen.enterScreen')}</span>
                     </button>
                   )}
                   {onToggleDarkMode && (
-                    <button type="button" onClick={() => { setShowSettingsPopover(false); onToggleDarkMode(); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
+                    <button data-hand-clickable="settings-dark" type="button" onClick={() => { setShowSettingsPopover(false); onToggleDarkMode(); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
                       {isDarkMode ? <Sun className="w-4 h-4 text-[#FFB85C] shrink-0" /> : <Moon className="w-4 h-4 text-[#41D9F5] shrink-0" />}
                       <span>{isDarkMode ? t('nav.theme.lightTitle') : t('nav.theme.darkTitle')}</span>
                     </button>
                   )}
-                  <button type="button" onClick={() => { setShowSettingsPopover(false); onOpenStudentHelp(); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
+                  <button data-hand-clickable="settings-help" type="button" onClick={() => { setShowSettingsPopover(false); onOpenStudentHelp(); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
                     <HelpCircle className="w-4 h-4 text-[#41D9F5] shrink-0" />
                     <span>{t('nav.help.action')}</span>
                   </button>
-                  <button type="button" onClick={() => { setShowSettingsPopover(false); setShowResetConfirmModal(true); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
+                  <button data-hand-clickable="settings-reset-open" type="button" onClick={() => { setShowSettingsPopover(false); setShowResetConfirmModal(true); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
                     <RotateCcw className="w-4 h-4 text-[#FFB85C] shrink-0" />
                     <span>{t('nav.common.resetLab')}</span>
                   </button>
-                  <button type="button" onClick={() => { setShowSettingsPopover(false); onSelectStudentScreen(studentScreen === 'home' ? 'lab-room' : 'home'); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
+                  <button data-hand-clickable="settings-screen-toggle" type="button" onClick={() => { setShowSettingsPopover(false); onSelectStudentScreen(studentScreen === 'home' ? 'lab-room' : 'home'); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
                     <Home className="w-4 h-4 text-[#41D9F5] shrink-0" />
                     <span>{studentScreen === 'home' ? t('nav.home.enterLab') : t('nav.home.goHome')}</span>
                   </button>
-                  <button type="button" onClick={() => { setShowSettingsPopover(false); setLang(lang === 'vi' ? 'en' : 'vi'); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
+                  <button data-hand-clickable="settings-lang" type="button" onClick={() => { setShowSettingsPopover(false); setLang(lang === 'vi' ? 'en' : 'vi'); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
                     <span aria-hidden="true">🌐</span>
                     <span>{lang === 'vi' ? t('nav.language.nameEnglish') : t('nav.language.nameVietnamese')}</span>
                   </button>
-                  <button type="button" onClick={() => { setShowSettingsPopover(false); onChangeUserRole('teacher'); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 border-t border-[#41D9F5]/25 cursor-pointer">
+                  <button data-hand-clickable="settings-role-teacher" type="button" onClick={() => { setShowSettingsPopover(false); onChangeUserRole('teacher'); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 border-t border-[#41D9F5]/25 cursor-pointer">
                     <SlidersHorizontal className="w-4 h-4 text-[#41D9F5] shrink-0" />
                     <span>{t('nav.role.technical')}</span>
                   </button>
@@ -1109,7 +1109,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   return (
     <header className="h-[60px] px-3 2xl:px-5 bg-[#050B18] border-b border-[#41D9F5]/25 flex items-center justify-between gap-2.5 2xl:gap-5 shrink-0 z-30 shadow-[0_6px_24px_rgba(3,8,20,0.45)] overflow-x-hidden">
       <div className="flex items-center gap-2 2xl:gap-3 shrink-0">
-        <button
+        <button data-hand-clickable="nav-logo-workspace"
           type="button"
           onClick={() => onSelectSection('lab-workspace')}
           className="flex items-center gap-2 text-left whitespace-nowrap shrink-0 cursor-pointer"
@@ -1123,7 +1123,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         </button>
 
         <div className="flex items-center gap-1 ml-0.5 2xl:ml-1">
-          <button
+          <button data-hand-clickable="nav-save-project"
             type="button"
             onClick={() => onOpenSaveProject?.()}
             className="h-7 px-2 2xl:px-2.5 rounded-[6px] bg-[#10223D] hover:bg-[#1E6BFF] border border-[#48D6A0]/55 text-[#48D6A0] hover:text-white text-[12px] font-bold flex items-center gap-1 cursor-pointer transition-all"
@@ -1133,7 +1133,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             <Save className="w-3.5 h-3.5 shrink-0" />
             <span>{t('nav.project.save')}</span>
           </button>
-          <button
+          <button data-hand-clickable="nav-project-list"
             type="button"
             onClick={() => onOpenProjectList?.()}
             className="h-7 px-2 2xl:px-2.5 rounded-[6px] bg-[#10223D] hover:bg-[#163056] border border-[#41D9F5]/45 text-[#E8F2FF] text-[12px] font-bold flex items-center gap-1 cursor-pointer transition-all"
@@ -1156,7 +1156,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           {TEACHER_NAV_ITEMS.map((item) => {
             const isActive = activeSection === item.id;
             return (
-              <button
+              <button data-hand-clickable="nav-section"
                 key={item.id}
                 type="button"
                 onClick={() => onSelectSection(item.id)}
@@ -1190,7 +1190,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           </button>
         )}
 
-        <button
+        <button data-hand-clickable="nav-role-student"
           type="button"
           onClick={() => onChangeUserRole('student')}
           className="px-2.5 2xl:px-3.5 py-1.5 2xl:py-2 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-[13px] 2xl:text-[14px] font-extrabold text-white flex items-center gap-1 2xl:gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
@@ -1203,7 +1203,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         {renderLtiBadge()}
 
         {/* Vong 7 (C): nut chuyen ngon ngu, dat canh nut doi vai tro */}
-        <button
+        <button data-hand-clickable="nav-lang-toggle"
           type="button"
           onClick={() => setLang(lang === 'vi' ? 'en' : 'vi')}
           className="px-2.5 2xl:px-3 py-1.5 2xl:py-2 rounded-lg bg-[#133F7E] hover:bg-[#1952A3] border border-[#275AA3] text-[13px] 2xl:text-[14px] text-white font-bold flex items-center gap-1 2xl:gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
@@ -1215,7 +1215,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         </button>
 
         <div className="relative">
-          <button
+          <button data-hand-clickable="nav-notif-open"
             type="button"
             onClick={() => setShowNotifPopover((v) => !v)}
             className="px-2.5 2xl:px-3 py-1.5 2xl:py-2 rounded-lg bg-[#133F7E] hover:bg-[#1952A3] border border-[#275AA3] text-[13px] 2xl:text-[14px] text-white font-bold flex items-center gap-1 2xl:gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
@@ -1230,7 +1230,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                 <span className="text-[15px] font-extrabold text-[#051630]">
                   {t('nav.notif.logTitle', { count: recentLogs.length })}
                 </span>
-                <button
+                <button data-hand-clickable="nav-notif-close"
                   type="button"
                   onClick={() => setShowNotifPopover(false)}
                   className="px-2 py-0.5 rounded bg-white/80 hover:bg-rose-600 hover:text-white border border-[#7DA4D9] text-[12.5px] font-extrabold text-[#051630] cursor-pointer transition-colors"
@@ -1255,7 +1255,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           )}
         </div>
 
-        <button
+        <button data-hand-clickable="nav-reset-open"
           type="button"
           onClick={() => setShowResetConfirmModal(true)}
           className="px-3 py-2 rounded-lg bg-[#133F7E] hover:bg-[#1952A3] border border-[#275AA3] text-[14px] font-extrabold text-white flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
@@ -1266,7 +1266,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           <span className="hidden 2xl:inline">{t('nav.common.resetShort')}</span>
         </button>
 
-        <button
+        <button data-hand-clickable="nav-quick-add"
           type="button"
           onClick={onQuickAddSelectedAsset}
           className="px-3.5 py-2 text-[14px] font-extrabold text-white bg-[#1E6BFF] hover:bg-[#1557D6] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"

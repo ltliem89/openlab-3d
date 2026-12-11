@@ -116,7 +116,7 @@ export const GradeReportModal: React.FC<GradeReportModalProps> = ({
           <h2 className="text-base sm:text-lg font-extrabold text-white">{t('grade.title')}</h2>
           <div className="flex items-center gap-1.5 shrink-0">
             {onMinimize ? (
-              <button
+              <button data-hand-clickable="grade-minimize"
                 type="button"
                 onClick={onMinimize}
                 className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
@@ -126,7 +126,7 @@ export const GradeReportModal: React.FC<GradeReportModalProps> = ({
                 <span className="text-sm font-black leading-none">—</span>
               </button>
             ) : null}
-            <button
+            <button data-hand-clickable="grade-close"
               type="button"
               onClick={onClose}
               className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
@@ -156,7 +156,7 @@ export const GradeReportModal: React.FC<GradeReportModalProps> = ({
                 {attempts.length > 1 && (
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {attempts.map((a) => (
-                      <button
+                      <button data-hand-clickable="grade-attempt"
                         key={a.attemptIndex}
                         type="button"
                         aria-pressed={a.attemptIndex === selectedAttempt.attemptIndex}
@@ -283,7 +283,7 @@ export const GradeReportModal: React.FC<GradeReportModalProps> = ({
         </div>
 
         <div className="px-5 py-3 border-t border-white/20 flex justify-end gap-2 shrink-0">
-          <button
+          <button data-hand-clickable="grade-print"
             type="button"
             onClick={() => window.print()}
             className="px-3.5 py-2 rounded-xl bg-[#38BDF8] hover:bg-[#0EA5E9] text-slate-950 text-sm font-bold flex items-center gap-2 cursor-pointer"

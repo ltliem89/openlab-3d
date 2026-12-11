@@ -287,8 +287,16 @@ export const DEFAULT_HAND_SIZE_REF_RATIO = 0.19;
 export const HAND_DEPTH_LOG_K = 0.63;
 /** Vùng chết chiều sâu: |ln(s/s_ref)| < 0,05 (≈ ±5% cỡ tay) → giữ Z hiện tại. */
 export const HAND_DEPTH_DEADZONE = 0.05;
-/** Tỉ lệ vẽ tay ảo: 1 đơn vị chuẩn hoá ≈ 0,9 m (bàn tay thật dài ~0,18 m). */
-export const HAND_AVATAR_SCALE_M = 0.9;
+/**
+ * Tỉ lệ vẽ tay ảo: 1 đơn vị chuẩn hoá ≈ 0,54 m.
+ * 12/12/2026 (lệnh user 23:03 11/12, làn A ca đêm): tay ảo nhỏ lại còn
+ * 60% kích thước trước (0,9 → 0,54) — bề ngang lòng bàn tay chuẩn hoá
+ * 90,0 mm → 54,0 mm, vẫn hằng số theo khoảng cách nhờ chia cho k ở
+ * handAvatarScaleMForSpread. Mọi yếu tố hình tay (khớp/vòng/đốt/khe)
+ * co cùng ×0,6 ở khối hằng V55 dưới; vùng cầm/snap là logic riêng
+ * (HAND_GRAB_RADIUS_M, HAND_SHELF_*, SHELF_SNAP_*) không đổi.
+ */
+export const HAND_AVATAR_SCALE_M = 0.54;
 /**
  * 11/12/2026 (làn 4, yêu cầu tay thật "tay xa nhỏ lại, gần lớn lên" +
  * thiết kế V58 phụ lục cỡ tay không đổi §2.1): hệ số xòe biểu kiến
@@ -303,7 +311,7 @@ export function handAvatarSpreadScale(s: number, sRef: number): number {
   if (!(s > 0) || !(sRef > 0) || !Number.isFinite(s) || !Number.isFinite(sRef)) return 1;
   return clamp(s / sRef, HAND_DEPTH_RATIO_MIN, HAND_DEPTH_RATIO_MAX);
 }
-/** Tỉ lệ vẽ tay ảo đã hiệu chỉnh ngược theo khoảng cách: 0,9 / k. */
+/** Tỉ lệ vẽ tay ảo đã hiệu chỉnh ngược theo khoảng cách: 0,54 / k (12/12/2026: 60% của 0,9/k). */
 export function handAvatarScaleMForSpread(spreadScale: number): number {
   const k =
     Number.isFinite(spreadScale) && spreadScale > 0
@@ -313,24 +321,39 @@ export function handAvatarScaleMForSpread(spreadScale: number): number {
 }
 /**
  * Vòng 55 (tay robot khớp rõ — Phiên 16 §2.2, thiết kế THIET_KE_V55_TAY_ROBOT
- * §3.1): hình học tay ảo. Cầu khớp to hơn đoạn ngón (6 mm) để khớp đọc được
+ * §3.1): hình học tay ảo. Cầu khớp to hơn đoạn ngón để khớp đọc được
  * bằng mắt; vòng phát sáng quanh khớp (marker khớp, dùng màu trạng thái —
  * chung material với khớp/đoạn nên đổi màu đồng bộ, không màu cố định).
- * - Bán kính khớp 9 mm: lớn nhất mà khe hở vẫn > 0 ở đoạn ngắn nhất (đốt
- *   xa ngón út ~28,5 mm) khi tay nhỏ ×0,8; trần thiết kế ≤ 12 mm. Nếu phiếu
- *   D cho thấy tay học sinh lớn hơn ×0,8 thì vòng sau được nới tới trần.
- * - Vòng: bán kính 12 mm (ngoài mặt cầu khớp 3 mm), ống 1,5 mm.
- * - Khe hở 2 mm tính từ MẶT cầu khớp (không phải từ tâm khớp): đầu đoạn
+ * 12/12/2026 (lệnh user 23:03 11/12): mọi số dưới = số V55 × 0,6 theo cỡ
+ * tay 60% (tỉ lệ khớp/đốt 1,5× và mọi quan hệ khe giữ nguyên):
+ * - Bán kính khớp 5,4 mm (trước 9 mm); đoạn ngón r 3,6 mm (trước 6 mm).
+ * - Vòng: bán kính 7,2 mm (ngoài mặt cầu khớp 1,8 mm), ống 0,9 mm.
+ * - Khe hở 1,2 mm tính từ MẶT cầu khớp (không phải từ tâm khớp): đầu đoạn
  *   phải nằm ngoài mặt cầu thì khe hở mới nhìn thấy được.
- * - Thanh tối thiểu 4 mm: đoạn ngắn nhất không biến mất ở tay nhỏ.
+ * - Thanh tối thiểu 2,4 mm: đoạn ngắn nhất không biến mất ở tay nhỏ.
  */
-export const HAND_JOINT_RADIUS_M = 0.009;
-export const HAND_JOINT_RING_RADIUS_M = 0.012;
-export const HAND_JOINT_RING_TUBE_M = 0.0015;
-export const HAND_JOINT_GAP_M = 0.002;
-export const HAND_SEG_MIN_LEN_M = 0.004;
+export const HAND_JOINT_RADIUS_M = 0.0054;
+export const HAND_JOINT_RING_RADIUS_M = 0.0072;
+export const HAND_JOINT_RING_TUBE_M = 0.0009;
+export const HAND_JOINT_GAP_M = 0.0012;
+export const HAND_SEG_MIN_LEN_M = 0.0024;
+/** Bán kính đốt/lóng tay ảo 3,6 mm (12/12/2026: 60% của 6 mm cứng cũ trong viewport; nay hằng dùng chung để kiểm chứng khóa được). */
+export const HAND_SEG_RADIUS_M = 0.0036;
 /**
- * Vòng 55: độ dài thanh cylinder giữa 2 khớp cách nhau jointDistM — rút ngắn
+ * 12/12/2026 (lệnh user 23:03 11/12 — tăng độ phân giải/chi tiết tay ảo):
+ * số segment hình học dùng chung cho cả 2 tay (3 geometry, draw call
+ * không đổi, 0 cấp phát mỗi khung). Cầu khớp 16×12 → 24×18; đốt lathe
+ * đầu bo tròn 20 mặt quanh trục (trước cylinder đầu phẳng 12 mặt); vòng
+ * torus 8×24 → 12×40. Tổng tam giác tay 32.928 → 89.712 cho 2 tay (đo three thật) —
+ * vẫn nhỏ so với cảnh lab, không thêm mesh/material.
+ */
+export const HAND_JOINT_SPHERE_WIDTH_SEGMENTS = 24;
+export const HAND_JOINT_SPHERE_HEIGHT_SEGMENTS = 18;
+export const HAND_SEG_RADIAL_SEGMENTS = 20;
+export const HAND_JOINT_RING_RADIAL_SEGMENTS = 12;
+export const HAND_JOINT_RING_TUBULAR_SEGMENTS = 40;
+/**
+ * Vòng 55: độ dài đốt (12/12/2026: lathe đầu bo tròn, dài 1 đơn vị) giữa 2 khớp cách nhau jointDistM — rút ngắn
  * 2×(bán kính khớp + khe hở) để khe hở nhìn thấy được ở cả 2 đầu, giữ tâm
  * (không đổi mapping tay→vật); kẹp tối thiểu để đoạn ngắn nhất không biến mất.
  */
@@ -1771,12 +1794,12 @@ export class TwoHandGate {
 export const HAND_ZOOM_SPAN_CHANGE = 0.1;
 /** Giữ hướng đổi span ≥ 200 ms mới vào zoom (chống zoom nhầm do nhiễu). */
 export const HAND_ZOOM_CONFIRM_MS = 200;
-/** Kẹp hệ số zoom mỗi khung hình: ±3%/khung (≈ 2,4×/s ở 30 fps, đã đủ nhanh). */
-export const HAND_ZOOM_FRAME_FACTOR_MIN = 0.97;
-export const HAND_ZOOM_FRAME_FACTOR_MAX = 1.03;
+/** Kẹp hệ số zoom mỗi khung hình: ±6%/khung (≈ 5,7×/s ở 30 fps). 12/12/2026 (lệnh user 23:05 11/12, làn D): gấp đôi trần tốc độ zoom 2 tay (±3% → ±6%/khung); ánh xạ span 1:1 giữ nguyên nên nhiễu span không bị khuếch đại, nợ spanDebt trả nhanh gấp đôi qua kẹp mới. */
+export const HAND_ZOOM_FRAME_FACTOR_MIN = 0.94;
+export const HAND_ZOOM_FRAME_FACTOR_MAX = 1.06;
 /**
  * Trần nợ zoom (Vòng 50, cửa 3): phần zoom bị mất do chờ xác nhận 200 ms +
- * kẹp ±3%/khung được tích lũy và trả dần, nhưng không quá ±20% (nợ > 20%
+ * kẹp ±6%/khung được tích lũy và trả dần, nhưng không quá ±20% (nợ > 20%
  * là cử chỉ đã đổi hướng / nhiễu — phần thừa bỏ, không dồn thêm).
  */
 export const HAND_ZOOM_DEBT_MAX = 1.2;
@@ -1800,7 +1823,7 @@ export interface TwoHandZoomUpdate {
   /** Tỉ lệ span hiện tại / span lúc bắt đầu chờ zoom (để test). */
   spanRatio: number;
   /**
-   * Nợ zoom chưa trả (Vòng 50): hệ số nhân còn nợ do kẹp ±3%/khung hoặc do
+   * Nợ zoom chưa trả (Vòng 50): hệ số nhân còn nợ do kẹp ±6%/khung hoặc do
    * chờ xác nhận 200 ms — = 1 khi không nợ; > 1 = còn nợ phóng to,
    * < 1 = còn nợ thu nhỏ; kẹp trong [1/1,2, 1,2]. Chỉ để test, panel không dùng.
    */
@@ -1815,7 +1838,7 @@ export interface TwoHandZoomUpdate {
  *   1 tay rời / 1 tay không còn mở 2 khung liên tiếp — zoom DỪNG tại mức
  *   hiện tại, không quay về mức cũ (lộ trình §3.3).
  * - Trong lúc zooming: factor = span khung này / span khung trước, kẹp
- *   ±3%/khung (mượt, không nhảy nấc).
+ *   ±6%/khung (mượt, không nhảy nấc).
  * - Span quay về gần mức bắt đầu (|tỉ lệ − 1| ≤ 10%) → đếm lại từ đầu;
  *   đổi hướng giữa chừng → đếm lại từ span hiện tại.
  * - Không biết "đang cầm vật" — panel chỉ gọi update khi KHÔNG cầm
@@ -1824,7 +1847,7 @@ export interface TwoHandZoomUpdate {
  *   ĐẶT (intentDir = 0) và lấy từ hướng span đầu tiên — sửa bất đối xứng
  *   zoom-in (trước đây intentDir khởi tạo = 1 nên thu nhỏ trước bị đếm
  *   lại oan 1 lần); (b) phần zoom bị mất do chờ xác nhận 200 ms + kẹp
- *   ±3%/khung được TÍCH LŨY thành nợ spanDebt (trần ±20%) và trả dần qua
+ *   ±6%/khung được TÍCH LŨY thành nợ spanDebt (trần ±20%) và trả dần qua
  *   kẹp — tay mở nhanh +20% trong 0,2 s vẫn đạt ~1,20× chứ không mất;
  *   nợ HỦY khi đổi hướng THẬT (1 khung nhảy ngược > 10% hoặc span quay
  *   về qua mốc bắt đầu — giữ yên/jitter không hủy) / tay rời / bắt đầu
@@ -1923,7 +1946,7 @@ export class TwoHandZoomTracker {
       return { state: 'intent', factor: 1, spanRatio: ratio, debt: this.spanDebt };
     }
     // zooming: hệ số = (span khung này / span khung trước) × nợ, kẹp
-    // ±3%/khung; phần chưa trả hết ở lại trong nợ cho khung sau.
+    // ±6%/khung; phần chưa trả hết ở lại trong nợ cho khung sau.
     const raw = span / this.lastSpan;
     const dir: 1 | -1 = raw >= 1 ? 1 : -1;
     const spanRatio = span / this.spanAtIntent;
@@ -2633,12 +2656,13 @@ export const HAND_VIEWPORT_ROTATE_EXIT = 0.06;
 export const HAND_VIEWPORT_ROTATE_CONFIRM_MS = 200;
 /** Xác nhận dừng (thiết kế §2.3): |signal| < 0,06 liên tục ≥ 100 ms → dừng. */
 export const HAND_VIEWPORT_ROTATE_STOP_MS = 100;
-/** Hệ số tốc độ (thiết kế §2.4): ω = 150°/s trên 1 đơn vị P (tính trên |signal| − vùng chết). */
-export const HAND_VIEWPORT_ROTATE_K_DEG_PER_S = 150;
-/** Tốc độ tối đa (thiết kế §2.4, G12): 60°/s — tính theo dt THỰC
- *  (ở 15 fps là 4°/khung, không phải 2°/khung cố định — kẹp theo khung
- *  làm máy yếu xoay chậm một nửa). */
-export const HAND_VIEWPORT_ROTATE_MAX_DEG_PER_S = 60;
+/** Hệ số tốc độ (thiết kế §2.4): ω = 300°/s trên 1 đơn vị P (tính trên |signal| − vùng chết). 12/12/2026 (lệnh user 23:05 11/12, làn D): gấp đôi độ nhạy quay khung nhìn 2 tay (150 → 300); lọc One Euro trên P giữ nguyên nên nhiễu không tăng, damp camera λ=10 ở viewport làm mượt. */
+export const HAND_VIEWPORT_ROTATE_K_DEG_PER_S = 300;
+/** Tốc độ tối đa (thiết kế §2.4, G12): 120°/s — tính theo dt THỰC
+ *  (ở 15 fps là 8°/khung, không phải 4°/khung cố định — kẹp theo khung
+ *  làm máy yếu xoay chậm một nửa). 12/12/2026 (làn D): gấp đôi trần
+ *  60 → 120°/s cùng hệ số K ở trên. */
+export const HAND_VIEWPORT_ROTATE_MAX_DEG_PER_S = 120;
 /** Giới hạn góc (thiết kế §3.3, Q2): ±120°/phiên so với home phiên.
  *  Tracker kẹp tích lũy của mình; viewport kẹp lại theo home goal
  *  (xem LabViewport3D handleHandViewportRotate + clampViewportRotateDelta). */
@@ -2654,7 +2678,7 @@ export const HAND_VIEWPORT_ROTATE_SLOW_MEDIAN_MS = 50;
  * k = (60 − median)/(60 − 50) kẹp [0, 1] — median ≤ 50 → 1; 54 → 0,6;
  * 59 → 0,1; ≥ 60 → 0. Median không hữu hạn (chưa có thống kê) → 1.
  * Viết theo 2 hằng GATE/SLOW để ngưỡng dừng luôn bằng ngưỡng cổng 2 tay
- * theo cấu trúc. Tracker nhân k vào ω trước kẹp 60°/s (xem speedScale).
+ * theo cấu trúc. Tracker nhân k vào ω trước kẹp 120°/s (xem speedScale).
  */
 export function viewportSlowFactor(medianMs: number): number {
   if (!Number.isFinite(medianMs)) return 1;
@@ -2703,7 +2727,7 @@ export interface TwoHandViewportRotateInput {
   dtMs: number;
   /**
    * V56-fix (đòn 1): hệ số tốc độ 0..1 (panel truyền viewportSlowFactor(
-   * medianMs)) — tracker nhân vào ω trước kẹp 60°/s. Mặc định 1 (mọi
+   * medianMs)) — tracker nhân vào ω trước kẹp 120°/s. Mặc định 1 (mọi
    * caller cũ không đổi hành vi). Nhân TRONG tracker, không nhân delta ở
    * panel — nhân ngoài sẽ làm lệch sổ tích lũy ±120° và cờ atEdge.
    */
@@ -2751,7 +2775,7 @@ export interface TwoHandViewportRotateUpdate {
  *   200 ms mà rớt → về idle"); đổi dấu trong intent → reset bộ đếm về 0
  *   (không lật chiều giữa chừng); giữ |signal| ≥ 0,12 cùng dấu ≥ 200 ms
  *   → rotating.
- * - rotating: mỗi khung tính ω = 150 × (|signal| − 0,05), kẹp 60°/s theo
+ * - rotating: mỗi khung tính ω = 300 × (|signal| − 0,05), kẹp 120°/s theo
  *   dt thực; Δyaw = −SIGN × dấu(signal) × ω × dt; tích lũy yawAccumDeg,
  *   kẹp ±120°/phiên (phần vượt biên vứt, không dồn — như twist, khác nợ
  *   zoom). Đổi dấu P trong lúc rotating → DỪNG về idle ngay (không quay
@@ -2980,11 +3004,11 @@ export class TwoHandViewportRotateTracker {
       return { state: 'rotating', deltaYawDeg: 0, dir, atEdge, signalAbs };
     }
     this.stopSinceMs = 0;
-    // Tốc độ tỉ lệ với độ lệch vượt vùng chết, kẹp 60°/s theo dt thực (G12).
+    // Tốc độ tỉ lệ với độ lệch vượt vùng chết, kẹp 120°/s theo dt thực (G12).
     // dt kẹp tối đa 100 ms: sau khoảng mất tay, dt đo được có thể tới 300 ms
     // (hết grace) — không kẹp thì 1 khung phát tới 18°, nhảy góc.
     // V56-fix (đòn 1): nhân hệ số suy giảm máy chậm vào ω TRƯỚC kẹp
-    // 60°/s — máy median 54 ms (k = 0,6) quay chậm lại thay vì bị giết
+    // 120°/s — máy median 54 ms (k = 0,6) quay chậm lại thay vì bị giết
     // phiên như kill-switch G12 cũ.
     const omegaDegPerS = Math.min(
       HAND_VIEWPORT_ROTATE_K_DEG_PER_S *

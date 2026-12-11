@@ -116,7 +116,7 @@ export const NeuralSynapseIntroPanel: React.FC<NeuralSynapseIntroPanelProps> = (
   if (isMinimized) {
     return (
       <div className={`absolute ${positionClassName} z-30 pointer-events-auto animate-in fade-in slide-in-from-top-2`}>
-        <button
+        <button data-hand-clickable="intro-expand"
           type="button"
           onClick={() => setIsMinimized(false)}
           className="flex items-center gap-2.5 px-3 py-2 rounded-2xl bg-[#071326]/95 hover:bg-[#0c1f3d] border border-cyan-400/55 backdrop-blur-xl shadow-2xl text-white transition-all hover:scale-105 active:scale-95 cursor-pointer"
@@ -185,7 +185,7 @@ export const NeuralSynapseIntroPanel: React.FC<NeuralSynapseIntroPanelProps> = (
         </div>
 
         <div className="flex items-center gap-1 flex-shrink-0">
-          <button
+          <button data-hand-clickable="intro-minimize"
             type="button"
             onClick={() => setIsMinimized(true)}
             className="w-7 h-7 rounded-lg bg-slate-900/70 hover:bg-slate-800 text-slate-200 hover:text-white flex items-center justify-center text-xs font-bold transition-colors cursor-pointer border border-white/10"
@@ -193,7 +193,7 @@ export const NeuralSynapseIntroPanel: React.FC<NeuralSynapseIntroPanelProps> = (
           >
             _
           </button>
-          <button
+          <button data-hand-clickable="intro-close"
             type="button"
             onClick={onClose}
             className="w-7 h-7 rounded-lg bg-slate-900/70 hover:bg-rose-800 text-slate-200 hover:text-white flex items-center justify-center text-xs font-bold transition-colors cursor-pointer border border-white/10"
@@ -206,7 +206,7 @@ export const NeuralSynapseIntroPanel: React.FC<NeuralSynapseIntroPanelProps> = (
 
       {/* 2. CHUYỂN TAB: TRÊN BÀN (LIVE) vs TIỀM NĂNG TOÀN MẠNG (POTENTIAL) */}
       <div className="flex items-center border-b border-cyan-500/30 bg-[#040B18] p-1 gap-1 text-[11px] font-semibold">
-        <button
+        <button data-hand-clickable="intro-tab-table"
           type="button"
           onClick={() => setActiveTab('on_table')}
           className={`flex-1 py-1.5 px-2 rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
@@ -217,7 +217,7 @@ export const NeuralSynapseIntroPanel: React.FC<NeuralSynapseIntroPanelProps> = (
         >
           <span>⚡ Trên bàn ({activeCandidates.length})</span>
         </button>
-        <button
+        <button data-hand-clickable="intro-tab-network"
           type="button"
           onClick={() => setActiveTab('potential_network')}
           className={`flex-1 py-1.5 px-2 rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
@@ -307,7 +307,7 @@ export const NeuralSynapseIntroPanel: React.FC<NeuralSynapseIntroPanelProps> = (
                 <span>Mối liên kết trên bàn ({activeCandidates.length})</span>
               </label>
               {onToggleNeuralGuide && (
-                <button
+                <button data-hand-clickable="intro-guide-toggle"
                   type="button"
                   onClick={onToggleNeuralGuide}
                   className={`text-[10px] px-2 py-0.5 rounded font-bold border transition-colors cursor-pointer ${
@@ -487,7 +487,7 @@ export const NeuralSynapseIntroPanel: React.FC<NeuralSynapseIntroPanelProps> = (
                       </div>
 
                       {onDropAssetIntoScene && partnerAssetId && (
-                        <button
+                        <button data-hand-clickable="intro-add-partner"
                           type="button"
                           onClick={() => onDropAssetIntoScene(partnerAssetId)}
                           className="px-2 py-1 rounded-lg bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white font-bold text-[10px] shadow-sm transition-all hover:scale-105 active:scale-95 cursor-pointer shrink-0"
@@ -527,7 +527,7 @@ export const NeuralSynapseIntroPanel: React.FC<NeuralSynapseIntroPanelProps> = (
 
       {/* 5. FOOTER: NÚT MỞ SƠ ĐỒ MẠNG NƠ-RON TOÀN CẢNH */}
       <div className="p-2.5 bg-[#040B18] border-t border-cyan-500/30 flex items-center gap-2">
-        <button
+        <button data-hand-clickable="intro-neural-open"
           type="button"
           onClick={() => onOpenNeuralModal(currentNode.assetId || currentNode.id)}
           className="flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-cyan-600 via-sky-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white font-bold text-xs shadow-lg shadow-cyan-500/20 transition-all hover:scale-[1.02] active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"

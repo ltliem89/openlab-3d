@@ -72,10 +72,15 @@ export class OpticsSolver {
     // Trước đây fallback isPoweredOn khiến laser tắt cả 3 tia vẫn báo
     // rayCount = 3 trong inspector.
     const arch = (input.archetype ?? '').toLowerCase();
+    // Làn C đêm 12/12/2026: laser tắt nguồn (isPoweredOn === false) thì
+    // không tia nào sáng như visual, dù 3 rocker vẫn bật; thiếu cờ =
+    // đang bật (mặc định visual powered !== false).
     const laserBeams = arch.includes('laser')
-      ? Array.isArray(state.laserBeamsOn)
-        ? state.laserBeamsOn
-        : [true, true, true]
+      ? state.isPoweredOn === false
+        ? [false, false, false]
+        : Array.isArray(state.laserBeamsOn)
+          ? state.laserBeamsOn
+          : [true, true, true]
       : null;
     const isLightSourceActive = laserBeams
       ? laserBeams.some(Boolean)
@@ -208,13 +213,22 @@ export class OpticsSolver {
 
     // 3. Hiển thị tia sáng (Chỉ hiển thị khi có nguồn sáng thực)
     const isRayPathVisible = isLightSourceActive;
-    // V66: laser đếm tia theo số rocker đang bật; còn lại như cũ.
+    // V66: laser đếm tia theo số rocker đang bật.
+    // Làn C đêm 12/12/2026: đèn quang học đếm theo số tia visual thật
+    // vẽ (LabViewport rayOffsetsY + slit texture): single 1, double 2,
+    // triple 3, bundle 5, divergent 5; f_rays/khác = 1 chùm vật F.
+    // Trước đây double/bundle/divergent đều báo 1.
+    const beamModeRayCount: Record<string, number> = {
+      single: 1,
+      double: 2,
+      triple: 3,
+      bundle: 5,
+      divergent: 5,
+    };
     const rayCount = laserBeams
       ? laserBeams.filter(Boolean).length
       : isLightSourceActive
-        ? state.beamMode === 'triple'
-          ? 3
-          : 1
+        ? beamModeRayCount[String(state.beamMode ?? '')] ?? 1
         : 0;
 
     let reasonVi = '';

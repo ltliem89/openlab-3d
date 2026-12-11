@@ -102,7 +102,9 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
         role: 'Đọc số chỉ khối lượng trực tiếp',
         controlType: 'readout',
         stateKey: 'netMassG',
-        limits: { min: 0, max: 500, step: 0.01, unit: 'g' },
+        // Làn C đêm 12/12/2026: net âm sau tare+nhấc vật (LCD làn 2 hiện
+        // -96,00 g) nên biên dưới readout là -500, không kẹp 0.
+        limits: { min: -500, max: 500, step: 0.01, unit: 'g' },
         helpId: 'help-bal-display',
         help: {
           title: 'Màn hình LCD 7 đoạn',
@@ -118,7 +120,8 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
     equations: [
       {
         id: 'eq-bal-1',
-        latex: 'm_{net} = \\max\\left(0, m_{gross} - m_{tare}\\right)',
+        // Làn C đêm 12/12/2026: bỏ max(0,...) — khớp LCD hiện số âm sau tare.
+        latex: 'm_{net} = m_{gross} - m_{tare}',
         meaningVi: 'Khối lượng tịnh thực tế bằng khối lượng tổng trừ đi giá trị bì đã lưu',
       },
     ],
@@ -137,10 +140,14 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
     evaluateOutputs: (state) => {
       const gross = state.measuredMassG ?? 0;
       const tare = state.tareOffsetG ?? 0;
-      const net = Math.max(0, Number((gross - tare).toFixed(2)));
+      // Làn C đêm 12/12/2026: net âm sau tare+nhấc vật như LCD (làn 2);
+      // tắt nguồn → POWER_OFF (trước đây vẫn STABLE_LOCKED dù LCD tắt);
+      // tare đúng vật (net = 0) → IDLE_ZERO như transition TARE_PRESSED.
+      const net = Number((gross - tare).toFixed(2));
       let fsm = 'IDLE_ZERO';
-      if (gross > 500) fsm = 'OVERLOAD_ERROR';
-      else if (gross > 0) fsm = 'STABLE_LOCKED';
+      if (state.isPoweredOn === false) fsm = 'POWER_OFF';
+      else if (gross > 500) fsm = 'OVERLOAD_ERROR';
+      else if (net !== 0) fsm = 'STABLE_LOCKED';
       return {
         netMassG: net,
         fsmState: fsm,
@@ -1547,7 +1554,10 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
         nameVi: 'Công tắc nguồn Laser',
         role: 'Bật / Tắt chùm tia Laser',
         controlType: 'switch',
-        stateKey: 'isLaserOn',
+        // Làn C đêm 12/12/2026: visual đọc isPoweredOn (ProceduralLabModels
+        // laser-source), isLaserOn là cờ chết — công tắc inspector phải
+        // ghi cờ thật thì bấm mới tắt được tia.
+        stateKey: 'isPoweredOn',
         defaultValue: true,
         helpId: 'help-lsr-power',
         help: {
@@ -1596,8 +1606,18 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
     ],
     safetyRules: ['Tuyệt đối không rọi tia Laser vào mắt người khác.'],
     testCases: [{ id: 'TC-LSR-01', name: 'Power toggle', expected: 'Bật ON tia laser hiện sáng' }],
+    // Làn C đêm 12/12/2026: đếm tia theo 3 rocker laserBeamsOn + nguồn
+    // isPoweredOn như visual; trước đây đọc cờ chết isLaserOn/
+    // laserBeamMode nên tắt rocker inspector vẫn báo 3 (hoặc 0 khi
+    // state thiếu cờ chết).
     evaluateOutputs: (state) => ({
-      activeLaserCount: state.isLaserOn ? state.laserBeamMode ?? 3 : 0,
+      activeLaserCount:
+        state.isPoweredOn === false
+          ? 0
+          : (Array.isArray(state.laserBeamsOn)
+              ? state.laserBeamsOn
+              : [true, true, true]
+            ).filter((v: boolean) => v !== false).length,
     }),
   },
 
@@ -2482,8 +2502,12 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
     ],
     safetyRules: ['Dung tích bình: 1000 ml. Khóa chặt van vòi sau khi lấy đủ nước.'],
     testCases: [{ id: 'TC-WDP-01', name: 'Dispense flow', expected: 'Bật ON -> vòi xả nước' }],
+    // Làn C đêm 12/12/2026: App xả/đổ đầy ghi liquidLevelMl (+
+    // baseLiquidLevelMl), storageVolumeMl không ai ghi — đọc theo thứ tự
+    // đó, storageVolumeMl chỉ còn là mặc định bình mới 850 ml.
     evaluateOutputs: (state) => ({
-      remainingWaterMl: state.storageVolumeMl ?? 850,
+      remainingWaterMl:
+        state.liquidLevelMl ?? state.baseLiquidLevelMl ?? state.storageVolumeMl ?? 850,
       dispenseStateVi: state.isValveOpen ? '💧 Đang xả nước (Dòng chảy định lượng)' : '⚪ Van đã khóa kín',
     }),
   },

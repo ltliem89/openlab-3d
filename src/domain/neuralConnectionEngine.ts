@@ -382,9 +382,14 @@ export class NeuralConnectionEngine {
       // đây rơi xuống isPoweredOn nên tắt cả 3 tia vẫn báo phát tia; đèn
       // OLP đọc thẳng isLampLit do reconcile ghi, bỏ mọi fallback công tắc.
       if (inst.assetId === 'OL3D-EQP-LSR-0001') {
-        const beams = Array.isArray(st.laserBeamsOn)
-          ? st.laserBeamsOn
-          : [true, true, true];
+        // Làn C đêm 12/12/2026: tắt nguồn laser thì không phát LIGHT_RAY
+        // như visual, dù 3 rocker vẫn bật (thiếu cờ = đang bật).
+        const beams =
+          st.isPoweredOn === false
+            ? [false, false, false]
+            : Array.isArray(st.laserBeamsOn)
+              ? st.laserBeamsOn
+              : [true, true, true];
         const onCount = beams.filter(Boolean).length;
         if (onCount > 0) {
           this._activeSignals.set(`${inst.instanceId}:LIGHT_RAY`, {

@@ -87,7 +87,7 @@ export const SaveProjectModal: React.FC<SaveProjectModalProps> = ({
               </p>
             </div>
           </div>
-          <button
+          <button data-hand-clickable="project-save-close"
             type="button"
             onClick={onClose}
             className="w-7 h-7 rounded-md hover:bg-slate-500/20 flex items-center justify-center text-slate-400 hover:text-white transition-colors cursor-pointer"
@@ -134,7 +134,7 @@ export const SaveProjectModal: React.FC<SaveProjectModalProps> = ({
             </p>
           )}
           <div className="flex items-center justify-end gap-2 pt-2">
-            <button
+            <button data-hand-clickable="project-save-cancel"
               type="button"
               onClick={onClose}
               className={`px-3.5 py-1.5 rounded-[8px] text-[12.5px] font-bold border cursor-pointer transition-colors ${
@@ -145,7 +145,7 @@ export const SaveProjectModal: React.FC<SaveProjectModalProps> = ({
             >
               Hủy
             </button>
-            <button
+            <button data-hand-clickable="project-save-submit"
               type="submit"
               className="px-4 py-1.5 rounded-[8px] text-[12.5px] font-extrabold bg-[#1D63E8] hover:bg-[#1E6BFF] text-white flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
             >
@@ -250,7 +250,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
               </p>
             </div>
           </div>
-          <button
+          <button data-hand-clickable="project-list-close"
             type="button"
             onClick={onClose}
             className="w-7 h-7 rounded-md hover:bg-slate-500/20 flex items-center justify-center text-slate-400 hover:text-white transition-colors cursor-pointer"
@@ -318,7 +318,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                    <button
+                    <button data-hand-clickable="project-load"
                       type="button"
                       onClick={() => {
                         onLoadProject(proj);
@@ -330,7 +330,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
                       Tải ra bàn ⚡
                     </button>
 
-                    <button
+                    <button data-hand-clickable="project-export"
                       type="button"
                       onClick={(e) => handleExport(proj, e)}
                       className={`w-7 h-7 rounded-[6px] border flex items-center justify-center transition-colors cursor-pointer ${
@@ -345,7 +345,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
 
                     {isConfirmingDelete ? (
                       <div className="flex items-center gap-1">
-                        <button
+                        <button data-hand-clickable="project-delete-confirm"
                           type="button"
                           onClick={(e) => handleDelete(proj.id, e)}
                           className="px-2 py-1 rounded-[6px] bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-extrabold cursor-pointer"
@@ -353,7 +353,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
                         >
                           Xóa
                         </button>
-                        <button
+                        <button data-hand-clickable="project-delete-cancel"
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
@@ -365,7 +365,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
                         </button>
                       </div>
                     ) : (
-                      <button
+                      <button data-hand-clickable="project-delete"
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
@@ -397,7 +397,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
             onChange={handleImportFile}
             className="hidden"
           />
-          <button
+          <button data-hand-clickable="project-import"
             type="button"
             onClick={() => fileInputRef.current?.click()}
             className={`px-3 py-1.5 rounded-[8px] border text-[11.5px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
@@ -411,7 +411,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
             <span>Nhập file từ máy tính</span>
           </button>
 
-          <button
+          <button data-hand-clickable="project-list-close"
             type="button"
             onClick={onClose}
             className={`px-3.5 py-1.5 rounded-[8px] border text-[12px] font-bold cursor-pointer transition-colors ${

@@ -223,7 +223,7 @@ export const LabVideoRecorderModal: React.FC<LabVideoRecorderModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            <button
+            <button data-hand-clickable="video-record-new"
               type="button"
               onClick={() => {
                 onClose();
@@ -235,7 +235,7 @@ export const LabVideoRecorderModal: React.FC<LabVideoRecorderModalProps> = ({
               <Plus className="w-3.5 h-3.5" />
               <span>Ghi hình mới</span>
             </button>
-            <button
+            <button data-hand-clickable="video-close"
               type="button"
               onClick={onClose}
               className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
@@ -248,7 +248,7 @@ export const LabVideoRecorderModal: React.FC<LabVideoRecorderModalProps> = ({
         {/* Navigation Tabs */}
         <div className="px-5 pt-2.5 bg-[#13223C] border-b border-[#233E68] flex items-center justify-between gap-2 overflow-x-auto shrink-0">
           <div className="flex items-center gap-2">
-            <button
+            <button data-hand-clickable="video-tab-full"
               type="button"
               onClick={() => setActiveTab('full-video')}
               className={`px-4 py-2 text-xs font-extrabold rounded-t-lg border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
@@ -263,7 +263,7 @@ export const LabVideoRecorderModal: React.FC<LabVideoRecorderModalProps> = ({
               </span>
             </button>
 
-            <button
+            <button data-hand-clickable="video-tab-summary"
               type="button"
               onClick={() => setActiveTab('summary-video')}
               className={`px-4 py-2 text-xs font-extrabold rounded-t-lg border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
@@ -280,7 +280,7 @@ export const LabVideoRecorderModal: React.FC<LabVideoRecorderModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 pb-1.5">
-            <button
+            <button data-hand-clickable="video-export-report"
               type="button"
               onClick={handleExportHtmlReport}
               className="px-3 py-1.5 rounded-lg bg-[#15243D] hover:bg-[#1E3454] border border-[#38BDF8]/60 text-xs font-bold text-[#7DD3FC] flex items-center gap-1.5 cursor-pointer"
@@ -310,7 +310,7 @@ export const LabVideoRecorderModal: React.FC<LabVideoRecorderModalProps> = ({
                     </p>
                   </div>
                   {session.videoUrl && (
-                    <button
+                    <button data-hand-clickable="video-download-full"
                       type="button"
                       onClick={handleDownloadFullVideo}
                       className="px-3.5 py-2 rounded-lg bg-[#1E6BFF] hover:bg-[#1557D8] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-md cursor-pointer shrink-0"
@@ -356,7 +356,7 @@ export const LabVideoRecorderModal: React.FC<LabVideoRecorderModalProps> = ({
                       tích.
                     </div>
                   </div>
-                  <button
+                  <button data-hand-clickable="video-generate-summary"
                     type="button"
                     onClick={handleGenerateSummaryReel}
                     disabled={isGeneratingSummary}
@@ -384,7 +384,7 @@ export const LabVideoRecorderModal: React.FC<LabVideoRecorderModalProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <button
+                    <button data-hand-clickable="video-generate-summary"
                       type="button"
                       onClick={handleGenerateSummaryReel}
                       disabled={isGeneratingSummary}
@@ -403,7 +403,7 @@ export const LabVideoRecorderModal: React.FC<LabVideoRecorderModalProps> = ({
                     </button>
 
                     {session.summaryVideoUrl && !isGeneratingSummary && (
-                      <button
+                      <button data-hand-clickable="video-download-summary"
                         type="button"
                         onClick={handleDownloadSummaryVideo}
                         className="px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#08152C] text-xs font-extrabold flex items-center gap-1.5 shadow-md cursor-pointer"
@@ -456,7 +456,7 @@ export const LabVideoRecorderModal: React.FC<LabVideoRecorderModalProps> = ({
                         Bạn có thể chỉnh sửa tên bước thực hành ở danh sách bên
                         phải trước khi nhấn nút tạo video tóm tắt.
                       </p>
-                      <button
+                      <button data-hand-clickable="video-generate-summary"
                         type="button"
                         onClick={handleGenerateSummaryReel}
                         className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#08152C] text-xs font-extrabold inline-flex items-center gap-2 shadow-lg cursor-pointer"
@@ -495,7 +495,7 @@ export const LabVideoRecorderModal: React.FC<LabVideoRecorderModalProps> = ({
                   className="p-2.5 rounded-xl bg-[#0B1526] border border-[#233E68] hover:border-[#00BCEB] transition-colors flex gap-3 items-start group"
                 >
                   {/* Ảnh chụp Thumbnail của bước */}
-                  <button
+                  <button data-hand-clickable="video-milestone-seek"
                     type="button"
                     onClick={() => handleSeekToMilestone(ms)}
                     className="relative w-28 h-16 rounded-lg overflow-hidden border border-[#28436C] shrink-0 bg-[#132238] cursor-pointer"
@@ -520,7 +520,7 @@ export const LabVideoRecorderModal: React.FC<LabVideoRecorderModalProps> = ({
                         BƯỚC {ms.stepNumber} · {ms.realTimeVn}
                       </span>
                       <div className="flex items-center gap-1">
-                        <button
+                        <button data-hand-clickable="video-milestone-edit"
                           type="button"
                           onClick={() => {
                             setEditingId(ms.id);
@@ -531,7 +531,7 @@ export const LabVideoRecorderModal: React.FC<LabVideoRecorderModalProps> = ({
                           Sửa tên
                         </button>
                         {session.milestones.length > 1 && (
-                          <button
+                          <button data-hand-clickable="video-milestone-delete"
                             type="button"
                             onClick={() => onDeleteMilestone(ms.id)}
                             className="p-1 text-slate-400 hover:text-red-400 cursor-pointer"
@@ -551,7 +551,7 @@ export const LabVideoRecorderModal: React.FC<LabVideoRecorderModalProps> = ({
                           onChange={(e) => setEditingText(e.target.value)}
                           className="flex-1 bg-[#15243D] border border-[#00BCEB] rounded px-2 py-1 text-xs text-white outline-none"
                         />
-                        <button
+                        <button data-hand-clickable="video-milestone-save"
                           type="button"
                           onClick={() => {
                             if (editingText.trim()) {
@@ -565,7 +565,7 @@ export const LabVideoRecorderModal: React.FC<LabVideoRecorderModalProps> = ({
                         </button>
                       </div>
                     ) : (
-                      <button
+                      <button data-hand-clickable="video-milestone-seek"
                         type="button"
                         onClick={() => handleSeekToMilestone(ms)}
                         className="text-left text-xs font-bold text-white hover:text-[#FACC15] line-clamp-2 mt-0.5 cursor-pointer"

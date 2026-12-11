@@ -316,7 +316,7 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
               <span className="truncate">{profile.curriculumLessonVi}</span>
             </div>
           </div>
-          <button
+          <button data-hand-clickable="device-reset-default"
             type="button"
             onClick={handleResetToDefault}
             className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 text-[10.5px] font-bold flex items-center gap-1 transition-colors cursor-pointer shrink-0 border border-white/10"
@@ -340,7 +340,7 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
 
           <div className="flex items-center gap-1.5">
             {/* Nút Bật/Tắt Trợ lý Nơ-ron */}
-            <button
+            <button data-hand-clickable="device-guide-toggle"
               type="button"
               onClick={handleToggleGuide}
               className={`text-[9.5px] font-bold px-2 py-0.5 rounded-full border cursor-pointer transition-all ${
@@ -354,7 +354,7 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
             </button>
 
             {/* Thu gọn / Mở rộng */}
-            <button
+            <button data-hand-clickable="device-neural-section"
               type="button"
               onClick={() => setIsNeuralSectionOpen((v) => !v)}
               className="text-[10px] text-cyan-300/70 hover:text-white px-1 cursor-pointer"
@@ -446,7 +446,7 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
 
                 {/* XEM CHI TIẾT HƯỚNG DẪN THAO TÁC */}
                 <div className="pt-1 border-t border-white/10">
-                  <button
+                  <button data-hand-clickable="device-help-toggle"
                     type="button"
                     onClick={() => setShowDetailedHelp((v) => !v)}
                     className="w-full text-left text-[10px] font-bold text-cyan-300 hover:text-white flex items-center justify-between py-1 cursor-pointer"
@@ -482,7 +482,7 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
             )}
 
             {/* Nút Mở Sơ đồ Nơ-ron Toàn cảnh */}
-            <button
+            <button data-hand-clickable="device-neural-open"
               type="button"
               onClick={() => {
                 if (onOpenNeuralModalForDevice) {
@@ -781,7 +781,7 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
                         {part.limits.unit}
                       </span>
                     )}
-                    <button
+                    <button data-hand-clickable="device-part-help"
                       type="button"
                       onClick={() =>
                         setActiveHelpPartId((prev) =>
@@ -804,7 +804,7 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
                 {/* CONTROLS THEO TỪNG LOẠI */}
                 {part.controlType === 'slider' && part.limits && (
                   <div className="flex items-center gap-2">
-                    <button
+                    <button data-hand-clickable="device-part-minus"
                       type="button"
                       onClick={() => {
                         const step = part.limits?.step ?? 1;
@@ -827,7 +827,7 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
                       }
                       className="flex-1 accent-[#38BDF8] h-1.5 bg-slate-700/60 rounded cursor-pointer"
                     />
-                    <button
+                    <button data-hand-clickable="device-part-plus"
                       type="button"
                       onClick={() => {
                         const step = part.limits?.step ?? 1;
@@ -859,7 +859,7 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
                 {part.controlType === 'switch' && (
                   <div className="flex items-center justify-between pt-0.5">
                     <span className="text-[10.5px] text-slate-300">Trạng thái công tắc:</span>
-                    <button
+                    <button data-hand-clickable="device-part-toggle"
                       type="button"
                       onClick={() => handlePartChange(part.stateKey, !currentVal)}
                       className={`px-3 py-1 rounded-md text-xs font-black transition-colors cursor-pointer ${
@@ -874,7 +874,7 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
                 )}
 
                 {part.controlType === 'button' && (
-                  <button
+                  <button data-hand-clickable="device-part-action"
                     type="button"
                     onClick={() => {
                       if (part.stateKey === 'tareOffsetG') {
@@ -899,7 +899,7 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
                       <span className="text-[11.5px] font-black text-sky-300">
                         Hướng dẫn: {part.nameVi}
                       </span>
-                      <button
+                      <button data-hand-clickable="device-part-help-close"
                         type="button"
                         onClick={() => setActiveHelpPartId(null)}
                         className="text-[10px] text-slate-300 hover:text-white px-1.5 py-0.5 rounded bg-white/10 border border-white/10 cursor-pointer"

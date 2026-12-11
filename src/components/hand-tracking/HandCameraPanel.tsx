@@ -41,6 +41,7 @@
  *   không theo slot.
  */
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { translate, useLanguage } from '../../i18n/LanguageContext';
 // Vòng 19 (§6.4): trạng thái thu nhỏ ghi vào ol3d_annotations_v1 (chung với
 // lựa chọn chú thích; không PII).
@@ -342,6 +343,14 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
   const handCanvasZoomRef = useRef(new TwoHandZoomTracker());
   const popupDragRef = useRef<{ el: HTMLElement; pinchStartMs: number | null; down: boolean } | null>(null);
   const cursorDotRef = useRef<HTMLDivElement | null>(null);
+  // Làn B 11/12/2026 (tay điều khiển hộp thoại): khóa dwell theo TỪNG phần
+  // tử, không chỉ theo tên data-hand-clickable — nhiều nút dùng chung một
+  // tên (vd neural-device-add, project-load, socratic-option): trước đây
+  // trượt từ nút này sang nút cùng tên bị coi là cùng target (dwell cộng
+  // dồn, chốt clickedKey chặn click nút thứ hai). WeakMap gán id ổn định
+  // cho mỗi phần tử; nhãn hiển thị vẫn là tên gốc.
+  const handTargetIdsRef = useRef(new WeakMap<HTMLElement, number>());
+  const handTargetSeqRef = useRef(0);
   const cursorArcRef = useRef<SVGCircleElement | null>(null);
   const cursorLabelRef = useRef<HTMLSpanElement | null>(null);
   const enterCursorModeUI = () => {
@@ -1559,7 +1568,24 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                   }
                   popupDragRef.current = null;
                 const clickable = el?.closest?.('[data-hand-clickable]') as HTMLElement | null;
-                const targetKey = clickable?.getAttribute('data-hand-clickable') ?? null;
+                const baseKey = clickable?.getAttribute('data-hand-clickable') ?? null;
+                // Nút đang disabled (vd Đồng ý khi chưa tick xác nhận phụ
+                // huynh) không nhận dwell/chụm — hiện hint cấm thay vì
+                // vòng dwell đầy mà không click được.
+                const targetDisabled =
+                  !!clickable &&
+                  (clickable instanceof HTMLButtonElement ||
+                    clickable instanceof HTMLInputElement) &&
+                  clickable.disabled;
+                let targetKey: string | null = null;
+                if (clickable && baseKey && !targetDisabled) {
+                  let tid = handTargetIdsRef.current.get(clickable);
+                  if (tid === undefined) {
+                    tid = ++handTargetSeqRef.current;
+                    handTargetIdsRef.current.set(clickable, tid);
+                  }
+                  targetKey = `${baseKey}#${tid}`;
+                }
                 const rect = clickable?.getBoundingClientRect();
                 const center = rect
                   ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
@@ -1577,15 +1603,16 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 // Nút cấm: phần tử bấm được dưới con trỏ nhưng không trong
                 // allowlist → không highlight, dwell không click, hiện hint.
                 const forbidden =
-                  !clickable &&
-                  !!(el?.closest?.('button, a, [role="button"], input, select'));
+                  targetDisabled ||
+                  (!clickable &&
+                    !!(el?.closest?.('button, a, [role="button"], input, select')));
                 updateCursorDot(
                   out.x,
                   out.y,
                   out.progress,
                   forbidden
                     ? translate(langRef.current, 'layout.handCursorForbidden')
-                    : targetKey,
+                    : baseKey,
                 );
                 if (out.clicked && clickable) clickable.click();
                 window.dispatchEvent(
@@ -2561,7 +2588,13 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
   // vòng tiến trình dwell. Render trong cả 2 dạng panel (thu gọn/đầy đủ);
   // vị trí con trỏ/vòng dwell cập nhật trực tiếp qua ref (không qua React
   // state mỗi khung), còn hiện/ẩn do state cursorMode quản lý.
-  const cursorOverlay = (
+  // Làn B 11/12/2026: lớp con trỏ PHẢI portal ra document.body. Trước đây
+  // nó nằm trong panel camera (fixed z-50 = stacking context riêng) nên
+  // chấm z-100 cũ vẫn bị mọi modal z-50 render sau panel che mất — tay
+  // không thấy con trỏ khi hộp thoại bật. Portal + z-[200] nổi trên cả
+  // modal z-[120] (lưu/danh sách dự án, xác nhận reset). Chấm
+  // pointer-events-none nên elementFromPoint vẫn thấy nút bên dưới.
+  const cursorOverlay = createPortal(
     <>
       {cursorMode && (
         <button
@@ -2570,7 +2603,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
           onClick={exitCursorMode}
           aria-label={t('layout.handCursorExit')}
           title={t('layout.handCursorChip')}
-          className="fixed left-1/2 top-3 z-[60] -translate-x-1/2 cursor-pointer rounded-full bg-[#7C3AED] px-4 py-2 text-[13px] font-bold text-white shadow-lg"
+          className="fixed left-1/2 top-3 z-[200] -translate-x-1/2 cursor-pointer rounded-full bg-[#7C3AED] px-4 py-2 text-[13px] font-bold text-white shadow-lg"
         >
           {t('layout.handCursorChip')} · {t('layout.handCursorExit')}
         </button>
@@ -2578,7 +2611,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       <div
         ref={cursorDotRef}
         aria-hidden="true"
-        className="pointer-events-none fixed left-0 top-0 z-[100]"
+        className="pointer-events-none fixed left-0 top-0 z-[200]"
         style={{ display: cursorMode ? 'block' : 'none' }}
       >
         <svg width="44" height="44" viewBox="0 0 44 44" className="block">
@@ -2603,7 +2636,8 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
           className="absolute left-[48px] top-1/2 -translate-y-1/2 whitespace-nowrap rounded-md bg-[#7C3AED]/90 px-2 py-0.5 text-[11px] font-bold text-white"
         />
       </div>
-    </>
+    </>,
+    document.body,
   );
 
   // Vòng 19 (§6.4): mini preview 144×108 px khi thu gọn (11/12/2026,
@@ -2615,8 +2649,14 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     // màn hình — không nền panel, không che không gian mô phỏng.
     return (
       <div
-        className={`fixed bottom-1 right-2 z-50 w-[144px]${
-          cursorMode ? ' ring-2 ring-purple-400 rounded-[6px]' : ''
+        className={`fixed bottom-1 right-2 w-[144px]${
+          // Làn B 11/12/2026: chế độ con trỏ → panel nổi trên modal
+          // (z-[130] > z-[120]) để thấy tay khi hộp thoại bật; thân panel
+          // pointer-events-none để không chắn chuột/tay bấm nút modal phía
+          // sau, riêng nút trong panel vẫn bấm được.
+          cursorMode
+            ? ' z-[130] pointer-events-none [&_button]:pointer-events-auto ring-2 ring-purple-400 rounded-[6px]'
+            : ' z-50'
         }`}
         role="region"
         aria-label={t('layout.cameraMini')}
@@ -2665,8 +2705,12 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
 
   return (
     <div
-      className={`fixed bottom-1 right-2 z-50 w-[280px] rounded-[12px] border border-[#48D6A0]/40 bg-[#0B1930]/95 p-2 shadow-[0_0_20px_rgba(72,214,160,0.25)]${
-        cursorMode ? ' ring-2 ring-purple-400' : ''
+      className={`fixed bottom-1 right-2 w-[280px] rounded-[12px] border border-[#48D6A0]/40 bg-[#0B1930]/95 p-2 shadow-[0_0_20px_rgba(72,214,160,0.25)]${
+        // Làn B 11/12/2026: như bản thu gọn — nổi trên modal khi ở chế độ
+        // con trỏ, thân panel xuyên chuột/tay, nút trong panel vẫn bấm được.
+        cursorMode
+          ? ' z-[130] pointer-events-none [&_button]:pointer-events-auto ring-2 ring-purple-400'
+          : ' z-50'
       }`}
       role="region"
       aria-label={t('layout.handCameraRegion')}
@@ -2718,7 +2762,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       {/* GĐ2: hiệu chuẩn tay — nút một chạm + dòng trạng thái/gợi ý. Chưa hiệu
           chuẩn thì hiện gợi ý (chức năng vẫn chạy bằng s_ref mặc định). */}
       <div className="mt-2 flex items-center gap-2">
-        <button
+        <button data-hand-clickable="camera-calibrate"
           type="button"
           onClick={startCalibration}
           disabled={calibrating || !handSeen}
@@ -2729,7 +2773,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
           {t(calibStep === 1 ? 'layout.handCalibStep1' : 'layout.handCalibStep2')}
         </button>
         {/* V56-fix (đòn 2): đo lại hồ sơ tay 3 giây (độc lập hiệu chuẩn 2 điểm). */}
-        <button
+        <button data-hand-clickable="camera-profile"
           type="button"
           onClick={startHandProfile}
           disabled={!handSeen}
@@ -2742,7 +2786,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
         {/* Vòng 53: vào chế độ con trỏ bằng nút DOM (đường vào thứ hai cho
             người dùng chuột); đang cầm vật thì khóa (không mang vật sang
             chế độ con trỏ). */}
-        <button
+        <button data-hand-clickable="cursor-enter"
           type="button"
           onClick={enterCursorMode}
           disabled={grabbing}

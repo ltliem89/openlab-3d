@@ -57,7 +57,7 @@ export const CurriculumMapModal: React.FC<CurriculumMapModalProps> = ({
           <h2 className="text-base sm:text-lg font-extrabold text-white">{t('curriculum.title')}</h2>
           <div className="flex items-center gap-1.5 shrink-0">
             {onMinimize ? (
-              <button
+              <button data-hand-clickable="curriculum-minimize"
                 type="button"
                 onClick={onMinimize}
                 className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
@@ -67,7 +67,7 @@ export const CurriculumMapModal: React.FC<CurriculumMapModalProps> = ({
                 <span className="text-sm font-black leading-none">—</span>
               </button>
             ) : null}
-            <button
+            <button data-hand-clickable="curriculum-close"
               type="button"
               onClick={onClose}
               className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"

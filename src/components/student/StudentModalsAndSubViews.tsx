@@ -48,7 +48,7 @@ export const StudentKitsView: React.FC<StudentKitsViewProps> = ({
       <div className="max-w-6xl mx-auto space-y-6">
         <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#D4E6FF]">
           <div className="flex items-center gap-4">
-            <button
+            <button data-hand-clickable="student-back-home"
               type="button"
               onClick={onBackHome}
               className="px-4 py-2 rounded-[9px] bg-white hover:bg-[#F3F8FF] border border-[#D4E6FF] text-[14.5px] font-bold text-[#12346B] flex items-center gap-2 cursor-pointer"
@@ -108,7 +108,7 @@ export const StudentKitsView: React.FC<StudentKitsViewProps> = ({
                 </div>
               </div>
 
-              <button
+              <button data-hand-clickable="student-kit-start"
                 type="button"
                 onClick={() => onSelectKitAndStartLab(kit)}
                 className="w-full py-3 px-4 rounded-[9px] bg-[#1E6BFF] hover:bg-[#1557D6] text-white font-bold text-[15px] flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer"
@@ -142,7 +142,7 @@ export const StudentHelpModal: React.FC<StudentHelpModalProps> = ({ onClose }) =
           <h2 className="text-xl font-extrabold drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]">
             Hướng dẫn thao tác phòng thí nghiệm OpenLab 3D
           </h2>
-          <button
+          <button data-hand-clickable="student-help-close"
             type="button"
             onClick={onClose}
             className="p-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-white cursor-pointer"
@@ -191,7 +191,7 @@ export const StudentHelpModal: React.FC<StudentHelpModalProps> = ({ onClose }) =
           </div>
 
           <div className="flex justify-center">
-            <button
+            <button data-hand-clickable="student-help-understood"
               type="button"
               onClick={onClose}
               className="px-7 py-2.5 rounded-[9px] bg-[#1D63E8] hover:bg-[#1552C7] text-white font-extrabold text-[15px] shadow-md cursor-pointer"
@@ -512,7 +512,7 @@ export const StudentEquipmentDetailModal: React.FC<StudentEquipmentDetailModalPr
           </div>
           <div className="flex items-center gap-2">
             {onSaveUpdatedAsset && (
-              <button
+              <button data-hand-clickable="asset-edit-toggle"
                 type="button"
                 onClick={() => setIsEditingProduct((v) => !v)}
                 className={`px-3 py-1.5 rounded-[8px] text-[12px] font-extrabold cursor-pointer transition-colors ${
@@ -525,7 +525,7 @@ export const StudentEquipmentDetailModal: React.FC<StudentEquipmentDetailModalPr
               </button>
             )}
             {onOpenPhotoUpdaterForAsset && (
-              <button
+              <button data-hand-clickable="asset-photo-update"
                 type="button"
                 onClick={() => {
                   onClose();
@@ -538,7 +538,7 @@ export const StudentEquipmentDetailModal: React.FC<StudentEquipmentDetailModalPr
               </button>
             )}
             {onOpenHtmlUpdaterForAsset && (
-              <button
+              <button data-hand-clickable="asset-html-update"
                 type="button"
                 onClick={() => {
                   onClose();
@@ -549,7 +549,7 @@ export const StudentEquipmentDetailModal: React.FC<StudentEquipmentDetailModalPr
                 Cập nhật bằng .HTML
               </button>
             )}
-            <button
+            <button data-hand-clickable="asset-detail-close"
               type="button"
               onClick={onClose}
               className="p-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-white cursor-pointer"
@@ -569,7 +569,7 @@ export const StudentEquipmentDetailModal: React.FC<StudentEquipmentDetailModalPr
                 </div>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {onOpenPhotoUpdaterForAsset && (
-                    <button
+                    <button data-hand-clickable="asset-photo-update"
                       type="button"
                       onClick={() => {
                         onClose();
@@ -582,7 +582,7 @@ export const StudentEquipmentDetailModal: React.FC<StudentEquipmentDetailModalPr
                     </button>
                   )}
                   {onOpenHtmlUpdaterForAsset && (
-                    <button
+                    <button data-hand-clickable="asset-html-update"
                       type="button"
                       onClick={() => {
                         onClose();
@@ -692,14 +692,14 @@ export const StudentEquipmentDetailModal: React.FC<StudentEquipmentDetailModalPr
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-1">
-                <button
+                <button data-hand-clickable="asset-edit-cancel"
                   type="button"
                   onClick={() => setIsEditingProduct(false)}
                   className="px-3.5 py-1.5 rounded-[8px] bg-white border border-amber-400 text-[#5C2804] text-[12.5px] font-extrabold cursor-pointer"
                 >
                   Hủy
                 </button>
-                <button
+                <button data-hand-clickable="asset-edit-save"
                   type="button"
                   onClick={handleSaveProductEdits}
                   className="px-4 py-1.5 rounded-[8px] bg-[#16A34A] hover:bg-[#15803D] text-white text-[13px] font-extrabold cursor-pointer shadow-xs"
@@ -985,14 +985,14 @@ export const StudentEquipmentDetailModal: React.FC<StudentEquipmentDetailModalPr
           )}
 
           <div className="flex items-center justify-end gap-3 pt-2">
-            <button
+            <button data-hand-clickable="asset-detail-close"
               type="button"
               onClick={onClose}
               className="px-4 py-2.5 rounded-[9px] bg-white/80 hover:bg-white border border-[#7DA4D9] text-[14px] font-extrabold text-[#051630] cursor-pointer"
             >
               Đóng
             </button>
-            <button
+            <button data-hand-clickable="asset-add-to-lab"
               type="button"
               onClick={() => {
                 onAddToLab(asset.assetId);

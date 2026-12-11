@@ -201,7 +201,7 @@ export const EquipmentPreviewPanel: React.FC<EquipmentPreviewPanelProps> = ({
               </div>
             </div>
 
-            <button
+            <button data-hand-clickable="preview-close"
               type="button"
               onClick={() => equipmentImagePreviewController.hide('close')}
               className="h-6 px-1.5 rounded-[5px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[10.5px] font-extrabold flex items-center justify-center gap-0.5 shrink-0 cursor-pointer transition-colors"
@@ -237,7 +237,7 @@ export const EquipmentPreviewPanel: React.FC<EquipmentPreviewPanelProps> = ({
           {/* Thanh thao tác nhanh thu gọn */}
           {asset && (
             <div className="mt-2 pt-1.5 border-t border-white/20 flex flex-wrap items-center gap-1">
-              <button
+              <button data-hand-clickable="preview-add-to-table"
                 type="button"
                 onClick={() => {
                   onAddAssetToTable(asset.assetId);
@@ -250,7 +250,7 @@ export const EquipmentPreviewPanel: React.FC<EquipmentPreviewPanelProps> = ({
               </button>
 
               {onOpenPhotoUpdaterForAsset && (
-                <button
+                <button data-hand-clickable="preview-photo-update"
                   type="button"
                   onClick={() => onOpenPhotoUpdaterForAsset(asset)}
                   className="px-2 py-1 rounded-[6px] bg-amber-500/25 hover:bg-amber-500/45 border border-amber-300/80 text-amber-100 text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
@@ -262,7 +262,7 @@ export const EquipmentPreviewPanel: React.FC<EquipmentPreviewPanelProps> = ({
               )}
 
               {onInspectAssetDetail && (
-                <button
+                <button data-hand-clickable="preview-inspect"
                   type="button"
                   onClick={() => onInspectAssetDetail(asset, !readOnlySpecs)}
                   className="px-2 py-1 rounded-[6px] bg-sky-500/25 hover:bg-sky-500/45 border border-sky-300/80 text-sky-100 text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
@@ -274,7 +274,7 @@ export const EquipmentPreviewPanel: React.FC<EquipmentPreviewPanelProps> = ({
               )}
 
               {onOpenHtmlUpdaterForAsset && (
-                <button
+                <button data-hand-clickable="preview-html-update"
                   type="button"
                   onClick={() => onOpenHtmlUpdaterForAsset(asset)}
                   className="px-2 py-1 rounded-[6px] bg-teal-500/25 hover:bg-teal-500/45 border border-teal-300/80 text-teal-100 text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
@@ -451,7 +451,7 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
 
           <div className="flex items-center gap-1.5">
             {onSwitchToEditParams && (
-              <button
+              <button data-hand-clickable="preview-edit-params"
                 type="button"
                 onClick={() => {
                   onClose();
@@ -464,7 +464,7 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
               </button>
             )}
             {onSwitchToHtmlUpdater && (
-              <button
+              <button data-hand-clickable="preview-html-update"
                 type="button"
                 onClick={() => {
                   onClose();
@@ -476,7 +476,7 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
                 <span>{t('prev.updateHtml')}</span>
               </button>
             )}
-            <button
+            <button data-hand-clickable="preview-close"
               type="button"
               onClick={onClose}
               className="p-1.5 rounded-[8px] bg-slate-900/75 hover:bg-rose-600 border border-white/25 text-white cursor-pointer"
@@ -542,7 +542,7 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
                 className="hidden"
               />
               <div className="flex items-center gap-2 pt-1">
-                <button
+                <button data-hand-clickable="preview-upload-photo"
                   type="button"
                   disabled={isFormatting}
                   onClick={() => fileInputRef.current?.click()}
@@ -552,7 +552,7 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
                   <span>{isFormatting ? t('prev.formatting') : t('prev.chooseFile')}</span>
                 </button>
 
-                <button
+                <button data-hand-clickable="preview-restore-default"
                   type="button"
                   onClick={handleRestoreLibraryDefault}
                   className="px-3 py-2 rounded-[8px] bg-slate-900/70 hover:bg-slate-800 border border-white/30 text-white text-[12px] font-extrabold flex items-center gap-1 cursor-pointer"
@@ -578,7 +578,7 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
                   placeholder={t('prev.urlPh')}
                   className="flex-1 px-3 py-1.5 rounded-[8px] bg-slate-950/70 border border-white/30 text-[12.5px] font-medium text-white placeholder:text-slate-300 focus:outline-none focus:border-[#00BCEB]"
                 />
-                <button
+                <button data-hand-clickable="preview-apply-url"
                   type="button"
                   onClick={handleApplyUrl}
                   className="px-3 py-1.5 rounded-[8px] bg-amber-400 hover:bg-amber-300 text-slate-950 text-[12.5px] font-extrabold cursor-pointer shrink-0"
@@ -630,7 +630,7 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
 
         {/* Footer */}
         <div className="px-5 py-3 bg-[#081222]/65 border-t border-white/20 flex items-center justify-between gap-3">
-          <button
+          <button data-hand-clickable="preview-clear"
             type="button"
             onClick={() => {
               setPreviewSrc('');
@@ -642,14 +642,14 @@ export const EquipmentRealPhotoUpdaterModal: React.FC<
           </button>
 
           <div className="flex items-center gap-2">
-            <button
+            <button data-hand-clickable="preview-cancel"
               type="button"
               onClick={onClose}
               className="px-4 py-2 rounded-[8px] bg-slate-900/75 hover:bg-slate-800 border border-white/25 text-white text-[13px] font-extrabold cursor-pointer"
             >
               {t('prev.cancel')}
             </button>
-            <button
+            <button data-hand-clickable="preview-save"
               type="button"
               onClick={handleSave}
               className="px-5 py-2 rounded-[8px] bg-[#16A34A] hover:bg-[#15803D] border border-emerald-300/50 text-white text-[13.5px] font-extrabold cursor-pointer shadow-sm"

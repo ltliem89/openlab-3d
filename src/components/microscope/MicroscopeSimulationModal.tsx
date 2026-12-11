@@ -377,7 +377,7 @@ export const MicroscopeSimulationModal: React.FC<
             </div>
 
             {/* Bật/Tắt âm thanh */}
-            <button
+            <button data-hand-clickable="micro-sound"
               type="button"
               onClick={() => setIsMuted((v) => !v)}
               className="p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
@@ -387,7 +387,7 @@ export const MicroscopeSimulationModal: React.FC<
             </button>
 
             {/* Toàn màn hình */}
-            <button
+            <button data-hand-clickable="micro-fullscreen"
               type="button"
               onClick={() => setIsFullscreen((v) => !v)}
               className="p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
@@ -397,7 +397,7 @@ export const MicroscopeSimulationModal: React.FC<
             </button>
 
             {/* Đóng cửa sổ */}
-            <button
+            <button data-hand-clickable="micro-close"
               type="button"
               onClick={onClose}
               className="p-2 rounded-lg bg-red-500/20 hover:bg-red-500 text-red-200 hover:text-white transition-colors cursor-pointer"
@@ -421,7 +421,7 @@ export const MicroscopeSimulationModal: React.FC<
                 <Layers className="w-4 h-4" />
                 <span>Khu vực A · Thư viện mẫu vật</span>
               </div>
-              <button
+              <button data-hand-clickable="micro-prep-open"
                 type="button"
                 onClick={() => {
                   setPrepStepIndex(0);
@@ -445,7 +445,7 @@ export const MicroscopeSimulationModal: React.FC<
                 { id: 'algae', label: 'Tảo xoắn' },
                 { id: 'microorganisms', label: 'Vi sinh' },
               ].map((tab) => (
-                <button
+                <button data-hand-clickable="micro-category"
                   key={tab.id}
                   type="button"
                   onClick={() => setSelectedCategory(tab.id as SpecimenCategory | 'all')}
@@ -594,7 +594,7 @@ export const MicroscopeSimulationModal: React.FC<
 
               {/* CỤM NÚT ĐIỀU KHIỂN VIEWPORT GÓC PHẢI TRÊN */}
               <div className="absolute top-3 right-4 flex items-center gap-1.5">
-                <button
+                <button data-hand-clickable="micro-annotations"
                   type="button"
                   onClick={() => setShowAnnotations((v) => !v)}
                   className={`px-2 py-1 rounded text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
@@ -608,7 +608,7 @@ export const MicroscopeSimulationModal: React.FC<
                   <span>Chú thích</span>
                 </button>
 
-                <button
+                <button data-hand-clickable="micro-reticle"
                   type="button"
                   onClick={() => setShowReticle((v) => !v)}
                   className={`p-1.5 rounded text-xs font-bold transition-colors cursor-pointer ${
@@ -621,7 +621,7 @@ export const MicroscopeSimulationModal: React.FC<
                   <Crosshair className="w-4 h-4" />
                 </button>
 
-                <button
+                <button data-hand-clickable="micro-snapshot"
                   type="button"
                   onClick={handleCaptureSnapshot}
                   className="px-2 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1 cursor-pointer transition-colors"
@@ -644,7 +644,7 @@ export const MicroscopeSimulationModal: React.FC<
                 <div className="absolute bottom-3 right-4 max-w-[260px] bg-slate-900/95 backdrop-blur-md p-2.5 rounded-xl border border-sky-400/80 shadow-xl text-left">
                   <div className="flex items-center justify-between text-xs font-black text-sky-300">
                     <span>{activeAnnotation.nameVi}</span>
-                    <button
+                    <button data-hand-clickable="micro-annotation-close"
                       type="button"
                       onClick={() => setActiveAnnotation(null)}
                       className="text-slate-400 hover:text-white p-0.5"
@@ -710,7 +710,7 @@ export const MicroscopeSimulationModal: React.FC<
                     Δz = {deltaZ > 0 ? `+${deltaZ.toFixed(2)}` : deltaZ.toFixed(2)} mm
                   </div>
                 </div>
-                <button
+                <button data-hand-clickable="micro-autofocus"
                   type="button"
                   onClick={handleAutoFocus}
                   className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-slate-950 text-[11px] font-black flex items-center gap-1.5 transition-all cursor-pointer shadow-xs"
@@ -731,7 +731,7 @@ export const MicroscopeSimulationModal: React.FC<
                     <Sliders className="w-3.5 h-3.5" />
                     <span>Lấy nét (Z-Focus)</span>
                   </span>
-                  <button
+                  <button data-hand-clickable="micro-autofocus"
                     type="button"
                     onClick={handleAutoFocus}
                     className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-500/20 text-sky-300 hover:bg-sky-500 hover:text-slate-950 transition-colors cursor-pointer"
@@ -748,7 +748,7 @@ export const MicroscopeSimulationModal: React.FC<
                     <span className="font-mono text-amber-300">{coarseFocusZ.toFixed(1)} mm</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button
+                    <button data-hand-clickable="micro-coarse-minus"
                       type="button"
                       onClick={() => handleCoarseAdjust(-0.5)}
                       className="w-7 h-6 rounded bg-slate-800 hover:bg-slate-700 font-bold text-xs"
@@ -764,7 +764,7 @@ export const MicroscopeSimulationModal: React.FC<
                       onChange={(e) => setCoarseFocusZ(parseFloat(e.target.value))}
                       className="flex-1 accent-sky-400 h-1.5 bg-slate-800 rounded cursor-pointer"
                     />
-                    <button
+                    <button data-hand-clickable="micro-coarse-plus"
                       type="button"
                       onClick={() => handleCoarseAdjust(0.5)}
                       className="w-7 h-6 rounded bg-slate-800 hover:bg-slate-700 font-bold text-xs"
@@ -783,7 +783,7 @@ export const MicroscopeSimulationModal: React.FC<
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button
+                    <button data-hand-clickable="micro-fine-minus"
                       type="button"
                       onClick={() => handleFineAdjust(-0.02)}
                       className="w-7 h-6 rounded bg-slate-800 hover:bg-slate-700 font-bold text-xs"
@@ -799,7 +799,7 @@ export const MicroscopeSimulationModal: React.FC<
                       onChange={(e) => setFineFocusZ(parseFloat(e.target.value))}
                       className="flex-1 accent-emerald-400 h-1.5 bg-slate-800 rounded cursor-pointer"
                     />
-                    <button
+                    <button data-hand-clickable="micro-fine-plus"
                       type="button"
                       onClick={() => handleFineAdjust(0.02)}
                       className="w-7 h-6 rounded bg-slate-800 hover:bg-slate-700 font-bold text-xs"
@@ -817,7 +817,7 @@ export const MicroscopeSimulationModal: React.FC<
                     <Move className="w-3.5 h-3.5" />
                     <span>Bàn sa trượt (X/Y)</span>
                   </span>
-                  <button
+                  <button data-hand-clickable="micro-stage-reset"
                     type="button"
                     onClick={handleResetStage}
                     className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
@@ -831,7 +831,7 @@ export const MicroscopeSimulationModal: React.FC<
                 <div className="flex items-center justify-center">
                   <div className="grid grid-cols-3 gap-1 w-24">
                     <div />
-                    <button
+                    <button data-hand-clickable="micro-stage-up"
                       type="button"
                       onClick={() => handleStageMove(0, 1.5)}
                       className="h-6 rounded bg-slate-800 hover:bg-sky-500 hover:text-slate-950 font-black text-xs flex items-center justify-center"
@@ -840,7 +840,7 @@ export const MicroscopeSimulationModal: React.FC<
                       ▲
                     </button>
                     <div />
-                    <button
+                    <button data-hand-clickable="micro-stage-left"
                       type="button"
                       onClick={() => handleStageMove(-1.5, 0)}
                       className="h-6 rounded bg-slate-800 hover:bg-sky-500 hover:text-slate-950 font-black text-xs flex items-center justify-center"
@@ -848,14 +848,14 @@ export const MicroscopeSimulationModal: React.FC<
                     >
                       ◀
                     </button>
-                    <button
+                    <button data-hand-clickable="micro-stage-reset"
                       type="button"
                       onClick={handleResetStage}
                       className="h-6 rounded bg-slate-700 text-[9px] font-bold flex items-center justify-center"
                     >
                       •
                     </button>
-                    <button
+                    <button data-hand-clickable="micro-stage-right"
                       type="button"
                       onClick={() => handleStageMove(1.5, 0)}
                       className="h-6 rounded bg-slate-800 hover:bg-sky-500 hover:text-slate-950 font-black text-xs flex items-center justify-center"
@@ -864,7 +864,7 @@ export const MicroscopeSimulationModal: React.FC<
                       ▶
                     </button>
                     <div />
-                    <button
+                    <button data-hand-clickable="micro-stage-down"
                       type="button"
                       onClick={() => handleStageMove(0, -1.5)}
                       className="h-6 rounded bg-slate-800 hover:bg-sky-500 hover:text-slate-950 font-black text-xs flex items-center justify-center"
@@ -888,7 +888,7 @@ export const MicroscopeSimulationModal: React.FC<
                     <Sun className="w-3.5 h-3.5" />
                     <span>Chiếu sáng</span>
                   </span>
-                  <button
+                  <button data-hand-clickable="micro-light"
                     type="button"
                     onClick={() => setIsLightOn((v) => !v)}
                     className={`px-1.5 py-0.5 rounded text-[10px] font-bold cursor-pointer transition-colors ${
@@ -966,7 +966,7 @@ export const MicroscopeSimulationModal: React.FC<
                   const spec = OBJECTIVE_SPECS[mag];
                   const isCur = objectiveMag === mag;
                   return (
-                    <button
+                    <button data-hand-clickable="micro-objective"
                       key={mag}
                       type="button"
                       onClick={() => handleSelectObjective(mag)}
@@ -1011,7 +1011,7 @@ export const MicroscopeSimulationModal: React.FC<
                 {[4, 10, 40, 100].map((mag) => {
                   const isCur = objectiveMag === mag;
                   return (
-                    <button
+                    <button data-hand-clickable="micro-objective"
                       key={mag}
                       type="button"
                       onClick={() => handleSelectObjective(mag)}
@@ -1116,7 +1116,7 @@ export const MicroscopeSimulationModal: React.FC<
                   </div>
                 </div>
               </div>
-              <button
+              <button data-hand-clickable="micro-prep-close"
                 type="button"
                 onClick={() => setShowPrepModal(false)}
                 className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white"
@@ -1152,7 +1152,7 @@ export const MicroscopeSimulationModal: React.FC<
             </div>
 
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
-              <button
+              <button data-hand-clickable="micro-prep-done"
                 type="button"
                 onClick={() => setShowPrepModal(false)}
                 className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs cursor-pointer transition-colors"

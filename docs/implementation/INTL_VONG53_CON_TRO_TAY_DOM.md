@@ -89,8 +89,8 @@ dwell/click bằng chụm, vùng chết quanh mép panel, luật vào/ra chế �
   bản TEMP bỏ §4 / SKIP_S4 — xem §7).
 - Battery: KHÔNG chạy (kế hoạch 5h — battery chuỗi lồng mất nhiều giờ);
   §4 chứng minh bằng các sub-run trực tiếp (xem §7).
-- Chunk chính: TBD B (< 1.048.576 B, báo động 1.030.000 B; V52 là
-  1.014.702 B).
+- Chunk chính: 792.532 B (< 1.048.576 B, báo động 1.030.000 B; đo từ
+  dist/assets/index-CNhKuuvl.js, sau code V80 — cập nhật 2026-12-11).
 
 ## §3 Runtime (harness — chưa đo bằng tay thật)
 
@@ -167,10 +167,10 @@ mới được đổi, không tự tune. Allowlist giai đoạn 1 là tập nút
   (bật/tắt bằng cờ để đo) — V53 chưa có cờ bật/tắt nam châm (nam châm
   luôn bật); vòng đo M7 thêm cờ nếu cần đối chứng.
 - **Việc còn lại:** V54 UX dây nối (song song) → V55 tay robot khớp rõ →
-  V56 chiều sâu → V57 xoay vật → V58 đặt chính xác lên cân → V59–V61 WF-11
+  V56 chiều sâu → V57 xoay vật → V58 đặt chính xác lên cân → V62–V64 WF-11
   → V62 WF-01 b.1 → V63 KT-04+KT-05 → V64 C-20 → V65 nhóm guard → V66
   S-9/S-10 → V67 cử chỉ kệ #19 → V68 mô hình nhiệt → V69–V71 photogate
-  → V72 vòng doc (theo Phiên 16 §1.2). Kế hoạch 5h: sau V53+V54 thì
+  → V78 vòng doc (theo Phiên 16 §1.2). Kế hoạch 5h: sau V53+V54 thì
   tích hợp + chuẩn bị đẩy (parent).
 - **Follow-up ghi trong §5:** hiệu chuẩn 4 góc (mục 2); cờ bật/tắt nam
   châm cho đối chứng M7c (mục §6); allowlist giai đoạn 2 (mở rộng sang
@@ -184,3 +184,4 @@ mới được đổi, không tự tune. Allowlist giai đoạn 1 là tập nút
 - **§1–§3+§5 (pass B, `V53_SKIP_S4=1`):** §1 80/0 (§1a 6, §1b 55, §1c 13, §1d 6), §2 37/0, §3 10/0, §5 9/0 — §1–§3 = 127, §5 = 9, tổng 136/0. (Log `v53-passB.log`, EXIT=0.)
 - **Sửa trong vòng (không phải hồi quy do V53):** check V28 2→3 chỗ gọi `drawThrottled` (V53 thêm nhánh con trỏ; V28 chạy lại 69/0); kỳ vọng §4 script V53 sửa V45 80→81, V43 84→85 (tổng thật của temp bằng tổng gốc vì gen không cắt khối); khóa chunk '1.014.702' bump lên '1.015.290' trong 7 script (V44/V45/V46/V49/V50/V51/V52, giữ tổng).
 - **M7 vẫn "chưa đo" bằng tay thật** (xem §6).
+- **Re-baseline chunk 11/12/2026 (làn E ca đêm, sau làn A/B/C/D):** build tươi tsc sạch, chunk chính **797.426 B**, tổng JS 3.915.075 B, trần cứng 1.048.576 B (dư 251.150 B); địa chỉ chuẩn App.tsx commit-slot :2832, reconcile kệ :1812.

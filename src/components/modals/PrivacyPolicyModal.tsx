@@ -65,7 +65,7 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
           <h2 className="text-base sm:text-lg font-extrabold text-white">
             {variant === 'consent' ? t('privacy.consentTitle') : t('privacy.title')}
           </h2>
-          <button
+          <button data-hand-clickable="privacy-close"
             type="button"
             onClick={onClose}
             className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
@@ -84,7 +84,7 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
 
           {variant === 'consent' && (
             <label className="p-3 rounded-xl bg-sky-500/10 border border-sky-400/40 flex items-start gap-2.5 cursor-pointer">
-              <input
+              <input data-hand-clickable="privacy-parent-confirm"
                 type="checkbox"
                 checked={parentConfirmed}
                 onChange={(e) => setParentConfirmed(e.target.checked)}
@@ -110,14 +110,14 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
         <div className="px-5 py-3 border-t border-white/10 flex items-center justify-end gap-2 shrink-0">
           {variant === 'consent' ? (
             <>
-              <button
+              <button data-hand-clickable="privacy-consent-disagree"
                 type="button"
                 onClick={() => onConsent?.(false)}
                 className="px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-sm font-bold text-white cursor-pointer"
               >
                 {t('privacy.consentDisagree')}
               </button>
-              <button
+              <button data-hand-clickable="privacy-consent-agree"
                 type="button"
                 disabled={!parentConfirmed}
                 onClick={() => parentConfirmed && onConsent?.(true)}
@@ -127,7 +127,7 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
               </button>
             </>
           ) : (
-            <button
+            <button data-hand-clickable="privacy-close"
               type="button"
               onClick={onClose}
               className="px-4 py-2 rounded-lg bg-[#1E6BFF] hover:bg-[#2563EB] text-sm font-bold text-white cursor-pointer"

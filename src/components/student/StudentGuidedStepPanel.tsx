@@ -169,7 +169,7 @@ export const StudentGuidedStepPanel: React.FC<
     >
       {/* Vòng 19 (§6.7): tay cầm bottom sheet (chỉ mobile) — bấm để đổi nấc
           45% → 85% → thanh 48 px → 45%. */}
-      <button
+      <button data-hand-clickable="guide-sheet-snap"
         type="button"
         onClick={cycleSheetSnap}
         aria-label={sheetSnapLabel}
@@ -257,7 +257,7 @@ export const StudentGuidedStepPanel: React.FC<
           </select>
 
           {isOpticsLensExp ? (
-            <button
+            <button data-hand-clickable="guide-assemble-optical"
               type="button"
               onClick={onAssembleOpticalBench}
               className="w-full py-2 px-3 rounded-[8px] bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-[13px] flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
@@ -265,7 +265,7 @@ export const StudentGuidedStepPanel: React.FC<
               <span>{t('gstep.assembleLens')}</span>
             </button>
           ) : (
-            <button
+            <button data-hand-clickable="guide-place-all"
               type="button"
               onClick={onPlaceAllRequiredForExperiment}
               className={`w-full py-1.5 px-2.5 rounded-[8px] border text-[12.5px] font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${

@@ -226,7 +226,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
           </div>
 
           <div className="flex items-center gap-2">
-            <button
+            <button data-hand-clickable="env-camera-overview"
               type="button"
               onClick={() => {
                 onFocusCameraPreset('room-overview');
@@ -238,7 +238,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
               <Eye className="w-3.5 h-3.5 text-[#38BDF8]" />
               <span>Xem Toàn Phòng 12×8m</span>
             </button>
-            <button
+            <button data-hand-clickable="env-camera-bench"
               type="button"
               onClick={() => {
                 onFocusCameraPreset('bench-close');
@@ -250,7 +250,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
               <Layers className="w-3.5 h-3.5 text-[#22C55E]" />
               <span>Xem Bàn Thực Hành (y=0.82m)</span>
             </button>
-            <button
+            <button data-hand-clickable="env-close"
               type="button"
               onClick={onClose}
               className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
@@ -262,7 +262,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
 
         {/* Navigation Tabs */}
         <div className="px-5 pt-2.5 bg-[#13223C] border-b border-[#233E68] flex items-center gap-2 overflow-x-auto shrink-0">
-          <button
+          <button data-hand-clickable="env-tab-coordinates"
             type="button"
             onClick={() => setActiveTab('coordinates')}
             className={`px-4 py-2 text-xs font-extrabold rounded-t-lg border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
@@ -275,7 +275,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
             <span>1. Hệ Tọa Độ XYZ & Đo Khoảng Cách Euclid</span>
           </button>
 
-          <button
+          <button data-hand-clickable="env-tab-environment"
             type="button"
             onClick={() => setActiveTab('environment')}
             className={`px-4 py-2 text-xs font-extrabold rounded-t-lg border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
@@ -288,7 +288,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
             <span>2. 13 Biến Môi Trường Vật Lý & Đồ Họa (Mục 6 & 7)</span>
           </button>
 
-          <button
+          <button data-hand-clickable="env-tab-clocks"
             type="button"
             onClick={() => setActiveTab('clocks')}
             className={`px-4 py-2 text-xs font-extrabold rounded-t-lg border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer cursor-pointer transition-colors ${
@@ -301,7 +301,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
             <span>3. Đồng Hồ Thực (VN) + Mô Phỏng & Nhật Ký (Mục 8)</span>
           </button>
 
-          <button
+          <button data-hand-clickable="env-tab-acceptance"
             type="button"
             onClick={() => setActiveTab('acceptance')}
             className={`px-4 py-2 text-xs font-extrabold rounded-t-lg border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
@@ -401,7 +401,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
                           key={item.key}
                           className="flex items-center gap-2 p-2 rounded-lg bg-[#0B1526] border border-[#233E68] cursor-pointer hover:border-[#00BCEB]"
                         >
-                          <input
+                          <input data-hand-clickable="env-coord-toggle"
                             type="checkbox"
                             checked={coordSettings[item.key]}
                             onChange={(e) =>
@@ -424,7 +424,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
                       </span>
                       <div className="flex items-center gap-1 bg-[#0B1526] p-1 rounded-lg border border-[#233E68]">
                         {(['m', 'cm', 'mm'] as const).map((u) => (
-                          <button
+                          <button data-hand-clickable="env-unit"
                             key={u}
                             type="button"
                             onClick={() =>
@@ -542,7 +542,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
                           pt: [0, BENCH_SURFACE_Y, 0] as [number, number, number],
                         },
                       ].map((item) => (
-                        <button
+                        <button data-hand-clickable="env-calib-point"
                           key={item.label}
                           type="button"
                           onClick={() =>
@@ -708,7 +708,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
                   <code className="text-amber-300">airTemperatureC</code> đổi số đọc Nhiệt kế ngoài không khí;{' '}
                   <code className="text-amber-300">oxygenPct &lt; 14%</code> làm tắt ngọn lửa Đèn cồn). Không gán trực tiếp <code className="text-amber-300">illuminanceLux</code> vào intensity đèn Three.js.
                 </div>
-                <button
+                <button data-hand-clickable="env-vars-reset"
                   type="button"
                   onClick={onResetEnvVars}
                   className="px-3 py-1.5 rounded-lg bg-[#1E3A6D] hover:bg-[#2563EB] text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer shrink-0"
@@ -785,7 +785,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
                                 ['MARS', 'Sao Hỏa'],
                               ] as const
                             ).map(([key, label]) => (
-                              <button
+                              <button data-hand-clickable="env-gravity-preset"
                                 key={key}
                                 type="button"
                                 onClick={() =>
@@ -869,7 +869,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
                   </div>
 
                   <label className="p-2.5 rounded-lg bg-[#0B1526] border border-[#233E68] flex items-center gap-2 cursor-pointer">
-                    <input
+                    <input data-hand-clickable="env-walls-transparent"
                       type="checkbox"
                       checked={graphicsSettings.wallsTransparent}
                       onChange={(e) =>
@@ -885,7 +885,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
                   </label>
 
                   <label className="p-2.5 rounded-lg bg-[#0B1526] border border-[#233E68] flex items-center gap-2 cursor-pointer">
-                    <input
+                    <input data-hand-clickable="env-ceiling-visible"
                       type="checkbox"
                       checked={graphicsSettings.ceilingVisible}
                       onChange={(e) =>
@@ -909,7 +909,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
               {!isStudentMode && onTeacherCameraDisabledChange && (
                 <div className="p-3.5 rounded-xl bg-[#15243D] border border-[#28436C] space-y-2">
                   <label className="p-2.5 rounded-lg bg-[#0B1526] border border-[#233E68] flex items-center gap-2 cursor-pointer">
-                    <input
+                    <input data-hand-clickable="env-teacher-camera-disabled"
                       type="checkbox"
                       checked={isTeacherCameraDisabled}
                       onChange={(e) => onTeacherCameraDisabledChange(e.target.checked)}
@@ -984,7 +984,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
 
                   <div className="flex flex-wrap gap-2">
                     {clockState.simulationClock.status === 'stopped' && (
-                      <button
+                      <button data-hand-clickable="env-clock-start"
                         type="button"
                         onClick={() => onSimClockAction('start')}
                         className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
@@ -994,7 +994,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
                       </button>
                     )}
                     {clockState.simulationClock.status === 'running' && (
-                      <button
+                      <button data-hand-clickable="env-clock-pause"
                         type="button"
                         onClick={() => onSimClockAction('pause')}
                         className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
@@ -1004,7 +1004,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
                       </button>
                     )}
                     {clockState.simulationClock.status === 'paused' && (
-                      <button
+                      <button data-hand-clickable="env-clock-resume"
                         type="button"
                         onClick={() => onSimClockAction('resume')}
                         className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
@@ -1013,7 +1013,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
                         <span>Tiếp tục</span>
                       </button>
                     )}
-                    <button
+                    <button data-hand-clickable="env-clock-reset"
                       type="button"
                       onClick={() => onSimClockAction('reset')}
                       className="px-3.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
@@ -1029,7 +1029,7 @@ export const LabEnvironmentSpecModal: React.FC<LabEnvironmentSpecModalProps> = (
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {SIMULATION_SPEED_OPTIONS.map((spd) => (
-                        <button
+                        <button data-hand-clickable="env-clock-speed"
                           key={spd}
                           type="button"
                           onClick={() => onSimClockSpeed(spd)}

@@ -368,7 +368,7 @@ export function applyIncidentAnglePatch(
  * giữ nguyên transform + mọi trường instanceState khác. Dùng cho vật rơi
  * xuống bàn mà slot vẫn là 'shelf' (bị đưa lên kệ giữa lúc cầm): đổi slot
  * sang 'bench' TRƯỚC commit-position, vì commit-position chạy reconcile và
- * nhánh kệ (App.tsx:1797) sẽ kéo vật về kệ nếu slot còn 'shelf'.
+ * nhánh kệ (App.tsx:1812) sẽ kéo vật về kệ nếu slot còn 'shelf'.
  */
 export function applySlotPatch(
   instances: SceneInstance[],
@@ -1008,7 +1008,7 @@ export function applyHandEvent(
     delete nextDrops[target.instanceId];
     // Vòng 46 (lấy vật khỏi kệ — chiều 1/2 của reconcile kệ): vật đang ở
     // kệ thì đổi slot sang 'bench' NGAY lúc cầm (trước mọi commit-position),
-    // vì reconcile (App.tsx:1797) sẽ kéo vật về kệ mỗi lần render nếu slot
+    // vì reconcile (App.tsx:1812) sẽ kéo vật về kệ mỗi lần render nếu slot
     // còn 'shelf' — tay không kéo vật ra khỏi kệ được. displayScale về 1:1
     // nhờ khối scale-restore của reconcile (App.tsx:1822). Cùng mẫu "lấy từ
     // kệ xuống bàn" của chuột (App.tsx:1192–1225).
@@ -1588,7 +1588,7 @@ export function stepHandDrop(
     // giữa lúc cầm — đường cầm chính đã bị chặn ở findNearestHandTarget,
     // đây là trạng thái dư) — đổi slot sang 'bench' TRƯỚC commit-position
     // trong cùng tick, vì commit-position chạy reconcile và nhánh kệ
-    // (App.tsx:1797) sẽ kéo vật về kệ nếu slot còn 'shelf'.
+    // (App.tsx:1812) sẽ kéo vật về kệ nếu slot còn 'shelf'.
     // Commit-position ngay sau đó chạy reconcile sẽ khôi phục displayScale
     // về 1:1 (khối scale-restore). Không đổi slot khi có verdict — dock
     // effect đã đặt slot dock đúng.
@@ -1700,7 +1700,7 @@ export function stepHandDrop(
       } else if (drop.shelfLanding) {
         // Vòng 46 (đặt vật lên kệ — chiều 2/2 của reconcile kệ): buông
         // trong vùng kệ, không verdict → slot 'shelf'; reconcile
-        // (App.tsx:1797) xếp vật vào ô kệ ở lần render sau (X theo lưới kệ,
+        // (App.tsx:1812) xếp vật vào ô kệ ở lần render sau (X theo lưới kệ,
         // Y = 0,138, Z = −0,450). Ranh giới: vật chỉ "lên kệ" khi tay buông
         // trong vùng kệ — buông ngoài vùng kệ thì rơi xuống bàn như cũ.
         effects.push({ kind: 'commit-slot', instanceId, slot: 'shelf' });

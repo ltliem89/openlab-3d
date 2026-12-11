@@ -242,10 +242,14 @@ export function pilotReadingValue(
   const spec = pilotSpecForAsset(assetId);
   if (!spec) return null;
   if (assetId === 'OL3D-EQP-BAL-0001') {
+    // Làn C đêm 12/12/2026: khớp LCD (làn 2, 11/12) — tare rồi nhấc vật
+    // hiện số ÂM, không kẹp 0; cân tắt nguồn thì không có số đọc (LCD
+    // hiện gợi ý bấm nguồn). Thiếu isPoweredOn (fixture cũ) = đang bật.
+    if (instanceState.isPoweredOn === false) return null;
     const gross = Number(instanceState.measuredMassG ?? 0);
     const tare = Number(instanceState.tareOffsetG ?? 0);
-    if (!Number.isFinite(gross)) return null;
-    return Math.max(0, gross - tare);
+    if (!Number.isFinite(gross) || !Number.isFinite(tare)) return null;
+    return gross - tare;
   }
   if (assetId === 'OL3D-EQP-CYL-0001') {
     const level = Number(instanceState.liquidLevelMl ?? 50);

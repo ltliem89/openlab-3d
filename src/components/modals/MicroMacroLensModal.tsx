@@ -321,7 +321,7 @@ export const MicroMacroLensModal: React.FC<MicroMacroLensModalProps> = ({ isOpen
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             {onMinimize ? (
-              <button
+              <button data-hand-clickable="lens-minimize"
                 type="button"
                 onClick={onMinimize}
                 className="w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-slate-100 flex items-center justify-center transition-colors"
@@ -331,7 +331,7 @@ export const MicroMacroLensModal: React.FC<MicroMacroLensModalProps> = ({ isOpen
                 <span className="text-sm font-black leading-none">—</span>
               </button>
             ) : null}
-            <button
+            <button data-hand-clickable="lens-close"
               onClick={onClose}
               className="w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-slate-100 flex items-center justify-center transition-colors"
             >
@@ -342,7 +342,7 @@ export const MicroMacroLensModal: React.FC<MicroMacroLensModalProps> = ({ isOpen
 
         {/* Mode Selector Tabs */}
         <div className="flex border-b border-slate-800 bg-slate-900/60 px-6 pt-3 gap-2">
-          <button
+          <button data-hand-clickable="lens-mode-water"
             onClick={() => setMode('water_boiling')}
             className={`px-4 py-2.5 rounded-t-xl text-xs font-semibold flex items-center gap-2 transition-all ${
               mode === 'water_boiling'
@@ -353,7 +353,7 @@ export const MicroMacroLensModal: React.FC<MicroMacroLensModalProps> = ({ isOpen
             <Flame className="w-4 h-4 text-rose-400" />
             <span>Nhiệt Động Nước Sôi & Khí Hóa (100°C)</span>
           </button>
-          <button
+          <button data-hand-clickable="lens-mode-joule"
             onClick={() => setMode('joule_lenz')}
             className={`px-4 py-2.5 rounded-t-xl text-xs font-semibold flex items-center gap-2 transition-all ${
               mode === 'joule_lenz'
@@ -368,7 +368,7 @@ export const MicroMacroLensModal: React.FC<MicroMacroLensModalProps> = ({ isOpen
               <span>)</span>
             </span>
           </button>
-          <button
+          <button data-hand-clickable="lens-mode-photon"
             onClick={() => setMode('photon_refraction')}
             className={`px-4 py-2.5 rounded-t-xl text-xs font-semibold flex items-center gap-2 transition-all ${
               mode === 'photon_refraction'
@@ -490,7 +490,7 @@ export const MicroMacroLensModal: React.FC<MicroMacroLensModalProps> = ({ isOpen
             <Sparkles className="w-4 h-4 text-cyan-400" />
             <span>Mô hình hạt phân tử vi mô giúp học sinh thấu hiểu cơ chế vật lý đằng sau phương trình vĩ mô.</span>
           </div>
-          <button
+          <button data-hand-clickable="lens-close"
             onClick={onClose}
             className="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
           >

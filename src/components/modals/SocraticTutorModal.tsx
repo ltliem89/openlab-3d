@@ -69,7 +69,7 @@ export const SocraticTutorModal: React.FC = () => {
               </h2>
             </div>
           </div>
-          <button
+          <button data-hand-clickable="socratic-close"
             onClick={handleClose}
             className="w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 text-slate-400 hover:text-slate-100 flex items-center justify-center transition-colors"
             title={t('socratic.closeTitle')}
@@ -112,7 +112,7 @@ export const SocraticTutorModal: React.FC = () => {
               }
 
               return (
-                <button
+                <button data-hand-clickable="socratic-option"
                   key={opt.id}
                   disabled={hasAnswered}
                   onClick={() => handleSelectOption(opt.id)}
@@ -176,7 +176,7 @@ export const SocraticTutorModal: React.FC = () => {
           <span className="italic">
             {t('socratic.footer')}
           </span>
-          <button
+          <button data-hand-clickable="socratic-understood"
             onClick={handleClose}
             className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold transition-colors"
           >

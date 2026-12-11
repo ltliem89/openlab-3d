@@ -144,7 +144,7 @@ import {
 } from '../hand-tracking/handRedockCheck';
 import type { HandRedockVerdict } from '../hand-tracking/handRedockCheck';
 // GĐ1 (Iron Man): tay ảo 3D dựng từ 21 landmark (khung xương chung với panel 2D).
-import { HAND_AVATAR_SCALE_M, HAND_DROP_GHOST_MS, HAND_JOINT_COLOR_HEX, HAND_JOINT_RADIUS_M, HAND_JOINT_RING_RADIUS_M, HAND_JOINT_RING_TUBE_M, HAND_LANDMARK_CONNECTIONS, HAND_SEGMENT_BROWN_PURPLE_HEX, HAND_SEGMENT_PURPLE_HEX, handAvatarColorHex, handAvatarScaleMForSpread, handJointColorHex, handAvatarSegmentColorHex, handAvatarSegmentLen, heldVisualTarget } from '../hand-tracking/handMath';
+import { HAND_AVATAR_SCALE_M, HAND_DROP_GHOST_MS, HAND_JOINT_COLOR_HEX, HAND_JOINT_RADIUS_M, HAND_JOINT_RING_RADIAL_SEGMENTS, HAND_JOINT_RING_RADIUS_M, HAND_JOINT_RING_TUBULAR_SEGMENTS, HAND_JOINT_RING_TUBE_M, HAND_JOINT_SPHERE_HEIGHT_SEGMENTS, HAND_JOINT_SPHERE_WIDTH_SEGMENTS, HAND_LANDMARK_CONNECTIONS, HAND_SEGMENT_BROWN_PURPLE_HEX, HAND_SEGMENT_PURPLE_HEX, HAND_SEG_RADIAL_SEGMENTS, HAND_SEG_RADIUS_M, handAvatarColorHex, handAvatarScaleMForSpread, handJointColorHex, handAvatarSegmentColorHex, handAvatarSegmentLen, heldVisualTarget } from '../hand-tracking/handMath';
 import type { BenchPoint, Landmark } from '../hand-tracking/handMath';
 import {
   findNearestHandTarget,
@@ -1154,7 +1154,8 @@ const _handSegDir = new THREE.Vector3();
 const _handUp = new THREE.Vector3(0, 1, 0);
 
 /**
- * Đặt một đoạn cylinder (trục Y, dài 1 đơn vị) nối hai đầu mút trong không
+ * Đặt một đốt lathe đầu bo tròn (trục Y, dài 1 đơn vị; 12/12/2026 thay
+ * cylinder đầu phẳng để đốt mịn hơn) nối hai đầu mút trong không
  * gian bàn. Dùng chung cho tay ảo (21 đoạn nối 21 landmark).
  * Vòng 55 (tay robot): độ dài thanh = handAvatarSegmentLen — rút ngắn
  * 2×(bán kính khớp + khe hở) để khe hở nhìn thấy được ở cả 2 đầu, giữ tâm.
@@ -1174,7 +1175,7 @@ function poseHandAvatarSegment(
 // Pre-allocated math helpers at module scope to prevent GC in render loop
 const _projVec = new THREE.Vector3();
 
-/** Một tay ảo: nhóm + 21 khớp + 21 đoạn cylinder + 21 vòng phát sáng ở khớp + vị trí đích + material riêng.
+/** Một tay ảo: nhóm + 21 khớp + 21 đốt lathe + 21 vòng phát sáng ở khớp + vị trí đích + material riêng.
  * Vòng 55 (tay robot): vòng là con của khớp (theo khớp tự động, mặt phẳng
  * XY — nhìn thẳng từ góc mặc định), dùng chung material của tay nên đổi màu
  * đồng bộ theo trạng thái; không phải vòng con trỏ 3D mà Q4/§6.10 cấm. */
@@ -1193,20 +1194,21 @@ export interface HandAvatarParts {
 }
 
 /**
- * GĐ3 (Iron Man): tạo một tay ảo (21 khớp + 21 capsule) từ material + hình
+ * GĐ3 (Iron Man): tạo một tay ảo (21 khớp + 21 đốt lathe) từ material + hình
  * học dùng chung. Tay chính và tay thứ hai dùng chung helper này — bóng đáp
  * (đĩa + kẻ dọc) chỉ có ở tay chính, không tạo ở đây.
  * Vòng 55 (tay robot khớp rõ): 21 khớp = cầu to (bán kính hiệu dụng
  * HAND_JOINT_RADIUS_M — geometry chia cho HAND_AVATAR_SCALE_M, mesh scale
- * theo hệ số này để cỡ khớp tỉ lệ với cỡ tay) + 21 đoạn = cylinder đầu
- * phẳng (thanh cứng riêng) + 21 vòng phát sáng (torus, con của khớp, chung
- * material nên cùng màu trạng thái). Hình học dùng chung cho cả 2 tay:
- * sphere + cylinder + torus (3 geometry, không tạo riêng từng khớp).
+ * theo hệ số này để cỡ khớp tỉ lệ với cỡ tay) + 21 đốt = lathe đầu bo
+ * tròn (12/12/2026, trước cylinder đầu phẳng) + 21 vòng phát sáng
+ * (torus, con của khớp, chung material nên cùng màu trạng thái). Hình
+ * học dùng chung cho cả 2 tay: sphere + lathe + torus (3 geometry,
+ * không tạo riêng từng khớp).
  */
 function createHandAvatarParts(
   material: THREE.MeshBasicMaterial,
   jointGeo: THREE.SphereGeometry,
-  segGeo: THREE.CylinderGeometry,
+  segGeo: THREE.LatheGeometry,
   ringGeo: THREE.TorusGeometry,
 ): HandAvatarParts {
   const group = new THREE.Group();
@@ -4890,14 +4892,19 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     selectionRingRef.current = selectionRing;
 
     // GĐ1 (Iron Man §5): tay ảo 3D — gọn, đủ đốt ngón, dựng từ 21 landmark
-    // (lòng bàn tay + các đoạn ngón dạng capsule, không chi tiết từng khớp
+    // (lòng bàn tay + các đốt ngón lathe đầu bo tròn, không chi tiết từng khớp
     // nhỏ). Một material chung: xanh dương lúc chưa cầm, cam lúc đang cầm
     // (đổi màu trong requestRender); mờ dần khi mất tay. Gộp luôn vai trò
     // "vòng phát sáng" của Vòng 26 §2.8 — không làm vòng riêng.
-    // Vòng 55 (tay robot khớp rõ): cầu khớp to (9 mm) + vòng phát sáng quanh
-    // khớp (torus, chung material nên cùng màu trạng thái) + đoạn ngón thành
-    // cylinder đầu phẳng (thanh cứng riêng, có khe hở ở khớp — xem
-    // handAvatarSegmentLen). Hình học dùng chung cho cả 2 tay.
+    // Vòng 55 (tay robot khớp rõ): cầu khớp to + vòng phát sáng quanh
+    // khớp (torus, chung material nên cùng màu trạng thái) + đốt ngón
+    // thanh riêng, có khe hở ở khớp — xem handAvatarSegmentLen. Hình học
+    // dùng chung cho cả 2 tay.
+    // 12/12/2026 (lệnh user 23:03 11/12): tay còn 60% (khớp 5,4 mm, đốt
+    // r 3,6 mm, vòng 7,2/0,9 mm — hằng ở handMath) + tăng chi tiết: cầu
+    // 24×18 (trước 16×12), đốt lathe đầu bo tròn 20 mặt (trước cylinder
+    // đầu phẳng 12 mặt), vòng torus 12×40 (trước 8×24). Vẫn 3 geometry
+    // dùng chung, không thêm mesh/material/draw call.
     // GĐ3: tạo qua createHandAvatarParts (dùng chung cho tay thứ hai).
     const handAvatarMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
@@ -4907,15 +4914,25 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     });
     const handJointGeo = new THREE.SphereGeometry(
       HAND_JOINT_RADIUS_M / HAND_AVATAR_SCALE_M,
-      16,
-      12,
+      HAND_JOINT_SPHERE_WIDTH_SEGMENTS,
+      HAND_JOINT_SPHERE_HEIGHT_SEGMENTS,
     );
-    const handSegGeo = new THREE.CylinderGeometry(0.006, 0.006, 1, 12);
+    // Đốt lathe dài 1 đơn vị trục Y, bán kính HAND_SEG_RADIUS_M, hai đầu
+    // bo tròn (vòm chiếm 16% chiều dài mỗi đầu) — scale Y theo
+    // handAvatarSegmentLen như cylinder cũ, khe hở ở khớp giữ nguyên.
+    const handSegProfile: Array<[number, number]> = [
+      [-0.5, 0], [-0.47, 0.52], [-0.425, 0.82], [-0.375, 0.96], [-0.34, 1],
+      [0.34, 1], [0.375, 0.96], [0.425, 0.82], [0.47, 0.52], [0.5, 0],
+    ];
+    const handSegGeo = new THREE.LatheGeometry(
+      handSegProfile.map(([y, r]) => new THREE.Vector2(HAND_SEG_RADIUS_M * r, y)),
+      HAND_SEG_RADIAL_SEGMENTS,
+    );
     const handRingGeo = new THREE.TorusGeometry(
       HAND_JOINT_RING_RADIUS_M / HAND_AVATAR_SCALE_M,
       HAND_JOINT_RING_TUBE_M / HAND_AVATAR_SCALE_M,
-      8,
-      24,
+      HAND_JOINT_RING_RADIAL_SEGMENTS,
+      HAND_JOINT_RING_TUBULAR_SEGMENTS,
     );
     const handParts = createHandAvatarParts(handAvatarMat, handJointGeo, handSegGeo, handRingGeo);
     const handAvatarGroup = handParts.group;
@@ -10632,12 +10649,15 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           // Bật nguồn: tự động cắm sẵn 2 dây đèn + bật công tắc đèn.
           // Vòng 66 (C2): sáng/tắt do reconcile quyết (solveWiredCircuit),
           // handler không ghi isLampLit nữa.
-          onUpdateInstanceStateRef.current(lampInst.instanceId, {
-            isPoweredOn: true,
-          });
-          // Vòng 14 (1g) bước 3: bật nguồn thì cắm sẵn cả 2 dây đèn
-          // vào scene.circuitWires (tắt nguồn thì giữ dây như cũ).
+          // Làn E 12/12/2026 (lỗi chờ làn C mục 1): chỉ bật công tắc đèn
+          // khi BẬT PSU — tắt PSU không được tự bật lại công tắc đèn
+          // (trước đây ghi isPoweredOn:true vô điều kiện kể cả nextOn=false).
           if (nextOn) {
+            onUpdateInstanceStateRef.current(lampInst.instanceId, {
+              isPoweredOn: true,
+            });
+            // Vòng 14 (1g) bước 3: bật nguồn thì cắm sẵn cả 2 dây đèn
+            // vào scene.circuitWires (tắt nguồn thì giữ dây như cũ).
             plugLampWire('pos');
             plugLampWire('neg');
           }
@@ -12056,7 +12076,15 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       } else {
         target.set(d.midX ?? 0, BENCH_SURFACE_Y + 0.05, d.midZ ?? 0);
       }
-      const offset = new THREE.Vector3().subVectors(camera.position, target);
+      // 12/12/2026 (làn D): offset tính từ GOAL hiện tại (như
+      // handleHandViewportRotate), không từ camera.position đang damp
+      // λ=10 — tính từ camera.position thì mỗi khung goal chỉ đặt lại
+      // cách camera 1/factor, camera đuổi theo được ~28%/khung ở 30 fps
+      // nên tốc độ zoom thật chỉ ~0,83%/khung thay vì 3%/khung thiết kế
+      // (zoom 2 tay cảm giác gần như không chạy). Từ goal: factor áp
+      // đúng từng khung, damp λ=10 chỉ làm mượt.
+      const goalPos = cameraGoalPosRef.current ?? camera.position;
+      const offset = new THREE.Vector3().subVectors(goalPos, target);
       const next = dollyCameraOffset(
         { x: offset.x, y: offset.y, z: offset.z },
         1 / f,
@@ -19922,7 +19950,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   {t('vp.u.controlTitle', { name: activeAsset.name[lang] })}
                 </h3>
               </div>
-              <button
+              <button data-hand-clickable="device-control-close"
                 type="button"
                 onClick={() => setShowDeviceControlModal(false)}
                 className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-300 hover:text-white font-bold transition-colors cursor-pointer shrink-0 border border-white/10 text-xs"
@@ -19970,7 +19998,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   </p>
                 </div>
               </div>
-              <button
+              <button data-hand-clickable="warehouse-close"
                 type="button"
                 onClick={() => setIsWarehouseModalOpen(false)}
                 className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-300 hover:text-white font-bold transition-colors cursor-pointer border border-white/10 text-sm"
@@ -19989,7 +20017,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     {activeInstance.customLabel || activeAsset.name.vi}
                   </div>
                 </div>
-                <button
+                <button data-hand-clickable="warehouse-to-warehouse"
                   type="button"
                   onClick={() => {
                     const label = activeInstance.customLabel || activeAsset.name[lang];
@@ -20081,7 +20109,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
                       <div className="flex items-center gap-1.5 shrink-0">
                         {/* Nút Lấy lại bàn */}
-                        <button
+                        <button data-hand-clickable="warehouse-back-to-bench"
                           type="button"
                           onClick={() => {
                             onDropAssetIntoScene(item.assetId, [-0.60, 0, 0.05]);
@@ -20102,7 +20130,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         </button>
 
                         {/* Nút Xóa vĩnh viễn khỏi danh sách */}
-                        <button
+                        <button data-hand-clickable="warehouse-delete-item"
                           type="button"
                           onClick={() => {
                             setWarehouseItems((prev) => prev.filter((it) => it.id !== item.id));
@@ -20129,7 +20157,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             {/* Footer */}
             <div className="pt-3 border-t border-sky-400/20 flex items-center justify-between gap-2">
               {warehouseItems.length > 0 ? (
-                <button
+                <button data-hand-clickable="warehouse-clear-all"
                   type="button"
                   onClick={() => {
                     const count = warehouseItems.length;
@@ -20150,7 +20178,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 <div />
               )}
 
-              <button
+              <button data-hand-clickable="warehouse-close"
                 type="button"
                 onClick={() => setIsWarehouseModalOpen(false)}
                 className="px-4 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer border border-sky-400/50 shadow-sm transition-colors ml-auto"
