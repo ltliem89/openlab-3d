@@ -3,14 +3,19 @@
  * Guard phải FAIL khi chưa thao tác đúng và PASS chỉ khi có số đo thật.
  * Các bước kẹt vì thiếu asset (WF-10 b.1/b.3, WF-14 b.2/b.3, WF-15 b.1/b.2) phải FAIL
  * với lý do trung thực, KHÔNG pass giả — test khẳng định điều đó.
+ * Tiên quyết (guard ĐÚNG, fixture phải dựng đủ — không nới guard):
+ *  - WF-11 s2/s3 kiểm lại stack đun (Vòng 63, QĐ-36 §2.4): kiềng + lưới +
+ *    cốc trên lưới (y = 0,093 m) + đèn dưới vòng — fixture pass dùng heatingStack().
+ *  - WF-15 s3 kiểm tra lại bước 1 (Vòng 71 §2.6, Q2 KÝ (b) đk (2)): đủ 3 ống
+ *    mẫu (axit / nước cất / kiềm) — fixture pass dùng tube(2.9/7.0/11.5).
  * Chạy: npx tsx scripts/verify-wf09-wf15-guards.ts
  */
 import { EXPERIMENT_WORKFLOWS } from '../src/experiments/ExperimentWorkflows';
 import type { SceneInstance } from '../src/domain/types';
 
-function inst(assetId: string, state: Record<string, unknown> = {}, pos: [number, number, number] = [0, 0, 0]): SceneInstance {
+function inst(assetId: string, state: Record<string, unknown> = {}, pos: [number, number, number] = [0, 0, 0], idSuffix = ''): SceneInstance {
   return {
-    instanceId: 'test-' + assetId,
+    instanceId: 'test-' + assetId + idSuffix,
     assetId,
     assetVersion: '1.0.0',
     parentZone: 'bench-main',
@@ -47,6 +52,17 @@ const STW = 'OL3D-EQP-STW-0001';
 const GRD = 'OL3D-EQP-GRD-0001';
 const FLK = 'OL3D-EQP-FLK-0001';
 const PHM = 'OL3D-EQP-PHM-0001';
+const TUB = 'OL3D-EQP-TUB-0001';
+
+// Stack đun WF-11 đủ (V63 QĐ-36 §2.4): lưới + cốc y=0,093 + đèn dưới vòng.
+const heatingStack = (alcState: Record<string, unknown> = {}) => [
+  inst(BKR, {}, [0, 0.093, 0]),
+  inst(ALC, { ...alcState }, [0, 0, 0]),
+  inst(GRD, {}, [0, 0, 0]),
+];
+// 1 ống mẫu WF-15 (id duy nhất theo pH để đủ 3 ống cùng assetId TUB).
+const tube = (samplePh: number) => inst(TUB, { samplePh }, [0, 0, 0], `-ph${samplePh}`);
+const threeTubes = () => [tube(2.9), tube(7.0), tube(11.5)];
 
 console.log('--- WF-03 step 3: móc quả 50 g, F = 0,49 N ---');
 check('không có gì -> fail', guard('WF-03', 3, []).isPassed, false);
@@ -108,8 +124,9 @@ check('đủ stack (lưới + cốc y=0,093 + đèn dưới vòng 0,04 m) -> pas
 console.log('--- WF-11 step 2: châm lửa đèn cồn ---');
 check('không có gì -> fail', guard('WF-11', 2, []).isPassed, false);
 check('đèn chưa cháy -> fail', guard('WF-11', 2, [inst(ALC, { isFlameLit: false })]).isPassed, false);
-check('đèn cháy (isFlameLit) -> pass', guard('WF-11', 2, [inst(ALC, { isFlameLit: true })]).isPassed, true);
-check('đèn cháy (isHeating) -> pass', guard('WF-11', 2, [inst(ALC, { isHeating: true })]).isPassed, true);
+check('đèn cháy (isFlameLit) -> pass', guard('WF-11', 2, heatingStack({ isFlameLit: true })).isPassed, true);
+check('đèn cháy (isHeating) -> pass', guard('WF-11', 2, heatingStack({ isHeating: true })).isPassed, true);
+check('đèn cháy nhưng thiếu kiềng+lưới -> fail (V63 QĐ-36 §2.4: s2 kiểm lại stack)', guard('WF-11', 2, [inst(BKR, {}, [0, 0.093, 0]), inst(ALC, { isFlameLit: true }, [0, 0, 0])]).isPassed, false);
 check('asset lạ BRN-0001 -> fail', guard('WF-11', 2, [inst('OL3D-EQP-BRN-0001', { isFlameLit: true })]).isPassed, false);
 
 console.log('--- WF-11 step 3: sôi 100 °C sau ≥ 18 s đun thật ---');
@@ -119,7 +136,7 @@ check('đèn tắt, T=100 -> fail', guard('WF-11', 3, [inst(BKR), inst(THM, { te
 check('T=50, đèn cháy -> fail', guard('WF-11', 3, [inst(BKR), inst(THM, { temperatureC: 50, attachedToInstanceId: 'test-' + BKR, attachmentSlot: 'inside-vessel' }), inst(ALC, { isFlameLit: true }), inst(STW, { recordedTimeS: 22.5 })]).isPassed, false);
 check('T=100 nhưng không có bấm giờ (lỗ hổng pass-giả cũ) -> fail', guard('WF-11', 3, [inst(BKR), inst(THM, { temperatureC: 100, attachedToInstanceId: 'test-' + BKR, attachmentSlot: 'inside-vessel' }), inst(ALC, { isFlameLit: true })]).isPassed, false);
 check('T=100, bấm giờ chỉ 5 s (preset/bấm next) -> fail', guard('WF-11', 3, [inst(BKR), inst(THM, { temperatureC: 100, attachedToInstanceId: 'test-' + BKR, attachmentSlot: 'inside-vessel' }), inst(ALC, { isFlameLit: true }), inst(STW, { recordedTimeS: 5 })]).isPassed, false);
-const g113 = guard('WF-11', 3, [inst(BKR), inst(THM, { temperatureC: 100, attachedToInstanceId: 'test-' + BKR, attachmentSlot: 'inside-vessel' }), inst(ALC, { isFlameLit: true }), inst(STW, { recordedTimeS: 22.5 })]);
+const g113 = guard('WF-11', 3, [...heatingStack({ isFlameLit: true }), inst(THM, { temperatureC: 100, attachedToInstanceId: 'test-' + BKR, attachmentSlot: 'inside-vessel' }), inst(STW, { recordedTimeS: 22.5 })]);
 check('T=100, bấm giờ 22,5 s -> pass', g113.isPassed, true, g113.reasonVi);
 console.log(`    reason: ${g113.reasonVi}`);
 
@@ -146,11 +163,12 @@ check('PHM chưa chọn chế độ -> fail', guard('WF-15', 3, [inst(PHM)]).isP
 check('PHM ở chế độ V (không phải pH) -> fail', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'V', multimeterValue: 7.0 })]).isPassed, false);
 check('PHM chế độ pH, chưa có số đọc -> fail', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH' })]).isPassed, false);
 check('PHM pH=5,00 (không khớp mẫu) -> fail', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 5.0 })]).isPassed, false);
-const g153a = guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 2.9 })]);
+const g153a = guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 2.9 }), ...threeTubes()]);
 check('PHM pH=2,90 (Axit) -> pass', g153a.isPassed, true, g153a.reasonVi);
-check('PHM pH=7,00 (Nước cất) -> pass', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 7.0 })]).isPassed, true);
-check('PHM pH=11,50 (Kiềm) -> pass', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 11.5 })]).isPassed, true);
-check('PHM pH=7,04 (trong dung sai) -> pass', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 7.04 })]).isPassed, true);
+check('PHM pH=7,00 (Nước cất) -> pass', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 7.0 }), ...threeTubes()]).isPassed, true);
+check('PHM pH=11,50 (Kiềm) -> pass', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 11.5 }), ...threeTubes()]).isPassed, true);
+check('PHM pH=7,04 (trong dung sai) -> pass', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 7.04 }), ...threeTubes()]).isPassed, true);
+check('PHM pH=2,90 nhưng thiếu 3 ống mẫu -> fail (V71 §2.6 s3g: s3 kiểm tra lại bước 1)', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 2.9 })]).isPassed, false);
 check('PHM pH=7,06 (ngoài dung sai) -> fail', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 7.06 })]).isPassed, false);
 console.log(`    reason: ${g153a.reasonVi}`);
 
