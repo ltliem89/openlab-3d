@@ -129,6 +129,8 @@ export const STRINGS_VI = {
       on: 'Nơ-ron: BẬT',
       off: 'Nơ-ron: TẮT',
       short: 'Nơ-ron',
+      socraticOn: 'Bảng Socrates tự bật: BẬT',
+      socraticOff: 'Bảng Socrates tự bật: TẮT',
       legendLive: 'Nét liền đậm + xung chạy = nguyên nhân đang chạy thật',
       legendReady: 'Nét đứt = đủ đồ nhưng chưa bật',
       legendOff: 'Nét mờ = thiếu đồ',

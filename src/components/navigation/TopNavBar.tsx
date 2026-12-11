@@ -66,6 +66,9 @@ interface TopNavBarProps {
   isFullscreen?: boolean;
   isNeuralGuideEnabled?: boolean;
   onToggleNeuralGuide?: () => void;
+  // 11/12/2026 (lenh user): bang Socrates tu bat mac dinh TAT, bat trong Cai dat.
+  isSocraticAutoPopupEnabled?: boolean;
+  onToggleSocraticAutoPopup?: () => void;
   isHandCameraEnabled?: boolean;
   onToggleHandCamera?: () => void;
   // Round 15 (C): the teacher disabled the camera for the class
@@ -148,6 +151,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   isFullscreen = false,
   isNeuralGuideEnabled = true,
   onToggleNeuralGuide,
+  isSocraticAutoPopupEnabled = false,
+  onToggleSocraticAutoPopup,
   isHandCameraEnabled = false,
   onToggleHandCamera,
   isCameraDisabledByTeacher = false,
@@ -1048,6 +1053,12 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                     <button type="button" onClick={() => { setShowSettingsPopover(false); onToggleNeuralGuide(); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
                       <span aria-hidden="true">🧠</span>
                       <span>{isNeuralGuideEnabled ? t('nav.neural.on') : t('nav.neural.off')}</span>
+                    </button>
+                  )}
+                  {onToggleSocraticAutoPopup && (
+                    <button type="button" onClick={() => { setShowSettingsPopover(false); onToggleSocraticAutoPopup(); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
+                      <span aria-hidden="true">💬</span>
+                      <span>{isSocraticAutoPopupEnabled ? t('nav.neural.socraticOn') : t('nav.neural.socraticOff')}</span>
                     </button>
                   )}
                   {onToggleFullscreen && (

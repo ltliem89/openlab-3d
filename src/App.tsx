@@ -315,6 +315,17 @@ export default function App() {
   const [isNeuralGuideEnabled, setIsNeuralGuideEnabled] = useState<boolean>(
     () => neuralConnectionEngine.isGuideEnabled,
   );
+  // 11/12/2026 (lệnh user: thực tế, thực dụng): bảng Socrates KHÔNG tự
+  // bật chặn sau mỗi thao tác đo — mặc định TẮT, bật trong Cài đặt.
+  // App chỉ giữ khóa localStorage + phát event; engine (chunk lazy) đọc
+  // khóa khi nạp và nghe event khi đã nạp.
+  const [isSocraticAutoPopupEnabled, setIsSocraticAutoPopupEnabled] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('ol3d_socratic_auto_popup') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [showNeuralNetworkModal, setShowNeuralNetworkModal] = useState<boolean>(false);
   const [neuralModalTargetDeviceId, setNeuralModalTargetDeviceId] = useState<string | null>(null);
 
@@ -6846,6 +6857,19 @@ export default function App() {
         isGuideOpen={isStudentGuideOpen}
         isFullscreen={isViewportFullscreen}
         isNeuralGuideEnabled={isNeuralGuideEnabled}
+        isSocraticAutoPopupEnabled={isSocraticAutoPopupEnabled}
+        onToggleSocraticAutoPopup={() => {
+          const next = !isSocraticAutoPopupEnabled;
+          setIsSocraticAutoPopupEnabled(next);
+          try {
+            window.localStorage.setItem('ol3d_socratic_auto_popup', next ? 'true' : 'false');
+          } catch {
+            // Ignore in sandbox
+          }
+          window.dispatchEvent(
+            new CustomEvent('openlab:socratic-auto-popup-toggle', { detail: { enabled: next } }),
+          );
+        }}
         onToggleNeuralGuide={() => {
           const next = neuralConnectionEngine.toggleGuideEnabled();
           setIsNeuralGuideEnabled(next);

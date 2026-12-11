@@ -249,6 +249,10 @@ check(
 // --- (C) Trigger chỉ mở modal 1 lần ---
 console.log('-- (C) Chống kích hoạt lặp --');
 const scene = sceneNoTare();
+// 11/12/2026 (lệnh user): bảng Socrates mặc định KHÔNG tự bật; script
+// bật tường minh để kiểm đường mở modal khi user đã bật trong Cài đặt.
+check('mặc định tự bật Socrates TẮT', cognitiveNeuralEngine.socraticAutoPopupEnabled === false);
+cognitiveNeuralEngine.setSocraticAutoPopupEnabled(true);
 const socraticOpensBefore = dispatched.filter((e) => e.type === 'openlab:socratic-dialog-open').length;
 cognitiveNeuralEngine.syncSceneInstances(scene, assetsMap);
 const stateAfter1 = cognitiveNeuralEngine.getSocraticState();

@@ -144,7 +144,7 @@ import {
 } from '../hand-tracking/handRedockCheck';
 import type { HandRedockVerdict } from '../hand-tracking/handRedockCheck';
 // GĐ1 (Iron Man): tay ảo 3D dựng từ 21 landmark (khung xương chung với panel 2D).
-import { HAND_AVATAR_SCALE_M, HAND_DROP_GHOST_MS, HAND_JOINT_COLOR_HEX, HAND_JOINT_RADIUS_M, HAND_JOINT_RING_RADIUS_M, HAND_JOINT_RING_TUBE_M, HAND_LANDMARK_CONNECTIONS, HAND_SEGMENT_BROWN_PURPLE_HEX, HAND_SEGMENT_PURPLE_HEX, handAvatarColorHex, handAvatarScaleMForSpread, handAvatarSegmentColorHex, handAvatarSegmentLen, heldVisualTarget } from '../hand-tracking/handMath';
+import { HAND_AVATAR_SCALE_M, HAND_DROP_GHOST_MS, HAND_JOINT_COLOR_HEX, HAND_JOINT_RADIUS_M, HAND_JOINT_RING_RADIUS_M, HAND_JOINT_RING_TUBE_M, HAND_LANDMARK_CONNECTIONS, HAND_SEGMENT_BROWN_PURPLE_HEX, HAND_SEGMENT_PURPLE_HEX, handAvatarColorHex, handAvatarScaleMForSpread, handJointColorHex, handAvatarSegmentColorHex, handAvatarSegmentLen, heldVisualTarget } from '../hand-tracking/handMath';
 import type { BenchPoint, Landmark } from '../hand-tracking/handMath';
 import {
   findNearestHandTarget,
@@ -7726,6 +7726,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           if (handAvatar.group.visible) {
             // Vòng 46: cam khi chụm HOẶC cầm — chụm-trượt = cam nhạt, cầm được = cam đặc.
             handAvatar.material.color.setHex(handAvatarColorHex(hc.grabbing, hc.pinching));
+            // 11/12/2026 (user 22:49): khớp xanh → vàng khi bắt dính vật, buông về xanh.
+            handAvatar.jointMaterial.color.setHex(handJointColorHex(hc.grabbing));
             if (hc.point && hc.landmarks) {
               if (poseHandAvatar(handAvatar, hc.landmarks, hc.point, dt, hc.spreadScale)) needsMoreFrames = true;
             }
@@ -7917,6 +7919,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           if (handAvatar2.group.visible) {
             // Vòng 46: như tay 1 — cam nhạt khi tay 2 chụm-trượt, cam đặc khi tay 2 cầm.
             handAvatar2.material.color.setHex(handAvatarColorHex(hc.grabbing2, hc.pinching2));
+            handAvatar2.jointMaterial.color.setHex(handJointColorHex(hc.grabbing2));
             if (hc.point2 && hc.landmarks2) {
               if (poseHandAvatar(handAvatar2, hc.landmarks2, hc.point2, dt, hc.spreadScale2)) needsMoreFrames = true;
             }

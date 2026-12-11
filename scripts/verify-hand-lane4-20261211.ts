@@ -14,6 +14,8 @@ import {
   handAvatarColorHex,
   handAvatarScaleMForSpread,
   handAvatarSegmentColorHex,
+  handJointColorHex,
+  HAND_JOINT_HOLDING_COLOR_HEX,
   handAvatarSpreadScale,
   HAND_GRAB_RADIUS_M,
   HAND_JOINT_COLOR_HEX,
@@ -113,6 +115,10 @@ check(segColors.size === 2 && segColors.has(HAND_SEGMENT_PURPLE_HEX) &&
 check(handAvatarColorHex(false, false) === 0x38bdf8, 'vòng chưa chụm: xanh da trời');
 check(handAvatarColorHex(false, true) === 0xfcd34d, 'vòng chụm-trượt: cam nhạt');
 check(handAvatarColorHex(true, true) === 0xf59e0b, 'vòng đang cầm: cam đặc');
+// 11/12/2026 (user 22:49): khớp vàng khi bắt dính vật, buông/chụm-trượt xanh.
+check(HAND_JOINT_HOLDING_COLOR_HEX === 0xfacc15, 'khớp đang cầm: vàng 0xfacc15');
+check(handJointColorHex(true) === 0xfacc15, 'khớp bắt dính vật → vàng');
+check(handJointColorHex(false) === 0x38bdf8, 'khớp buông/chụm chưa cầm → xanh da trời');
 
 console.log('--- nối dây tĩnh ---');
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -120,6 +126,9 @@ const vp = fs.readFileSync(path.join(root, 'src/three-runtime/LabViewport3D.tsx'
 const panel = fs.readFileSync(
   path.join(root, 'src/components/hand-tracking/HandCameraPanel.tsx'), 'utf8');
 check(vp.includes('handAvatarScaleMForSpread(spreadScale)'), 'viewport pose chia độ xòe theo spreadScale');
+check(vp.includes('jointMaterial.color.setHex(handJointColorHex(hc.grabbing))')
+  && vp.includes('jointMaterial.color.setHex(handJointColorHex(hc.grabbing2))'),
+  'viewport đổi màu khớp theo trạng thái cầm cả hai tay');
 check(vp.includes('jointMaterial') && vp.includes('segmentMaterials'),
   'viewport có material khớp + đoạn riêng');
 check(panel.includes('spreadScale: resA?.spreadScale ?? 1') &&

@@ -845,7 +845,7 @@ async function main() {
     const shelfXsLine = appLines.findIndex((l) => l.includes('shelfXs='));
     check(shelfXsLine + 1 > 2784, 'App: prop shelfXs truyền SAU dòng :2784 (không dời địa chỉ chuẩn)', `dòng ${shelfXsLine + 1}`);
     const commitSlotLine = appLines.findIndex((l) => l.includes("case 'commit-slot':"));
-    check(commitSlotLine + 1 === 2821, "App: case 'commit-slot' vẫn ở dòng 2821 (net 0)", `dòng ${commitSlotLine + 1}`);
+    check(commitSlotLine + 1 === 2832, "App: case 'commit-slot' vẫn ở dòng 2832 (net 0)", `dòng ${commitSlotLine + 1}`);
     check(app.includes('attachmentSlot') && app.includes("'shelf'"), 'App: tính shelfXs từ scene.instances đã reconcile (filter slot shelf)');
     // benchMath: clampToBench có tùy chọn shelfZ.
     check(benchMath.includes('shelfZ'), 'benchMath: clampToBench có tùy chọn shelfZ (nới giới hạn sau tới mặt phẳng kệ)');

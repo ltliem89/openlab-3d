@@ -599,6 +599,15 @@ export function handAvatarColorHex(grabbing: boolean, pinching: boolean): number
   return HAND_JOINT_COLOR_HEX;
 }
 /**
+ * Màu khớp tròn — bổ sung 11/12/2026 (lệnh user 22:49): tay bắt dính
+ * thiết bị (đang cầm nắm vật) thì khớp xanh chuyển VÀNG rõ; buông ra về
+ * xanh da trời. Chụm chưa cầm được vật giữ xanh (chỉ vàng khi đã cầm).
+ */
+export const HAND_JOINT_HOLDING_COLOR_HEX = 0xfacc15;
+export function handJointColorHex(grabbing: boolean): number {
+  return grabbing ? HAND_JOINT_HOLDING_COLOR_HEX : HAND_JOINT_COLOR_HEX;
+}
+/**
  * Màu một đoạn nối (lóng/đốt) theo chỉ số trong HAND_LANDMARK_CONNECTIONS:
  * đoạn lòng bàn tay (nối cổ tay / nối ngang các MCP) = nâu tím; đoạn ngón
  * luân phiên tím → nâu tím → tím theo đốt để đọc rõ từng đốt. Chỉ số

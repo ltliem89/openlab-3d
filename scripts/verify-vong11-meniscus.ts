@@ -154,6 +154,8 @@ if (typeof (globalThis as unknown as { CustomEvent?: unknown }).CustomEvent === 
   };
 }
 const { cognitiveNeuralEngine } = await import('../src/domain/CognitiveNeuralEngine');
+// 11/12/2026: mặc định không tự bật Socrates; bật tường minh để kiểm đường mở modal.
+cognitiveNeuralEngine.setSocraticAutoPopupEnabled(true);
 
 function simulateConfirm(thetaDeg: number): { accepted: boolean; triggered: boolean } {
   const { deltaVolumeMl } = IsoGUMMetrologyEngine.calculateParallaxError(13.5, thetaDeg);

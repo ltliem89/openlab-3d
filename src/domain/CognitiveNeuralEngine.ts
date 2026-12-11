@@ -246,10 +246,35 @@ export class CognitiveNeuralEngine {
   // reload). Chống lặp tập trung ở tryTriggerMisconceptionOnce; các điểm
   // phát hiện chỉ gọi helper này, không tự chạm Set.
   private _firedMisconceptions: Set<string> = new Set();
+  // 11/12/2026 (lệnh user: thực tế, thực dụng): bảng Socrates KHÔNG tự
+  // bật chặn sau mỗi thao tác đo nữa — mặc định TẮT tự bật. Ai muốn mới
+  // bật trong Cài đặt (khóa ol3d_socratic_auto_popup). Phát hiện ngộ
+  // nhận vẫn ghi nhận (event cho log/chấm điểm) và guard workflow giữ
+  // nguyên; chỉ bỏ bảng hỏi đáp chặn màn hình.
+  private _socraticAutoPopupEnabled: boolean = false;
 
   constructor() {
     this._loadPreference();
     this._initLaws();
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('openlab:socratic-auto-popup-toggle', (e: Event) => {
+        const enabled = (e as CustomEvent<{ enabled?: boolean }>).detail?.enabled;
+        if (typeof enabled === 'boolean') this._socraticAutoPopupEnabled = enabled;
+      });
+    }
+  }
+
+  public get socraticAutoPopupEnabled(): boolean {
+    return this._socraticAutoPopupEnabled;
+  }
+
+  public setSocraticAutoPopupEnabled(enabled: boolean): void {
+    this._socraticAutoPopupEnabled = enabled;
+    try {
+      localStorage.setItem('ol3d_socratic_auto_popup', enabled ? 'true' : 'false');
+    } catch {
+      // Ignore in sandbox
+    }
   }
 
   private _loadPreference() {
@@ -260,8 +285,13 @@ export class CognitiveNeuralEngine {
       } else {
         this._isEpistemicLayerEnabled = false;
       }
+      // 11/12/2026: tự bật bảng Socrates mặc định TẮT (chỉ bật khi user
+      // đã chọn 'true' trong Cài đặt).
+      this._socraticAutoPopupEnabled =
+        localStorage.getItem('ol3d_socratic_auto_popup') === 'true';
     } catch {
       this._isEpistemicLayerEnabled = false;
+      this._socraticAutoPopupEnabled = false;
     }
   }
 
@@ -1031,7 +1061,12 @@ export class CognitiveNeuralEngine {
         new CustomEvent('openlab:misconception-triggered', { detail: { condition } }),
       );
     }
-    this.triggerSocraticMisconception(condition);
+    // 11/12/2026 (lệnh user): mặc định không tự mở bảng Socrates chặn
+    // thao tác đo; chỉ mở khi user đã bật trong Cài đặt. Ghi nhận ngộ
+    // nhận ở trên vẫn giữ nguyên cho log/chấm điểm.
+    if (this._socraticAutoPopupEnabled) {
+      this.triggerSocraticMisconception(condition);
+    }
     return true;
   }
 

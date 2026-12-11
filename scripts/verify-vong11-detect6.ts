@@ -104,6 +104,8 @@ const assetsMap = new Map<string, AssetDefinition>([
 
 console.log('== Vòng 11 (b.0) — helper tryTriggerMisconceptionOnce ==');
 {
+  // 11/12/2026: mặc định không tự bật Socrates; bật tường minh để kiểm đường mở modal.
+  cognitiveNeuralEngine.setSocraticAutoPopupEnabled(true);
   const first = cognitiveNeuralEngine.tryTriggerMisconceptionOnce('lamp_no_power');
   check('lần 1 trả true + mở modal đúng misconception', first === true
     && cognitiveNeuralEngine.getSocraticState().isOpen === true

@@ -466,7 +466,7 @@ async function main() {
       'GOAL.md "Vòng 1–41 + V42 + V43 + V44 + V45 + V46"',
     );
     check(goal.includes('88/88'), 'GOAL.md battery 88/88');
-    check(goal.includes('794.452 B'), 'GOAL.md chunk 794.452 B');
+    check(goal.includes('795.313 B'), 'GOAL.md chunk 795.313 B');
     check(goal.includes('script verify V45'), 'GOAL.md có mục V45 (script verify V45)');
     // ĐÍNH CHÍNH 2026-12-03 (triage battery V62): khóa "Đẩy Vòng 6–41 + V42 + … + V46"
     // lỗi thời — GOAL.md đã cập nhật qua V53+V54+V55 + "ĐẨY V6–V55 LÊN MAIN" lúc chốt V55.
@@ -477,8 +477,8 @@ async function main() {
     );
     const roadmap = fs.readFileSync('docs/implementation/HAND_ROADMAP_IRONMAN.md', 'utf-8');
     check(
-      roadmap.includes('88/88') && roadmap.includes('794.452 B'),
-      'Roadmap battery 88/88 + chunk 794.452 B',
+      roadmap.includes('88/88') && roadmap.includes('795.313 B'),
+      'Roadmap battery 88/88 + chunk 795.313 B',
     );
     check(
       roadmap.includes('(v2.5.0 + Vòng 1–41 + V42 + V43 + V44 + V45 + V46 + V47 + V48 + V49 + V50 + V51 + V52 + GĐ1–GĐ5'),

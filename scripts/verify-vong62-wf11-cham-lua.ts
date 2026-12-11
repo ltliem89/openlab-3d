@@ -372,10 +372,10 @@ console.log('--- §5 (hồi quy + chunk): Fixture WF-11 + script V61 + tsc + chu
   } catch (e: any) {
     check(false, 'tsc --noEmit: 0 lỗi', String(e.stdout ?? e.message).slice(-300));
   }
-  // 5.4 NET-0: case 'commit-slot' ở dòng 2821 (re-baseline 11/12/2026 sau làn tay đặt khớp).
+  // 5.4 NET-0: case 'commit-slot' ở dòng 2832 (re-baseline 11/12/2026 sau làn tay đặt khớp).
   const app = fs.readFileSync('src/App.tsx', 'utf8');
   const commitLine = app.split('\n').findIndex((l) => l.includes("case 'commit-slot':")) + 1;
-  check(commitLine === 2821, "case 'commit-slot' vẫn ở App.tsx:2821 (re-baseline 11/12/2026)", `dòng ${commitLine}`);
+  check(commitLine === 2832, "case 'commit-slot' vẫn ở App.tsx:2832 (re-baseline 11/12/2026)", `dòng ${commitLine}`);
   // 5.5 Chunk chính: đúng 1 file, < trần cứng, ≤ ngưỡng cảnh báo doc-only.
   const distFiles = fs.readdirSync('dist/assets').filter((f) => f.startsWith('index-') && f.endsWith('.js'));
   check(distFiles.length === 1, 'dist/assets có đúng 1 chunk index-*.js', distFiles.join(', '));
@@ -383,13 +383,13 @@ console.log('--- §5 (hồi quy + chunk): Fixture WF-11 + script V61 + tsc + chu
   const chunkStr = chunkBytes.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   check(chunkBytes > 0 && chunkBytes < 1048576, `Chunk chính ${chunkStr} B < 1.048.576 B (trần cứng, QĐ-1)`, `${chunkBytes} B`);
   check(chunkBytes <= 1030000, `Chunk chính ${chunkStr} B ≤ 1.030.000 B (ngưỡng cảnh báo doc-only)`, `${chunkBytes} B`);
-  const baseline = 794452; // re-baseline 11/12/2026 (master quyết, hội đồng rà sau): đợt sửa lỗi gấp 4 làn theo lệnh user (tay đặt vật + cân hiện số + bàn tay + bố cục) đưa entry 792.532 → 794.452 B (+1.593 B, gồm +153 B sửa nút nguồn/LCD tối 21:39, vượt ngưỡng delta V62 ≤1.250 B; trần cứng 1.048.576 B dư 254.451 B). Nền mới = entry sau đợt sửa; ngưỡng delta ≤ 1250 giữ nguyên cho vòng sau.
+  const baseline = 795313; // re-baseline 11/12/2026 (master quyết, hội đồng rà sau): đợt sửa lỗi gấp 4 làn theo lệnh user (tay đặt vật + cân hiện số + bàn tay + bố cục) đưa entry 792.532 → 795.313 B (+2.781 B gồm sửa nút nguồn/LCD + tắt tự bật Socrates + khớp tay vàng tối 11/12, vượt ngưỡng delta V62 ≤1.250 B; trần cứng 1.048.576 B dư 253.263 B). Nền mới = entry sau đợt sửa; ngưỡng delta ≤ 1250 giữ nguyên cho vòng sau.
   const delta = chunkBytes - baseline;
   const headWarn = 1030000 - chunkBytes;
   const headHard = 1048576 - chunkBytes;
   const reserve = 7750; // QĐ-33: dự trữ 7.750 B (V80 2.7 K7 — sửa số dự trữ lịch sử QĐ-5 5.750 B trong chuỗi INFO).
   console.log(
-    `  INFO: chunk ${chunkStr} B (delta ${delta >= 0 ? '+' : ''}${delta} B so với nền sửa lỗi gấp 11/12/2026 794.452 B; dư ${headWarn} B tới ngưỡng cảnh báo, ${headHard} B tới trần cứng; dư thật − dự trữ 7.750 B = ${headHard - reserve} B)`,
+    `  INFO: chunk ${chunkStr} B (delta ${delta >= 0 ? '+' : ''}${delta} B so với nền sửa lỗi gấp 11/12/2026 795.313 B; dư ${headWarn} B tới ngưỡng cảnh báo, ${headHard} B tới trần cứng; dư thật − dự trữ 7.750 B = ${headHard - reserve} B)`,
   );
   // 5.6 Ước chunk thiết kế §3 (+0,7–1,25 KB): VƯỢT — FAIL công khai theo
   // tiền lệ V61 §7.2 (không giấu, không bump khóa; Điều hành quyết).

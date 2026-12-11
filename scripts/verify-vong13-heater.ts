@@ -222,6 +222,8 @@ check('key cũ guard.wf11.s1f đã xoá khỏi cả 2 bảng',
 console.log('-- syncSceneInstances: heater_no_protection chỉ mở modal 1 lần --');
 {
   const scene: SceneInstance[] = [bkrAt(0, 0, 0), alcAt(0.1, 0)];
+  // 11/12/2026: mặc định không tự bật Socrates; bật tường minh để kiểm đường mở modal.
+  cognitiveNeuralEngine.setSocraticAutoPopupEnabled(true);
   cognitiveNeuralEngine.syncSceneInstances(scene, assetsMap);
   const stateAfter1 = cognitiveNeuralEngine.getSocraticState();
   check('sync lần 1 mở modal heater_no_protection',
