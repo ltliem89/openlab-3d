@@ -32,6 +32,19 @@ const expectedWorkflows = [
   'WF-11', 'WF-12', 'WF-13', 'WF-14', 'WF-15'
 ];
 
+// Một công thức hợp lệ: đúng 1 đoạn LaTeX $...$ (không rỗng, có dấu $ đóng)
+// ở ĐẦU chuỗi, sau đó chỉ còn chú thích chữ thường (không còn dấu $ nào).
+// WF-01 s2 có chú thích tiếng Việt sau công thức ($m_{\text{bi}}$ = khối lượng
+// cốc khô... — V68 §2.3, số catalog 96 g) nên kiểm tra cũ "cả chuỗi phải
+// bắt đầu VÀ kết thúc bằng $" không còn đúng; kiểm tra này vẫn bắt mọi
+// trường hợp không có LaTeX, $ không đóng, $$ rỗng, hoặc $ lạ trong chú thích.
+function isLatexFormatted(f: string): boolean {
+  if (!f.startsWith('$')) return false;
+  const close = f.indexOf('$', 1);
+  if (close <= 1) return false;
+  return !f.slice(close + 1).includes('$');
+}
+
 assert(Object.keys(EXPERIMENT_WORKFLOWS).length === 15, `Found exactly 15 workflows (got ${Object.keys(EXPERIMENT_WORKFLOWS).length})`);
 
 for (const wfId of expectedWorkflows) {
@@ -40,7 +53,7 @@ for (const wfId of expectedWorkflows) {
   if (wf) {
     assert(wf.steps.length >= 3, `${wfId}: "${wf.titleVi}" has ${wf.steps.length} pedagogical steps (>= 3)`);
     assert(wf.targetCompetenciesVi.length >= 2, `${wfId} specifies target competencies`);
-    assert(wf.steps.every(s => s.mathFormulaLatex.startsWith('$') && s.mathFormulaLatex.endsWith('$')), `${wfId} math formulas formatted in LaTeX`);
+    assert(wf.steps.every(s => isLatexFormatted(s.mathFormulaLatex)), `${wfId} math formulas formatted in LaTeX`);
   }
 }
 
@@ -77,6 +90,12 @@ assert(arRec.hasRecommendation, `AR Neural recommendation generated for Step ${a
 assert(arRec.mathFormulaLatex.length > 0, `AR formula: ${arRec.mathFormulaLatex}`);
 
 // 3. Testing Continuous Dynamical Solvers
+// Nhiệt: FluidThermalSolver.solveContinuous (tick theo thời gian) — còn.
+// Điện: CircuitSolver KHÔNG có solveContinuous (V78 §4.7 đã khóa có chủ
+// đích "CircuitSolver.solveContinuous vắng, FluidThermal còn") nên mạch
+// điện kiểm bằng API hiện tại CircuitSolver.solve (trạng thái dừng): cùng
+// kịch bản cũ (nguồn 12 V, dây đã cắm, công tắc đèn bật) thì đèn phải sáng.
+// KHÔNG thêm lại solveContinuous vào CircuitSolver.
 console.log('\n--- 3. Testing Continuous Solvers (solveContinuous) ---');
 const continuousThermal = FluidThermalSolver.solveContinuous({
   state: {
@@ -99,7 +118,8 @@ const continuousThermal = FluidThermalSolver.solveContinuous({
 assert(continuousThermal.derived.temperatureC > 25.0, `Thermal continuous step: temp rose from 25.0°C to ${continuousThermal.derived.temperatureC.toFixed(2)}°C`);
 assert(continuousThermal.derived.heatExchangeRateW > 0, `Heat exchange rate = ${continuousThermal.derived.heatExchangeRateW.toFixed(1)} W`);
 
-const continuousCircuit = CircuitSolver.solveContinuous({
+const steadyCircuit = CircuitSolver.solve({
+  instanceId: 'circuit-test-1',
   state: {
     isPoweredOn: true,
     lampSwitchOn: true,
@@ -110,10 +130,10 @@ const continuousCircuit = CircuitSolver.solveContinuous({
   topology: {
     cableDistanceM: 0.35,
   },
-}, 0.05); // 50ms step
+}); // trạng thái dừng — CircuitSolver không có tick liên tục (V78 §4.7)
 
-assert(continuousCircuit.derived.relativeIllumination > 0.0, `Bulb continuous heating: illumination rose to ${continuousCircuit.derived.relativeIllumination.toFixed(3)}`);
-assert(continuousCircuit.derived.isLampLit, `Bulb lit up under continuous voltage`);
+assert(steadyCircuit.derived.relativeIllumination > 0.0, `Bulb steady-state: illumination rose to ${steadyCircuit.derived.relativeIllumination.toFixed(3)}`);
+assert(steadyCircuit.derived.isLampLit, `Bulb lit up under steady voltage`);
 
 // 4. Testing SCORM 2004 & xAPI Packaging Engine
 console.log('\n--- 4. Testing SCORM 2004 & xAPI Packaging Engine ---');

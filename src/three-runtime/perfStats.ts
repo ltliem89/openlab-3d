@@ -71,14 +71,20 @@ export interface HandPerfStats {
    * 'holding' | 'gate-closed' | 'lost' | 'zoom-lock' |
    * 'freeze-both' | 'freeze-right' | 'freeze-left' |
    * 'not-open-both' | 'not-open-right' | 'not-open-left' |
-   * 'p-low' | 'slow'. Nhãn tiếng Việt ở HandCameraPanel (ROTATE_BLOCK_LABELS).
+   * 'p-low' | 'slow-degraded' | 'slow-stop'. Nhãn tiếng Việt ở HandCameraPanel (ROTATE_BLOCK_LABELS).
    */
   rotateDiagBlockReason: string | null;
-  /** Bộ đếm chẩn đoán trong phiên: lần vào intent / lần confirm / lần kill-switch G12 giết phiên / khung rotating có median > 50 ms. */
+  /** Bộ đếm chẩn đoán trong phiên: lần vào intent / lần confirm / lần dừng hẳn median > 60 ms / khung rotating có median > 50 ms (khung suy giảm). */
   rotateDiagIntentCount: number;
   rotateDiagConfirmCount: number;
   rotateDiagKillCount: number;
   rotateDiagSlowFrames: number;
+  /** V56-fix (đòn 2): P₀ hồ sơ tay ln(sRefPhải/sRefTrái) (null khi chưa đo hồ sơ trong phiên). */
+  rotateDiagProfileP0: number | null;
+  /** V56-fix (đòn 2): hồ sơ tay có valid (được áp dụng cho đường P) không. */
+  rotateDiagProfileValid: boolean;
+  /** V56-fix (đòn 1): hệ số suy giảm tốc độ xoay k hiện tại (1 = không suy giảm). */
+  rotateDiagSlowFactor: number;
 }
 
 export const handPerfStats: HandPerfStats = {
@@ -102,6 +108,9 @@ export const handPerfStats: HandPerfStats = {
   rotateDiagConfirmCount: 0,
   rotateDiagKillCount: 0,
   rotateDiagSlowFrames: 0,
+  rotateDiagProfileP0: null,
+  rotateDiagProfileValid: false,
+  rotateDiagSlowFactor: 1,
 };
 
 export function updateHandPerfStats(patch: Partial<HandPerfStats>): void {
@@ -129,6 +138,9 @@ export function resetHandPerfStats(): void {
   handPerfStats.rotateDiagConfirmCount = 0;
   handPerfStats.rotateDiagKillCount = 0;
   handPerfStats.rotateDiagSlowFrames = 0;
+  handPerfStats.rotateDiagProfileP0 = null;
+  handPerfStats.rotateDiagProfileValid = false;
+  handPerfStats.rotateDiagSlowFactor = 1;
 }
 
 /**

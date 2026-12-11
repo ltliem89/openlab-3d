@@ -7,6 +7,7 @@ import { IsoGUMMetrologyEngine } from '../core-physics/IsoGUMMetrologyEngine';
 import { ChemicalSolutionSolver } from '../scientific-solvers/ChemicalSolutionSolver';
 // Vòng 5 (B): giá trị mặc định cho tham số g của buildProceduralEquipmentGroup.
 import { STANDARD_GRAVITY_MPS2 } from './LabEnvironmentEngine';
+import { getProceduralBuilder } from './proceduralBuilderRegistry';
 
 /**
  * OPENLAB 3D — PROCEDURAL MULTI-PART PBR EQUIPMENT GENERATOR
@@ -42,7 +43,7 @@ function getContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function addContactShadow(group: THREE.Group, radiusX: number, radiusZ: number): void {
+export function addContactShadow(group: THREE.Group, radiusX: number, radiusZ: number): void {
   const geo = new THREE.PlaneGeometry(radiusX * 2.3, radiusZ * 2.3);
   geo.rotateX(-Math.PI / 2);
   const mat = new THREE.MeshBasicMaterial({
@@ -3564,6 +3565,30 @@ export function buildProceduralEquipmentGroup(
       tareBtnMesh.castShadow = true;
       frontDeckGroup.add(tareBtnMesh);
 
+      // 4C. Vòng 68 (QĐ-17 phương án A): nút nguồn cân thật. Vị trí/màu
+      // chốt ở M0-2 theo ảnh Scout thật của thư viện (nút tròn nhỏ góc
+      // trên-phải mặt điều khiển, phía trên phím Tare): cùng cột phải
+      // x = 0,046 như tare, y = +0,014 (trên hàng phím dưới). Màu slate
+      // đậm 0x334155 theo tông ký hiệu nguồn trên ảnh — không đỏ (tránh
+      // nhầm tare), đủ tương phản trên mặt trắng để học sinh nhìn thấy.
+      const powerBtnMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.024, 0.016, 0.005),
+        new THREE.MeshStandardMaterial({
+          color: 0x334155,
+          roughness: 0.35,
+          metalness: 0.1,
+        }),
+      );
+      powerBtnMesh.name = 'power_button_3d';
+      powerBtnMesh.userData = {
+        isPowerButton: true,
+        interactiveButton: 'balance-power',
+        tooltipText: 'Bấm nút nguồn cân điện tử',
+      };
+      powerBtnMesh.position.set(0.046, 0.014, 0.004);
+      powerBtnMesh.castShadow = true;
+      frontDeckGroup.add(powerBtnMesh);
+
       root.add(frontDeckGroup);
 
       // 5. Đĩa cân Inox hình chữ nhật bo tròn 4 góc & vát mép bóng mượt (`weighing_pan`) đúng chuẩn ảnh OHAUS Scout
@@ -3619,6 +3644,18 @@ export function buildProceduralEquipmentGroup(
       panMesh.receiveShadow = true;
       panGroup.add(panMesh);
       root.add(panGroup);
+
+      // Vòng 67 §2.4: mesh loadcell (cảm biến lực dưới đĩa — trước đây chỉ có
+      // hàm tính calculateLoadcellResponse, không có mesh). Exploded view:
+      // đĩa +60 mm, loadcell +30 mm (tỉ lệ 2:1 chốt QĐ-13), neo theo đĩa.
+      const loadcellMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.05, 0.012, 0.04),
+        lowerChassisMat,
+      );
+      loadcellMesh.name = 'loadcell';
+      loadcellMesh.position.set(0, 0.046, -0.026);
+      loadcellMesh.castShadow = true;
+      root.add(loadcellMesh);
 
       // 7. Measurement Anchor trên mặt đĩa cân
       const anchor = new THREE.Object3D();
@@ -4902,6 +4939,10 @@ export function buildProceduralEquipmentGroup(
         const sw = new THREE.Mesh(swGeo, swMat);
         sw.name = `switch_${idx + 1}`;
         sw.position.set(-0.01, 0.038, sz);
+        // Vòng 61 (tap-3D): mỗi rocker bật/tắt 1 tia (hành vi mới — user
+        // quyết "cả 3" Phiên 18 §7.1b). Tag để cả chuột (đường sub-part
+        // quang học) lẫn tay (registry tap-3D) đều tìm được từng rocker.
+        sw.userData = { opticalInteractiveAction: 'toggle-laser-beam', laserBeamIndex: idx };
         bodyGroup.add(sw);
       });
 
@@ -6373,6 +6414,9 @@ export function buildProceduralEquipmentGroup(
         new THREE.CylinderGeometry(0.030, 0.036, 0.046, 12),
         glassMat,
       );
+      // Vòng 61 (tap-3D): neo châm lửa = world position của thân đèn —
+      // đặt tên để registry tìm được (trước đây mesh không có tên).
+      glassReservoir.name = 'burner_glass_reservoir';
       glassReservoir.position.y = 0.023;
       glassReservoir.renderOrder = 4;
       bodyGroup.add(glassReservoir);
@@ -6556,6 +6600,13 @@ export function buildProceduralEquipmentGroup(
     }
 
     default: {
+      // Vòng 75 (B2): builder đăng ký từ chunk lazy (photogate) — giữ
+      // mã model ngoài chunk chính; chưa đăng ký thì hộp dự phòng.
+      const lazyBuilder = getProceduralBuilder(arch);
+      if (lazyBuilder) {
+        lazyBuilder.build(root, asset, isSoftwareGl, gravityMps2);
+        break;
+      }
       addContactShadow(root, 0.03, 0.03);
       const fallbackGroup = new THREE.Group();
       fallbackGroup.name = 'body';
@@ -7021,13 +7072,29 @@ export function buildProceduralEquipmentGroup(
       bodyGroup.add(buildOpticalRiderSaddle(chromeMat, darkAnodizedMat, brassMat, 0.071));
 
       // 2. Cylindrical Halogen Lamp Housing centered at OPTICAL_BENCH_AXIS_Y (0.095 m)
+      // Vòng 67 §2.4 (hướng (a) master chọn): vỏ thành ống hở đầu trong
+      // lamp_barrel_group (vỏ + vây + núm), trượt −X như ống tay áo khi
+      // exploded; t=0 không đổi hình. Xuyên cọc ≤ ~2 mm trên hành trình
+      // trượt được chấp nhận + ghi công khai (giao nhau tĩnh sẵn có cùng cỡ);
+      // không xuyên ổ dây/lỗ đồng thau/khe/đèn. Vành rear ring đứng yên với
+      // thân tại x=−0,046 (ngoài 0,024 khớp vỏ, lỗ trong ~0,016 khởi điểm).
+      const lampBarrelGroup = new THREE.Group();
+      lampBarrelGroup.name = 'lamp_barrel_group';
+      bodyGroup.add(lampBarrelGroup);
+
       const barrel = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.024, 0.024, 0.072, 24).rotateZ(Math.PI / 2),
-        lampHousingMat,
+        new THREE.CylinderGeometry(0.024, 0.024, 0.072, 24, 1, true).rotateZ(Math.PI / 2),
+        new THREE.MeshStandardMaterial({
+          color: 0x0f172a,
+          roughness: 0.48,
+          metalness: 0.55,
+          side: THREE.DoubleSide,
+        }),
       );
+      barrel.name = 'lamp_barrel';
       barrel.position.set(-0.010, OPTICAL_BENCH_AXIS_Y, 0);
       barrel.castShadow = true;
-      bodyGroup.add(barrel);
+      lampBarrelGroup.add(barrel);
 
       // Rear cooling fins + power cord entry (-X side)
       [-0.040, -0.034, -0.028].forEach((fx) => {
@@ -7036,8 +7103,17 @@ export function buildProceduralEquipmentGroup(
           darkAnodizedMat,
         );
         fin.position.set(fx, OPTICAL_BENCH_AXIS_Y, 0);
-        bodyGroup.add(fin);
+        lampBarrelGroup.add(fin);
       });
+
+      // Vành rear ring gắn thân (không trượt theo vỏ): đóng miệng ống khi t=0.
+      const rearRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.02, 0.004, 10, 28).rotateY(Math.PI / 2),
+        darkAnodizedMat,
+      );
+      rearRing.name = 'lamp_rear_ring';
+      rearRing.position.set(-0.046, OPTICAL_BENCH_AXIS_Y, 0);
+      bodyGroup.add(rearRing);
 
       const cordSocket = new THREE.Mesh(
         new THREE.CylinderGeometry(0.005, 0.006, 0.012, 12).rotateZ(Math.PI / 2),
@@ -7154,7 +7230,9 @@ export function buildProceduralEquipmentGroup(
       knobHitbox.userData.opticalInteractiveAction = 'cycle-lamp-beam-mode';
       knobGroup.add(knobHitbox);
 
-      bodyGroup.add(knobGroup);
+      // Vòng 67: núm trên vỏ → đi theo lamp_barrel_group khi exploded
+      // (anchor tap đọc world position nên tự đi theo).
+      lampBarrelGroup.add(knobGroup);
 
       // 3. Front Condenser Snout + Slit Aperture Holder (+X side, clickable to cycle beam mode)
       const snout = new THREE.Mesh(
@@ -8541,9 +8619,17 @@ export function applyInstanceStateToObject3D(
     const rawMass = instance.instanceState.measuredMassG ?? 0;
 
     const lcdNode = instanceRoot.getObjectByName('scale_display') as THREE.Mesh | undefined;
+    // Vòng 68 mục 7: LCD tối khi tắt nguồn. Bật lại → reset settling
+    // (lastTargetMass = undefined) để loadcell ổn định lại từ đầu như
+    // cân thật. Độ lún đĩa phía dưới giữ nguyên theo khối lượng.
+    const powered = instance.instanceState.isPoweredOn === true;
     let displayed: string;
     if (lcdNode) {
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (powered && lcdNode.userData.wasPowered === false) {
+        lcdNode.userData.lastTargetMass = undefined;
+      }
+      lcdNode.userData.wasPowered = powered;
       if (
         lcdNode.userData.lastTargetMass === undefined ||
         Math.abs(lcdNode.userData.lastTargetMass - rawMass) > 1e-4
@@ -8553,10 +8639,10 @@ export function applyInstanceStateToObject3D(
       }
       const elapsedSec = (now - (lcdNode.userData.changeTimestamp ?? now)) / 1000.0;
       const resp = IsoGUMMetrologyEngine.calculateLoadcellResponse(rawMass, elapsedSec, tare, 0.01);
-      displayed = resp.displayString;
+      displayed = powered ? resp.displayString : '';
     } else {
       const netMass = rawMass - tare;
-      displayed = (Math.abs(netMass) < 0.005 ? 0 : netMass).toFixed(2);
+      displayed = powered ? (Math.abs(netMass) < 0.005 ? 0 : netMass).toFixed(2) : '';
     }
     if (lcdNode && lcdNode.material instanceof THREE.MeshBasicMaterial) {
       if (lcdNode.userData.lastText !== displayed) {
@@ -8780,7 +8866,21 @@ export function applyInstanceStateToObject3D(
   if (arch === 'laser-source') {
     const beams = instanceRoot.getObjectByName('laser_beams');
     if (beams) {
-      beams.visible = instance.instanceState.isPoweredOn !== false;
+      // Vòng 61 (tap-3D): từng tia bật/tắt riêng theo laserBeamsOn (thứ tự
+      // con = thứ tự rocker switch_1/2/3: z −0,022 / 0 / +0,022). Mặc định
+      // cả 3 sáng — giữ nguyên hành vi cũ (cả nhóm sáng khi nguồn mở).
+      const beamsOn = instance.instanceState.laserBeamsOn ?? [true, true, true];
+      const powered = instance.instanceState.isPoweredOn !== false;
+      beams.children.forEach((b, i) => {
+        b.visible = powered && beamsOn[i] !== false;
+      });
+      beams.visible = powered && beamsOn.some((v) => v !== false);
+      // Vòng 61 (tap-3D): nghiêng rocker theo trạng thái từng tia — nguồn
+      // duy nhất là laserBeamsOn (sống qua rebuild; chuột + tay nhất quán).
+      [0, 1, 2].forEach((i) => {
+        const rocker = instanceRoot.getObjectByName(`switch_${i + 1}`);
+        if (rocker) rocker.rotation.x = beamsOn[i] !== false ? -0.12 : 0.12;
+      });
     }
   }
 
@@ -9066,9 +9166,10 @@ export function applyInstanceStateToObject3D(
 
   if (arch === 'frosted-f-object') {
     // Frosted F Object chỉ phát sáng rực rỡ khi đèn chiếu sáng thành công vào nó
-    const isLit = Boolean(
-      instance.instanceState.isLampLit ?? (instance.instanceState.isPoweredOn === true)
-    );
+    // Vòng 66 (C2): đọc thẳng isLampLit do reconcile ghi (luật A) — bỏ
+    // fallback isPoweredOn (trên F, isPoweredOn là bản sao isLampLit do
+    // reconcile ghi nên fallback không bao giờ đúng thêm trường hợp nào).
+    const isLit = instance.instanceState.isLampLit === true;
     const frontDisc = instanceRoot.getObjectByName('scale_display') as THREE.Mesh | undefined;
     if (
       frontDisc &&
@@ -9323,5 +9424,7 @@ export function applyInstanceStateToObject3D(
       lcd.material.needsUpdate = true;
     }
   }
-}
 
+  // Vòng 75 (B2): cập nhật live của builder lazy (photogate LED/LCD).
+  getProceduralBuilder(arch)?.applyState?.(instanceRoot, instance, asset);
+}

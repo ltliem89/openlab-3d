@@ -1,4 +1,4 @@
-import { MOCK_EQUIPMENT_ASSETS } from '../src/data/mockCatalog';
+import { MOCK_EQUIPMENT_ASSETS } from '../src/data/catalogAssets';
 import { MULTI_SOURCE_EQUIPMENT_DOSSIERS } from '../src/data/multiSourceEquipmentDossier';
 
 const missing = MOCK_EQUIPMENT_ASSETS.filter(a => !MULTI_SOURCE_EQUIPMENT_DOSSIERS[a.assetId]);

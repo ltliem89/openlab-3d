@@ -4,7 +4,7 @@ import { PHYSICAL_LAW_MAPPINGS } from '../src/domain/neuralConnectionEngine';
 import { EPISTEMIC_LAWS_PRESET, SOCRATIC_MISCONCEPTIONS_PRESET } from '../src/domain/cognitiveTopology';
 import { DEVICE_CONTROL_PROFILES } from '../src/device-control/DeviceControlProfilesData';
 import { EXPERIMENT_WORKFLOWS } from '../src/experiments/ExperimentWorkflows';
-import { equipmentRepository } from '../src/repositories/CatalogRepository';
+import { equipmentRepository, loadCatalogAssets } from '../src/repositories/CatalogRepository';
 // Vòng 8 (A7): MOCK_EXPERIMENTS đã tách sang catalogMeta (dynamic import ở app).
 import { MOCK_EXPERIMENTS } from '../src/data/catalogMeta';
 import { PHYSICS_FIDELITY_SPECS } from '../src/three-runtime/LabEnvironmentEngine';
@@ -39,6 +39,12 @@ function testKaTeX(label: string, raw: string): boolean {
 }
 
 console.log('=== 1. CHECKING NEURAL DEVICE NODES vs CATALOG ASSETS ===');
+// Vòng (b) tách catalog sang lazy: MOCK_EQUIPMENT_ASSETS chỉ nạp bằng
+// dynamic import (loadCatalogAssets) sau mount; trước khi nạp xong
+// equipmentRepository.list() trả rỗng — audit cũ đọc đồng bộ nên báo
+// thiếu toàn bộ 40 assetId + 2 specimen dù catalog đủ 56 asset.
+// Nạp thật rồi mới audit (đo ở probe: 56 asset, SLD m=66.25/V=24.54/rho=2.70).
+await loadCatalogAssets();
 const catalogAssets = new Set(equipmentRepository.list().map((a) => a.assetId));
 let missingAssets = 0;
 for (const node of NEURAL_DEVICE_NODES) {

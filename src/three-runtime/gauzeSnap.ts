@@ -279,6 +279,84 @@ export function findFreeBenchLanding(
   return null;
 }
 
+// =========================================================================
+// Vòng 73 (D-4) — Phán quyết làn photogate: dải X trống liên tục dài nhất
+// trong 1 dải Z rộng 0,15 m, khe hở 0,02 m quanh footprint vật khác.
+// Dải phán quyết: ≥ 1,00 m 'lane' / 0,80–1,00 'narrow' / < 0,80 'none'.
+// Vật đang cầm không tính là vật cản (P2-06 — nó sẽ đáp vào làn).
+// =========================================================================
+
+export interface BenchLaneVerdict {
+  longestM: number;
+  laneZM: number;
+  laneXRangeM: [number, number];
+  verdict: 'lane' | 'narrow' | 'none';
+}
+
+let lastBenchLaneVerdict: BenchLaneVerdict | null = null;
+
+export function getLastBenchLaneVerdict(): BenchLaneVerdict | null {
+  return lastBenchLaneVerdict;
+}
+
+export function benchFreeLanes(
+  instances: SceneInstance[],
+  resolveFootprint: ResolveFootprint | undefined,
+  resolveArchetype: (inst: SceneInstance) => string | undefined,
+  opts: { lengthM?: number; widthM?: number; heldInstanceId?: string | null } = {},
+): BenchLaneVerdict {
+  const widthM = opts.widthM ?? 0.15;
+  const lengthM = opts.lengthM ?? 1.0;
+  const none: BenchLaneVerdict = { longestM: 0, laneZM: 0, laneXRangeM: [0, 0], verdict: 'none' };
+  if (!resolveFootprint) {
+    lastBenchLaneVerdict = none;
+    return none;
+  }
+  const heldId = opts.heldInstanceId ?? null;
+  const obstacles: BenchObstacleM[] = [];
+  for (const other of instances) {
+    if (!other.visible) continue;
+    if (other.instanceState.attachmentSlot === 'shelf') continue;
+    if (heldId && (other.instanceId === heldId || other.instanceState.attachedToInstanceId === heldId)) continue;
+    const fp = footprintOf(other, resolveFootprint);
+    obstacles.push({
+      x: other.transform.positionM[0],
+      z: other.transform.positionM[2],
+      halfX: fp.halfX,
+      halfZ: fp.halfZ,
+    });
+  }
+  void resolveArchetype;
+  const X_MIN = -1.15;
+  const X_MAX = 1.15;
+  let best: BenchLaneVerdict = none;
+  for (let zi = 0; zi <= 14; zi++) {
+    const z = -0.35 + zi * 0.05;
+    const blocked: Array<[number, number]> = [];
+    for (const o of obstacles) {
+      if (Math.abs(o.z - z) >= o.halfZ + widthM / 2 + 0.02) continue;
+      blocked.push([
+        Math.max(X_MIN, o.x - o.halfX - 0.02),
+        Math.min(X_MAX, o.x + o.halfX + 0.02),
+      ]);
+    }
+    blocked.sort((a, b) => a[0] - b[0]);
+    let cursor = X_MIN;
+    for (const [b0, b1] of blocked) {
+      if (b0 > cursor && b0 - cursor > best.longestM) {
+        best = { longestM: b0 - cursor, laneZM: z, laneXRangeM: [cursor, b0], verdict: 'none' };
+      }
+      cursor = Math.max(cursor, b1);
+    }
+    if (X_MAX > cursor && X_MAX - cursor > best.longestM) {
+      best = { longestM: X_MAX - cursor, laneZM: z, laneXRangeM: [cursor, X_MAX], verdict: 'none' };
+    }
+  }
+  best.verdict = best.longestM >= lengthM ? 'lane' : best.longestM >= lengthM - 0.2 ? 'narrow' : 'none';
+  lastBenchLaneVerdict = best;
+  return best;
+}
+
 function footprintOf(
   inst: SceneInstance,
   resolveFootprint: ResolveFootprint,
@@ -363,7 +441,7 @@ export function resolveHandDropLanding(
   if (!resolveFootprint) return null;
   const idx = instances.findIndex((i) => i.instanceId === fallingInstanceId);
   if (idx < 0) return null;
-  return findFreeBenchLanding({
+  const landing = findFreeBenchLanding({
     originXZ,
     falling: footprintOf(instances[idx], resolveFootprint),
     obstacles: collectBenchObstacles(
@@ -373,6 +451,12 @@ export function resolveHandDropLanding(
       resolveFootprint,
     ),
   });
+  // Vòng 75: tâm máng photogate kẹp X ∈ [−0,60, +0,60] m (cùng luật
+  // chuột ở evaluateLabDockingTarget).
+  if (landing && resolveArchetype(instances[idx]) === 'inclined-track') {
+    return [Math.max(-0.6, Math.min(0.6, landing[0])), landing[1]];
+  }
+  return landing;
 }
 
 /**

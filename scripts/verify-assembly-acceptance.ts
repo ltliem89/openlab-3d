@@ -17,7 +17,7 @@ import {
   SceneInstance,
   ProceduralArchetype,
 } from '../src/domain/types';
-import { MOCK_EQUIPMENT_ASSETS } from '../src/data/mockCatalog';
+import { MOCK_EQUIPMENT_ASSETS } from '../src/data/catalogAssets';
 import { OPTICAL_LENS_SPECS } from '../src/three-runtime/ProceduralLabModels';
 
 interface TestResult {

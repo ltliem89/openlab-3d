@@ -1,4 +1,4 @@
-import { MOCK_EQUIPMENT_ASSETS } from '../src/data/mockCatalog';
+import { MOCK_EQUIPMENT_ASSETS } from '../src/data/catalogAssets';
 import fs from 'fs';
 
 const lib = JSON.parse(fs.readFileSync('./public/libraries3DLab/library-index.json', 'utf-8'));

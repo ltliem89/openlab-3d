@@ -59,6 +59,60 @@ export const HAND_LIMIT_Z_M = BENCH_HALF_DEPTH_M; // 0,4875
  */
 export const SHELF_Z_M = -0.45;
 export const SHELF_Y_M = 0.138;
+/**
+ * Vòng 73 (D-3): Y vật tầng 2 kệ = 0,138 + chiều cao hiển thị lớn nhất
+ * toàn catalog 0,1288 m (STD-0001, M0-2 đo lại lúc code) + khe 0,01 m
+ * = 0,2768 → 0,277. Mặt deck mesh 0,274 (LabEnvironmentEngine).
+ */
+export const SHELF_TIER2_Y_M = 0.277;
+/**
+ * Vòng 60 (khu vực chờ — Q2 chốt góc trước-phải, user duyệt 22:28 09/12):
+ * khay chờ 0,35 × 0,25 m ở góc trước-phải bàn, đo từ bản đồ bàn §2.8
+ * (V60-BAN-DO-BAN-28.md: 6 vật mặc định đều trên kệ Z −0,45, mặt bàn trống;
+ * 5 quy tắc §2.2-1 đạt). Biên phải/trước trùng BENCH_LIMIT_* (1,15/0,435)
+ * nên tâm vật trong khay luôn nằm trong giới hạn tâm bàn. Hướng dẫn giáo
+ * viên: học sinh thuận tay trái có thể thấy vị trí chờ khó hơn — độ lớn
+ * chưa đo, không tuyên bố.
+ */
+export const STAGING_X_MIN_M = 0.8;
+export const STAGING_X_MAX_M = 1.15;
+export const STAGING_Z_MIN_M = 0.185;
+export const STAGING_Z_MAX_M = 0.435;
+
+/** Điểm (x, z) có nằm trong hình chữ nhật khu chờ không (biên tính trong). */
+export function isStagingZoneM(x: number, z: number): boolean {
+  return (
+    x >= STAGING_X_MIN_M &&
+    x <= STAGING_X_MAX_M &&
+    z >= STAGING_Z_MIN_M &&
+    z <= STAGING_Z_MAX_M
+  );
+}
+
+/**
+ * Kẹp TÂM vật trong biên khay chờ: [X_MIN + halfX', X_MAX − halfX'] ×
+ * [Z_MIN + halfZ', Z_MAX − halfZ'] ("snap nhẹ" = kẹp biên, không snap lưới,
+ * không xếp lại). Khoảng kẹp rỗng theo một trục (vật sâu/rộng hơn khay,
+ * ví dụ LEV-0001 xoay 90° sâu 0,400 m > 0,25 m): tâm vật đặt tại tâm khay
+ * theo trục đó — không kẹp âm, không NaN (cùng mẫu limit âm của
+ * clampToBench). Làm tròn 3 chữ số thập phân (mm) như clampToBench.
+ */
+export function clampToStagingTray(
+  x: number,
+  z: number,
+  half: BenchHalfExtentM,
+): [number, number] {
+  const axis = (v: number, min: number, max: number, h: number): number => {
+    const lo = min + h;
+    const hi = max - h;
+    const c = lo > hi ? (min + max) / 2 : clamp(v, lo, hi);
+    return Number(c.toFixed(3));
+  };
+  return [
+    axis(x, STAGING_X_MIN_M, STAGING_X_MAX_M, half.halfX),
+    axis(z, STAGING_Z_MIN_M, STAGING_Z_MAX_M, half.halfZ),
+  ];
+}
 
 export interface BenchHalfExtentM {
   halfX: number;

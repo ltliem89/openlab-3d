@@ -117,12 +117,15 @@ console.log('\n--- [2] KIỂM ĐỊNH TRỤC LIÊN THÔNG ĐA MIỀN MultiPhysic
 
   // 2.1. Cụm Điện -> Nhiệt -> Thủy
   // Nguồn U = 24 V, Điện trở sấy R = 4 Ohm -> P = 144 W. Nước m = 50g = 0.05 kg
+  // Lane 4 (2026-12-11): heaterPresent: true khai báo có bếp điện trên
+  // bàn nên miền điện→nhiệt→thủy được bật (mặc định V74 vẫn đóng băng).
   bus.setElectroThermalFluidControls({
     voltageV: 24.0,
     circuitClosed: true,
     heaterResistanceOhms: 4.0,
     initialLiquidMassKg: 0.05,
     beakerRadiusM: 0.03,
+    heaterPresent: true,
   });
 
   const snap0 = bus.getSnapshot();

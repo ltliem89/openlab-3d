@@ -1,4 +1,4 @@
-import { MOCK_EQUIPMENT_ASSETS } from '../src/data/mockCatalog';
+import { MOCK_EQUIPMENT_ASSETS } from '../src/data/catalogAssets';
 import { MULTI_SOURCE_EQUIPMENT_DOSSIERS } from '../src/data/multiSourceEquipmentDossier';
 import { MICROSCOPE_SPECIMENS } from '../src/data/microscopeSpecimenCatalog';
 import fs from 'fs';

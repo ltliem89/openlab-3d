@@ -1,5 +1,5 @@
 import fs from 'fs';
-import { MOCK_EQUIPMENT_ASSETS } from '../src/data/mockCatalog';
+import { MOCK_EQUIPMENT_ASSETS } from '../src/data/catalogAssets';
 import { MULTI_SOURCE_EQUIPMENT_DOSSIERS } from '../src/data/multiSourceEquipmentDossier';
 import { MICROSCOPE_SPECIMENS, OBJECTIVE_SPECS } from '../src/data/microscopeSpecimenCatalog';
 import { 
@@ -758,9 +758,9 @@ p('');
 p('Tài liệu này được định dạng để các hệ thống AI (LLM Agent), parser tự động hoặc hệ thống CI/CD có thể tiêu thụ trực tiếp (Machine-readable) theo các quy ước:');
 p('');
 p('### 7.1. Định dạng Truy vấn CSDL Thiết bị (JSON Query Schema)');
-p('Mọi thiết bị trong OpenLab 3D đều có thể được trích xuất thành đối tượng JSON chuẩn bằng cách đọc tập tin `src/data/mockCatalog.ts` hoặc gọi Registry API:');
+p('Mọi thiết bị trong OpenLab 3D đều có thể được trích xuất thành đối tượng JSON chuẩn bằng cách đọc tập tin `src/data/catalogAssets.ts` hoặc gọi Registry API:');
 p('```typescript');
-p('import { MOCK_EQUIPMENT_ASSETS } from "openlab-3d/src/data/mockCatalog";');
+p('import { MOCK_EQUIPMENT_ASSETS } from "openlab-3d/src/data/catalogAssets";');
 p('const asset = MOCK_EQUIPMENT_ASSETS.find(a => a.assetId === "OL3D-EQP-BAL-0001");');
 p('```');
 p('');
