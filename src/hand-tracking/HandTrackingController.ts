@@ -122,22 +122,22 @@ export class HandTrackingController {
   async start(
     video: HTMLVideoElement,
     onFrame: (frame: HandFrame | null) => void,
-    onError: (messageVi: string) => void,
+    onError: (messageKey: string) => void,
     // Vòng 16 §6 (HAND-02): báo khi máy yếu phải hạ cấp (panel hiện ở dòng
     // trạng thái — không phải lỗi nên không dùng onError).
     // GĐ4: kind = 'cpu' (nấc CPU cũ) | 'ultra' (nấc cuối 240×180 + 15 Hz —
     // panel hiện toast "máy yếu" cho nấc này).
-    onDegraded?: (messageVi: string, kind?: 'cpu' | 'ultra') => void,
+    onDegraded?: (kind: 'cpu' | 'ultra') => void,
     // GĐ3 (Iron Man): báo khi cổng hiệu năng 2 tay đổi trạng thái (bật/tắt).
     // Chỉ phát khi đổi (edge-triggered) để panel không setState mỗi khung.
     onTwoHandsGate?: (enabled: boolean) => void,
   ): Promise<void> {
     if (!this.landmarker) {
-      onError('Chưa nạp được mô hình nhận diện bàn tay');
+      onError('layout.handModelNotLoaded');
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia) {
-      onError('Trình duyệt này không hỗ trợ camera');
+      onError('layout.handCameraUnsupported');
       return;
     }
     try {
@@ -153,7 +153,7 @@ export class HandTrackingController {
         audio: false,
       });
     } catch {
-      onError('Không mở được camera — hãy cho phép quyền camera rồi bấm lại');
+      onError('layout.handCameraOpenFailed');
       return;
     }
     this.video = video;
@@ -360,7 +360,7 @@ export class HandTrackingController {
    * hiệu năng + báo panel tắt 2 tay.
    */
   private async degradeToCpu(
-    onDegraded?: (messageVi: string, kind?: 'cpu' | 'ultra') => void,
+    onDegraded?: (kind: 'cpu' | 'ultra') => void,
   ): Promise<void> {
     if (this.degraded || this.recreating || !this.landmarker) return;
     this.recreating = true;
@@ -396,7 +396,7 @@ export class HandTrackingController {
       this.resolution = '320×240';
       this.inferenceSamples = [];
       updateHandPerfStats({ resolution: '320×240' });
-      onDegraded?.('Máy yếu — đã giảm chất lượng nhận diện (CPU, 320×240)', 'cpu');
+      onDegraded?.('cpu');
     } catch {
       // Tạo lại thất bại: giữ GPU như cũ, lần quyết định sau thử lại.
     } finally {
@@ -412,7 +412,7 @@ export class HandTrackingController {
    * yếu" (kind 'ultra') + dòng trạng thái như nấc CPU.
    */
   private async degradeToUltra(
-    onDegraded?: (messageVi: string, kind?: 'cpu' | 'ultra') => void,
+    onDegraded?: (kind: 'cpu' | 'ultra') => void,
   ): Promise<void> {
     if (this.ultraDegraded || this.recreating || !this.landmarker) return;
     this.recreating = true;
@@ -436,7 +436,7 @@ export class HandTrackingController {
       this.lastInferenceMs = 0;
       this.inferenceSamples = [];
       updateHandPerfStats({ resolution: '240×180' });
-      onDegraded?.('Máy yếu — đã giảm chất lượng nhận diện (240×180, 15 Hz)', 'ultra');
+      onDegraded?.('ultra');
     } finally {
       this.recreating = false;
     }

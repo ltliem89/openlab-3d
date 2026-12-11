@@ -1268,6 +1268,8 @@ export interface LabEventLogSummaryParams {
   v?: number;
   angle?: number;
   dv?: number;
+  /** Vòng 70 (D2): khóa phản hồi dụng cụ của tóm tắt log.instrumentFeedback. */
+  feedbackKey?: string;
 }
 
 export interface LabEventLog {
@@ -1301,6 +1303,15 @@ export const LAB_EVENT_VOLUME_READING_CONFIRMED = 'VOLUME_READING_CONFIRMED';
 // theo loại ngộ nhận (payload { condition }). Ghi 1 lần/mount nhờ
 // tryTriggerMisconceptionOnce (engine) nên log này không bị trùng.
 export const LAB_EVENT_MISCONCEPTION_TRIGGERED = 'MISCONCEPTION_TRIGGERED';
+
+// Vòng 70 (C-20 D1/D2): phân loại 2 loại phản hồi + ranh giới lần thử.
+// (a) GUIDE_HINT_SHOWN = gợi ý hướng dẫn khi kẹt (trừ điểm theo rubric);
+// (b) INSTRUMENT_FEEDBACK_SHOWN = phản hồi dụng cụ dạng chữ (0 điểm);
+// visual thuần không log. WORKFLOW_STARTED/STOPPED = ranh giới lần thử
+// cho gradeAccumulator (engine dispatch CustomEvent, viewport ghi log).
+export const LAB_EVENT_INSTRUMENT_FEEDBACK_SHOWN = 'INSTRUMENT_FEEDBACK_SHOWN';
+export const LAB_EVENT_WORKFLOW_STARTED = 'WORKFLOW_STARTED';
+export const LAB_EVENT_WORKFLOW_STOPPED = 'WORKFLOW_STOPPED';
 
 export function formatVietnamDateTime(date: Date = new Date()): {
   epochMs: number;
@@ -1956,11 +1967,11 @@ export function buildStandardLabRoomV2(
     displayShelfGroup.name = 'display_zone_shelf_group';
 
     const shelfW = 1.38; // Rộng 138 cm gọn gàng ở giữa mép sau bàn
-    const shelfH = 0.32; // Cao 32 cm thoáng rộng cho các dụng cụ cao
+    const shelfH = 0.45; // Vòng 73: cao 45 cm — chứa đỉnh vật tầng 2 (0,406 m)
     const shelfD = 0.076; // Siêu mỏng 7.6 cm sát mép sau, giải phóng tối đa diện tích bàn
     const shelfBackZ = -benchD / 2; // Sát mép sau bàn (-0.4875 m)
     const shelfCenterZ = shelfBackZ + shelfD / 2; // -0.450 m
-    const tierDeckLocalYs = [0.135]; // Duy nhất 1 tầng nâng cao (13.5 cm trên mặt bàn)
+    const tierDeckLocalYs = [0.135, 0.274]; // Vòng 73: 2 deck — vật tầng 1 tại 0,138, tầng 2 tại 0,277 (SHELF_TIER2_Y_M)
 
     // 1. Tấm kính sau lưng kệ: Kính mờ chân thật (Frosted Glass), trong suốt tinh tế
     const backFrostedGlassMat = new THREE.MeshPhysicalMaterial({

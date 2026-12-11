@@ -66,7 +66,20 @@ export class OpticsSolver {
     const warnings: string[] = [];
     const errors: string[] = [];
 
-    const isLightSourceActive = Boolean(state.isLampLit ?? state.isPoweredOn ?? false);
+    // Vòng 66 (C2, QĐ-29): nguồn sáng theo archetype — laser đọc
+    // laserBeamsOn (3 rocker V61, mặc định cả 3 bật như visual), các
+    // archetype quang học còn lại đọc thẳng isLampLit do reconcile ghi.
+    // Trước đây fallback isPoweredOn khiến laser tắt cả 3 tia vẫn báo
+    // rayCount = 3 trong inspector.
+    const arch = (input.archetype ?? '').toLowerCase();
+    const laserBeams = arch.includes('laser')
+      ? Array.isArray(state.laserBeamsOn)
+        ? state.laserBeamsOn
+        : [true, true, true]
+      : null;
+    const isLightSourceActive = laserBeams
+      ? laserBeams.some(Boolean)
+      : state.isLampLit === true;
     const incidentAngleDeg = Number(state.incidentAngleDeg ?? state.rayAngleDeg ?? 30.0);
     const n1 = Number(state.airRefractiveIndex ?? 1.00029); // Không khí
     const n2 = Number(state.refractiveIndex ?? 1.50); // Thủy tinh Crown tiêu chuẩn
@@ -195,7 +208,14 @@ export class OpticsSolver {
 
     // 3. Hiển thị tia sáng (Chỉ hiển thị khi có nguồn sáng thực)
     const isRayPathVisible = isLightSourceActive;
-    const rayCount = isLightSourceActive ? (state.beamMode === 'triple' ? 3 : 1) : 0;
+    // V66: laser đếm tia theo số rocker đang bật; còn lại như cũ.
+    const rayCount = laserBeams
+      ? laserBeams.filter(Boolean).length
+      : isLightSourceActive
+        ? state.beamMode === 'triple'
+          ? 3
+          : 1
+        : 0;
 
     let reasonVi = '';
     if (!isLightSourceActive) {

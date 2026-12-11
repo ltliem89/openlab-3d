@@ -215,6 +215,9 @@ export interface HtmlModuleInteractiveControlSpec {
   step: number;
   defaultValue: number;
   presets: HtmlModuleControlPreset[];
+  // Vòng 74 (§1.3 Đ-4): dụng cụ đo (nhiệt kế) chỉ-đọc — render không
+  // hiện slider ghi state, chỉ hiện số đọc thật.
+  readOnly?: boolean;
   canBeWeighedOnBalance?: boolean;
   canHoldLiquid?: boolean;
   canSubmergeInVessel?: boolean;
@@ -238,6 +241,7 @@ export function resolveDefaultModuleControls(
   let canSubmergeInVessel = false;
   let soundPhenomenon: LabSoundPhenomenonType = 'probe-measure';
   let presets: HtmlModuleControlPreset[] = [];
+  let readOnly = false;
 
   switch (resolvedArch) {
     case 'electronic-balance':
@@ -308,12 +312,10 @@ export function resolveDefaultModuleControls(
       canHoldLiquid = false;
       canSubmergeInVessel = true;
       soundPhenomenon = 'probe-measure';
-      presets = [
-        { label: '0.0 °C (Nước đá tan)', statePatch: { temperatureC: 0 } },
-        { label: '25.0 °C (Nhiệt độ phòng)', statePatch: { temperatureC: 25 } },
-        { label: '78.3 °C (Cồn sôi)', statePatch: { temperatureC: 78.3 } },
-        { label: '100.0 °C (Nước sôi)', statePatch: { temperatureC: 100 } },
-      ];
+      // Vòng 74 (§1.3 W-7 + Đ-4): nhiệt kế là dụng cụ đo — bỏ 4 preset
+      // ghi số đo giả (gồm 78,3 lệch C-3) và khóa slider ghi thẳng.
+      presets = [];
+      readOnly = true;
       break;
 
     case 'lever-balance-apparatus':
@@ -542,6 +544,7 @@ export function resolveDefaultModuleControls(
     step: userCtrl?.step ?? step,
     defaultValue: userCtrl?.defaultValue ?? defaultValue,
     presets: Array.isArray(userCtrl?.presets) && userCtrl.presets.length > 0 ? userCtrl.presets : presets,
+    readOnly: userCtrl?.readOnly ?? readOnly,
     canHoldLiquid: userCtrl?.canHoldLiquid ?? canHoldLiquid,
     canBeWeighedOnBalance: userCtrl?.canBeWeighedOnBalance ?? canBeWeighedOnBalance,
     canSubmergeInVessel: userCtrl?.canSubmergeInVessel ?? canSubmergeInVessel,

@@ -74,7 +74,8 @@ export type SynapseKind =
   | 'buoyancy_force'           // Lực đẩy Archimedes ngược chiều trọng lực
   | 'electromagnetic_induction'// Cảm ứng điện từ biến thiên từ thông
   | 'thermal_exchange'         // Truyền nhiệt đối lưu và dẫn nhiệt
-  | 'microscopy_dock';         // Gá mẫu soi vi thể trên bàn sa trượt
+  | 'microscopy_dock'          // Gá mẫu soi vi thể trên bàn sa trượt
+  | 'calibration_zero';        // Vòng 67: hiệu chuẩn 0 / trừ bì (self-loop tare, M0-4 ký Phiên 20)
 
 export interface NeuralSynapseEdge {
   id: string;
@@ -1586,6 +1587,30 @@ export const NEURAL_SYNAPSE_EDGES: NeuralSynapseEdge[] = [
     causalRule: 'Phóng đại vạch chia du xích 0.02mm của thước cặp để nhận biết vạch trùng chính xác',
     studentCausal: 'Dùng kính lúp soi vạch trùng trên thước kẹp → Đọc chuẩn xác 0.02 mm',
     experimentContext: 'Đọc vạch du xích thước cặp'
+  },
+  {
+    // Vòng 67 — cạnh 61: self-loop tare (M0-4 ký Phiên 20 §1.5)
+    id: 'SYN-BAL-TAR',
+    source: 'electronic-balance',
+    target: 'electronic-balance',
+    type: 'calibration_zero',
+    weight: 1.0,
+    signalSpeed: 2.0,
+    causalRule: 'Bấm phím TARE khi có vật trên đĩa → cân trừ khối lượng hiện tại khỏi số đọc → màn hình về 0,00 g; mọi lần cân sau đó là khối lượng tịnh',
+    studentCausal: 'Bấm TARE → cân trừ bì → màn hình về 0!',
+    experimentContext: 'WF-01'
+  },
+  {
+    // Vòng 67 — cạnh 62: đường đun WF-11 đèn cồn → cốc 250 ml (chữ theo QĐ-49, không mốc 0,10 m)
+    id: 'SYN-ALC-BKR',
+    source: 'alcohol-lamp',
+    target: 'beaker-250',
+    type: 'thermal_exchange',
+    weight: 1.0,
+    signalSpeed: 0.5,
+    causalRule: 'Đèn cồn cháy và solver nhiệt đang truyền nhiệt vào cốc (cốc ở trên lửa) → nước trong cốc nóng lên theo solver; cốc không ở trên lửa thì không nóng',
+    studentCausal: 'Đèn cháy + cốc để trên lửa → nước nóng lên!',
+    experimentContext: 'WF-11'
   }
 ];
 
@@ -1792,6 +1817,7 @@ export const SYNAPSE_META: Record<SynapseKind, { name: string; studentName: stri
   buoyancy_force:            { name: 'Lực đẩy Archimedes', studentName: 'Lực đẩy nước nâng lên', color: '#2dd4bf', dash: [3, 5] },
   electromagnetic_induction: { name: 'Cảm ứng điện từ', studentName: 'Nam châm tạo ra điện', color: '#facc15', dash: [6, 4] },
   thermal_exchange:          { name: 'Truyền nhiệt đối lưu', studentName: 'Đun nóng truyền nhiệt', color: '#f43f5e', dash: [5, 5] },
-  microscopy_dock:           { name: 'Gá vi thể hiển vi', studentName: 'Soi mẫu vật tế bào', color: '#4ade80' }
+  microscopy_dock:           { name: 'Gá vi thể hiển vi', studentName: 'Soi mẫu vật tế bào', color: '#4ade80' },
+  calibration_zero:          { name: 'Hiệu chuẩn 0 / Trừ bì', studentName: 'Bấm TARE trừ bì', color: '#38bdf8', dash: [3, 3] }
 };
 

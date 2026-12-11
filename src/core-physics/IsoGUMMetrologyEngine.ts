@@ -170,6 +170,17 @@ export const TT38_METROLOGY_CATALOG: Record<string, InstrumentMetrologySpec> = {
     symbol: 't',
     status: 'reported',
   },
+  // 12b. Timer cổng quang trong MÔ PHỎNG (Vòng 76): timer sim 1 ms của
+  // module photogateRun (V75) — ĐCNN 0,001 s. 'reported' vì chưa đối
+  // chiếu độ phân giải cổng quang thật của trường (Q6). Không đặt
+  // equipmentCodeTT38 (chưa có mã TT38 cho cổng quang sim).
+  PHOTOGATE_TIMER: {
+    leastCount: 0.001,
+    instrumentalError: 0,
+    unit: 's',
+    symbol: 't',
+    status: 'reported',
+  },
   // 13. Ray quang học 100 cm (Vòng 15 a.2): vạch chia 1 vạch/cm (nhãn mỗi
   // 5 cm), đọc vị trí d và d′ trên ray. 'reported' vì chưa có số liệu
   // thực nghiệm phòng lab.
@@ -715,6 +726,9 @@ export class IsoGUMMetrologyEngine {
    * U95(Δt) = 2·u_rand ≈ 0,26 s.
    * Ví dụ kiểm chứng: s = 0,50 m, Δt = 1,35 s → v = 0,37 m/s,
    * U(v) = 0,07 m/s → "v = 0,37 ± 0,07 m/s (k = 2)".
+   * Vòng 76: tham số tùy chọn thứ 4 uDistanceM là U95(s) của khoảng
+   * cách cổng quang (k = 2); đường cổng quang truyền U95(s) thật, đường
+   * đồng hồ bấm giây bỏ trống → U(s) = 0 như trước.
    * GIỚI HẠN (ghi rõ, không bịa): U(v) chỉ tính từ lượng tử tick — thời
    * gian phản ứng bấm tay của học sinh không có giá trị khả tín nên không
    * cộng vào. Trả null khi thiếu s/Δt, Δt ≤ 0, hoặc giá trị không hữu hạn.
@@ -723,6 +737,9 @@ export class IsoGUMMetrologyEngine {
     distanceM: number | null | undefined,
     deltaTimeS: number | null | undefined,
     uDeltaTimeS: number | null | undefined,
+    // Vòng 76: U95 của s (k = 2) — tùy chọn; null/thiếu → 0 (tương thích
+    // ngược với đường đồng hồ bấm giây, fixture V15 3 tham số giữ nguyên).
+    uDistanceM?: number | null,
   ): PropagatedUncertaintyResult | null {
     if (
       distanceM === null ||
@@ -740,7 +757,7 @@ export class IsoGUMMetrologyEngine {
     }
     const value = distanceM / deltaTimeS;
     const { expandedU95 } = IsoGUMMetrologyEngine.propagateUncertainty([
-      { partialDerivative: 1 / deltaTimeS, expandedU: 0 },
+      { partialDerivative: 1 / deltaTimeS, expandedU: uDistanceM ?? 0 },
       {
         partialDerivative: -distanceM / (deltaTimeS * deltaTimeS),
         expandedU: uDeltaTimeS,

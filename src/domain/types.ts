@@ -139,7 +139,9 @@ export type ProceduralArchetype =
   | 'plant-twig-leafy'
   | 'plant-twig-bare'
   | 'ph-indicator-strip'
-  | 'wire-gauze';
+  | 'wire-gauze'
+  | 'inclined-track'
+  | 'photogate-sensor';
 
 export interface QuantityValue {
   value: number;
@@ -360,6 +362,15 @@ export interface SceneInstance {
   instanceState: {
     tareOffsetG?: number;
     measuredMassG?: number;
+    /**
+     * Vòng 71 (§2.2) — Mực lỏng của cốc dock trên đĩa tại thời điểm bấm
+     * TARE (stamp do handler tare-balance ghi cùng lúc với tareOffsetG):
+     * guard WF-01 s4 so delta (baseLiquidLevelMl − stamp) để chứng minh
+     * đã rót SAU khi trừ bì. null = lần TARE gần nhất không có cốc dock
+     * trên đĩa (trừ bì sai vật) hoặc re-zero — guard fail s4e. Thiếu
+     * trường (chưa từng TARE) cũng fail s4e (C-09).
+     */
+    tareLiquidLevelMl?: number | null;
     baseLiquidLevelMl?: number;
     liquidLevelMl?: number;
     jawOpeningMm?: number;
@@ -410,6 +421,13 @@ export interface SceneInstance {
     lensProfileId?: 'conv_5' | 'conv_10' | 'conv_15' | 'div_10' | 'div_20' | 'flat_inf';
     focalLengthCm?: number; // +5, +10, +15, -10, -20, or 999999 for Infinity
     beamMode?: 'single' | 'double' | 'triple' | 'bundle' | 'divergent' | 'f_rays' | 'f-pattern';
+    /**
+     * Vòng 61 (tap-3D): 3 rocker đèn laser — mỗi rocker bật/tắt 1 tia
+     * (hành vi mới, user quyết "cả 3" Phiên 18 §7.1b). Mặc định
+     * [true, true, true] = giữ nguyên hành vi hiện tại (3 tia đều sáng khi
+     * nguồn mở); undefined = như mặc định (tương thích ngược).
+     */
+    laserBeamsOn?: [boolean, boolean, boolean];
     rayOffsetYCm?: number; // -2.6 to +2.6 cm vertical beam shift
     rayAngleDeg?: number; // -10 to +10 deg incident beam angle
     showPhotons?: boolean;
@@ -419,6 +437,23 @@ export interface SceneInstance {
     supplyVoltageV?: number;
     voltageSetting?: number; // Configured nominal DC output voltage on power supply (3.0 .. 12.0 V)
     isLampLit?: boolean; // Causal physical state: true only when circuit is closed + PSU on + lamp switch on + voltage >= 2.5V
+    /**
+     * Vòng 66 (C2, QĐ-29) — Trạng thái mạch điện thật do solveWiredCircuit
+     * (luật A) tính trong reconcile và ghi vào instanceState của các
+     * instance quang học + PSU + đui đèn. Inspector/solver phụ
+     * (CircuitSolver qua topology) và suy luận Ohm đọc các trường này
+     * thay vì suy từ công tắc. Tiền tố circuit* để không va khóa với
+     * derived của solver phụ (currentAmperes...).
+     */
+    circuitCurrentA?: number; // Dòng mạch chính (A); vòng đèn WF-05 kín thì dòng nhánh bóng
+    circuitVoltageV?: number; // Điện áp trên đèn OLP sau chia áp (V); đui đèn: U nhánh
+    circuitRelativeIllumination?: number; // Độ sáng tương đối 0..1 (kẹp 0,08..1,0 như CircuitSolver); không PSU: 1 khi sáng theo công tắc
+    circuitIsClosed?: boolean; // Backbone kín + PSU bật + không đoản mạch (luật A)
+    circuitLampConnected?: boolean; // Cả 2 cọc đèn nối dây hợp lệ (≤ 0,70 m)
+    circuitLampLoopClosed?: boolean; // Vòng đèn WF-05 kín qua K (luật A)
+    circuitCableDistanceM?: number; // Độ dài dây đèn dài nhất (m, đo cọc-đến-cọc); -1 = không có cặp PSU–đèn
+    circuitPsuOn?: boolean; // PSU đang bật theo luật A (isPoweredOn === true)
+    circuitResistanceOhms?: number; // R toàn mạch backbone RHE+RES (Ω, luật A)
     /**
      * Vòng 13 (1d) — Kết quả phân loại topology của đồng hồ đo (AMP/VOL) do
      * solveWiredCircuit tính trong reconcile và ghi vào instanceState.
@@ -473,9 +508,34 @@ export interface SceneInstance {
     projectedImageType?: 'real' | 'virtual' | 'infinity';
     screenDistanceCm?: number;
     attachedToInstanceId?: string | null;
+    /**
+     * Vòng 73 (D-1) — Ô lưới kệ của vật (một trong SHELF_GRID_XS) +
+     * tầng kệ; vắng mặt shelfTier = 1. Reconcile gán ở lần đầu và tôn
+     * trọng claim duy nhất (đóng băng slot — thêm/bớt vật không dời
+     * vật cũ). Xóa tại applySlotPatch + dock-apply khi rời kệ.
+     */
+    shelfSlotX?: number;
+    shelfTier?: 1 | 2;
+    /**
+     * Vòng 75 (B3, hợp đồng I-2) — Lượt đo photogate P1 trên instance
+     * máng TRK-0001: `photogateBreakTimeS` là t_A/t_B (giây kể từ thả,
+     * mốc mép trước) của lượt hiện tại; V76 đọc trường này để chấm.
+     * Lượt mới ghi đè lượt cũ trên instance; log đầy đủ giữ ở module
+     * photogateRun phía viewport. Không API nào đặt sẵn các trường này
+     * ngoài wiring lượt đo thật (chống bịa số).
+     */
+    photogateBreakTimeS?: { A?: number; B?: number };
+    photogateDeltaTS?: number;
+    photogateRunIndex?: number;
+    photogateRunPhase?: 'idle' | 'armed' | 'rolling' | 'done';
+    photogateLowFrame?: boolean;
+    /** Mốc performance.now() hết nháy LED sau break, theo cổng (hiển thị). */
+    /** Mốc tắt LED của chính cổng này (epoch ms, trên instance cổng). */
+    photogateLedUntilMs?: number;
     attachmentSlot?:
       | 'bench'
       | 'shelf'
+      | 'staging'
       | 'balance-pan'
       | 'inside-vessel'
       | 'dynamometer-hook'
@@ -483,7 +543,10 @@ export interface SceneInstance {
       | 'retort-clamp'
       | 'dispenser-outlet'
       | 'optical-bench-rail'
-      | 'on-gauze';
+      | 'on-gauze'
+      | 'photogate-notch-A'
+      | 'photogate-notch-B'
+      | 'photogate-hold';
     [key: string]: any;
   };
 }
@@ -663,7 +726,10 @@ export type PhysicalDockTargetSlot =
   | 'dispenser-outlet'
   | 'optical-bench-rail'
   | 'on-gauze'
-  | 'pour-liquid';
+  | 'pour-liquid'
+  | 'photogate-notch-A'
+  | 'photogate-notch-B'
+  | 'photogate-hold';
 
 export type AssemblyStateCode =
   | 'FREE'

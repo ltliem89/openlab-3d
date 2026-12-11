@@ -6,9 +6,17 @@
 import { SceneInstance } from '../domain/types';
 import { EXPERIMENT_WORKFLOWS, ExperimentWorkflowDefinition, WorkflowStepSpec } from './ExperimentWorkflows';
 import { neuralConnectionEngine } from '../domain/neuralConnectionEngine';
-import { MOCK_EQUIPMENT_ASSETS } from '../data/mockCatalog';
+import { MOCK_EQUIPMENT_ASSETS } from '../data/catalogAssets';
+// Vòng 62 (§2.2 điểm gắn 3, D-7): mỗi lần bắt đầu 1 workflow là 1 phiên đo
+// mới — reset bộ đếm chuột can thiệp về 0.
+import { startMouseInterventionSession } from './mouseIntervention';
+// Vòng 62 (D-1): mirror id workflow đang chạy cho chunk chính (xem activeWorkflowStore.ts).
+import { setActiveWorkflowId } from './activeWorkflowStore';
 
 // C-18/C-19 (Vòng 4): tra archetype thật trong catalog theo assetId.
+// Vòng (b): map xây lúc nạp module engine (engine ở chunk lazy LabViewport3D,
+// import tĩnh catalogAssets trực tiếp — dataset chỉ 1 bản trong chunk
+// catalogAssets, không qua barrel ./experiments).
 const ARCHETYPE_BY_ASSET_ID = new Map(
   MOCK_EQUIPMENT_ASSETS.map((a) => [a.assetId, a.geometry.proceduralArchetype]),
 );
@@ -114,7 +122,14 @@ export class ExperimentWorkflowEngine {
     this._workflowStartTime = Date.now();
     this._isCompleted = false;
     this._stepDwellTimeSeconds = 0;
+    // Vòng 62 (D-7): bắt đầu bài mới = phiên đo chuột mới (reset về 0).
+    startMouseInterventionSession(workflowId);
+    // Vòng 62 (D-1): mirror id cho chunk chính (App đọc, không import engine).
+    setActiveWorkflowId(workflowId);
 
+    // Vòng 70 (D2): viewport nghe sự kiện này để ghi WORKFLOW_STARTED
+    // (ranh giới lần thử cho gradeAccumulator) — dispatch đồng bộ tại
+    // đây nên STARTED vào nhật ký trước FAIL đầu tiên của lần thử mới.
     this._dispatchEngineEvent('openlab:workflow-started', {
       workflowId,
       firstStep: wf.steps[0] ?? null,
@@ -129,6 +144,8 @@ export class ExperimentWorkflowEngine {
     this._currentStepIndex = 1;
     this._completedStepIndices.clear();
     this._isCompleted = false;
+    // Vòng 62 (D-1): mirror id cho chunk chính (App đọc, không import engine).
+    setActiveWorkflowId(null);
 
     if (prevWfId) {
       this._dispatchEngineEvent('openlab:workflow-stopped', { workflowId: prevWfId });
@@ -255,7 +272,7 @@ export class ExperimentWorkflowEngine {
   /**
    * Cung cấp chỉ dẫn nơ-ron AR thời gian thực cho người học
    */
-  public getARNeuralRecommendation(instances: SceneInstance[]): ARNeuralRecommendation {
+  public getARNeuralRecommendation(instances: SceneInstance[], topology?: any): ARNeuralRecommendation {
     const step = this.getCurrentStep();
     if (!step) {
       return {
@@ -270,7 +287,7 @@ export class ExperimentWorkflowEngine {
       };
     }
 
-    const evalResult = step.validationGuard(instances);
+    const evalResult = step.validationGuard(instances, topology);
     const requiredArchetypes = step.requiredArchetypes;
     let sourceAssetId: string | undefined = undefined;
     let targetAssetId: string | undefined = undefined;

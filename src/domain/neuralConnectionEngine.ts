@@ -28,6 +28,9 @@ import {
 } from '../three-runtime/AssemblySystem';
 // Vòng 5 (B): trọng lượng P = m·g dùng g live từ kho môi trường.
 import { getGravityMps2 } from '../three-runtime/environmentStore';
+// Vòng 67: kiểu kết quả luật 3 trạng thái (type-only — engine không kéo
+// liveEdgeState vào chunk chính qua App; nơi gọi tính live rồi truyền vào).
+import type { LiveEdgeResult } from './liveEdgeState';
 
 export interface IntercomSignalPacket {
   id: string;
@@ -39,6 +42,12 @@ export interface IntercomSignalPacket {
   unit: string;
   labelVi: string;
   timestampMs: number;
+  // Vòng 66 (C2, QĐ-29): trạng thái mạch thật kèm tín hiệu VOLTAGE_VOLT
+  // (reconcile ghi circuit* vào instanceState PSU) — suy luận Ohm chỉ
+  // chạy khi circuitClosed === true, không suy từ "PSU đang bật" nữa.
+  circuitClosed?: boolean;
+  circuitCurrentA?: number;
+  circuitResistanceOhms?: number;
 }
 
 export interface ComputedCausalInference {
@@ -78,6 +87,21 @@ export interface CausalDeviceChecklist {
   isFullyOperational: boolean;
   missingPrerequisiteHint?: string;
   safetyReflexWarning?: string;
+}
+
+/** Vòng 67: 1 điều kiện đầu vào kèm trạng thái kích hoạt thật (N-4). */
+export interface StatefulSynapseLink extends ContextualSynapseLink {
+  /** Nguồn đầu vào đang phát/kích hoạt thật ở nhịp hiện tại. */
+  isSourceActive: boolean;
+  /** Lý do chưa kích hoạt (tiếng Việt, đọc được) khi đủ đồ nhưng chưa sống. */
+  missingStateHintVi?: string;
+}
+
+/** Vòng 67: checklist có trạng thái — isFullyOperational giữ nghĩa cũ. */
+export interface StatefulCausalChecklist extends Omit<CausalDeviceChecklist, 'dendritesInput'> {
+  dendritesInput: StatefulSynapseLink[];
+  /** Đủ đồ VÀ mọi nguồn đầu vào đang phát/kích hoạt thật. */
+  isFullyActive: boolean;
 }
 
 export interface CompatibleTargetCandidate {
@@ -202,6 +226,12 @@ export const PHYSICAL_LAW_MAPPINGS: Record<SynapseKind, {
     formula: '$M = M_{\\text{vat kinh}} \\times M_{\\text{thi kinh}}$',
     defaultSafety: 'Hạ vật kính sát tiêu bản bằng ốc sơ cấp khi nhìn nghiêng ngoài, sau đó mới nhìn vào thị kính vặn ốc vi cấp.',
   },
+  calibration_zero: {
+    actionVerb: 'Bấm TARE để trừ khối lượng bì',
+    lawName: 'Đo khối lượng tịnh: m_tịnh = m_tổng − m_bì',
+    formula: '$m_{\\text{tịnh}} = m_{\\text{tổng}} - m_{\\text{bì}}$',
+    defaultSafety: 'Chỉ bấm TARE khi vật trên đĩa đã đứng yên; bấm lúc đĩa đang rung sẽ trừ sai bì.',
+  },
 };
 
 /**
@@ -214,6 +244,9 @@ export class NeuralConnectionEngine {
   private _synapsesByAssetId: Map<string, { incoming: NeuralSynapseEdge[]; outgoing: NeuralSynapseEdge[] }> = new Map();
   private _activeSignals: Map<string, IntercomSignalPacket> = new Map();
   private _signalListeners: Set<(signals: IntercomSignalPacket[], inferences: ComputedCausalInference[]) => void> = new Set();
+  // Vòng 67: snapshot instance của nhịp sync gần nhất — modal tự đăng ký bus
+  // và đọc snapshot này để tính cạnh LIVE, không cần App truyền tín hiệu xuống.
+  private _lastInstances: SceneInstance[] = [];
 
   constructor() {
     this._loadGuidePreference();
@@ -248,6 +281,7 @@ export class NeuralConnectionEngine {
     assetsMap: Map<string, AssetDefinition>,
   ): { signals: IntercomSignalPacket[]; inferences: ComputedCausalInference[] } {
     this._activeSignals.clear();
+    this._lastInstances = allInstances;
     const now = Date.now();
 
     for (const inst of allInstances) {
@@ -318,6 +352,10 @@ export class NeuralConnectionEngine {
         const isOn = Boolean(st.isPoweredOn ?? st.powerOn ?? false);
         const volts = isOn ? Number(st.supplyVoltageV ?? st.voltageSetting ?? st.voltageV ?? st.outputVoltageV ?? 6) : 0;
         if (volts > 0) {
+          // Vòng 66 (C2): kèm trạng thái mạch thật — mạch kín khi backbone
+          // kín hoặc vòng đèn WF-05 (K-loop) kín, đều do luật A quyết.
+          const circuitClosed =
+            st.circuitIsClosed === true || st.circuitLampLoopClosed === true;
           this._activeSignals.set(`${inst.instanceId}:VOLTAGE_VOLT`, {
             id: `${inst.instanceId}:VOLTAGE_VOLT`,
             sourceInstanceId: inst.instanceId,
@@ -328,14 +366,42 @@ export class NeuralConnectionEngine {
             unit: 'V',
             labelVi: `Nguồn điện cấp U = ${volts.toFixed(1)} V`,
             timestampMs: now,
+            circuitClosed,
+            circuitCurrentA:
+              typeof st.circuitCurrentA === 'number' ? st.circuitCurrentA : 0,
+            circuitResistanceOhms:
+              typeof st.circuitResistanceOhms === 'number'
+                ? st.circuitResistanceOhms
+                : 0,
           });
         }
       }
 
       // 5. Đèn Laser / Đèn chiếu sáng quang học phát tín hiệu LIGHT_RAY
-      if (inst.assetId === 'OL3D-EQP-LSR-0001' || inst.assetId === 'OL3D-EQP-OLP-0001') {
-        const isLit = Boolean(st.isLampLit ?? st.isLaserOn ?? st.isLightOn ?? st.isPoweredOn ?? false);
-        if (isLit) {
+      // Vòng 66 (C2, QĐ-29): laser đọc laserBeamsOn (3 rocker V61) — trước
+      // đây rơi xuống isPoweredOn nên tắt cả 3 tia vẫn báo phát tia; đèn
+      // OLP đọc thẳng isLampLit do reconcile ghi, bỏ mọi fallback công tắc.
+      if (inst.assetId === 'OL3D-EQP-LSR-0001') {
+        const beams = Array.isArray(st.laserBeamsOn)
+          ? st.laserBeamsOn
+          : [true, true, true];
+        const onCount = beams.filter(Boolean).length;
+        if (onCount > 0) {
+          this._activeSignals.set(`${inst.instanceId}:LIGHT_RAY`, {
+            id: `${inst.instanceId}:LIGHT_RAY`,
+            sourceInstanceId: inst.instanceId,
+            sourceAssetId: inst.assetId,
+            sourceNameVi: nameVi,
+            signalType: 'LIGHT_RAY',
+            value: onCount,
+            unit: 'beam',
+            labelVi: `Đang phát ${onCount} tia sáng chuẩn trực`,
+            timestampMs: now,
+          });
+        }
+      }
+      if (inst.assetId === 'OL3D-EQP-OLP-0001') {
+        if (st.isLampLit === true) {
           this._activeSignals.set(`${inst.instanceId}:LIGHT_RAY`, {
             id: `${inst.instanceId}:LIGHT_RAY`,
             sourceInstanceId: inst.instanceId,
@@ -378,6 +444,11 @@ export class NeuralConnectionEngine {
 
   public getActiveSignals(): IntercomSignalPacket[] {
     return Array.from(this._activeSignals.values());
+  }
+
+  /** Vòng 67: instance của nhịp sync gần nhất (modal tính cạnh LIVE từ đây). */
+  public getLastSyncedInstances(): SceneInstance[] {
+    return this._lastInstances;
   }
 
   /**
@@ -426,14 +497,22 @@ export class NeuralConnectionEngine {
     }
 
     // Suy luận 3: Mạch điện tương tác (Hộp nguồn -> Phụ tải)
-    if (voltSig) {
+    // Vòng 66 (C2, QĐ-29): chỉ suy luận Ohm khi mạch THẬT SỰ kín (luật A)
+    // — trước đây PSU bật là suy luận "nối liền" kể cả khi chưa cắm dây
+    // (V-7). Hiện cả U và I thật; R chỉ hiện khi đồng bộ được từ luật A.
+    if (voltSig && voltSig.circuitClosed === true) {
+      const currentA = voltSig.circuitCurrentA ?? 0;
+      const resistanceOhms = voltSig.circuitResistanceOhms ?? 0;
       inferences.push({
         id: 'causal-ohm-circuit',
         titleVi: 'Mạch điện liên kết: Định luật Ohm',
         formulaLatex: '$I = \\frac{U}{R}$',
-        computedValueText: `Hiệu điện thế cấp U = ${voltSig.value.toFixed(1)} V (Đủ ngưỡng nuôi phụ tải)`,
+        computedValueText:
+          resistanceOhms > 0
+            ? `U = ${voltSig.value.toFixed(1)} V | I = ${currentA.toFixed(2)} A (I = U/R, R = ${resistanceOhms.toFixed(1)} Ω)`
+            : `U = ${voltSig.value.toFixed(1)} V | I = ${currentA.toFixed(2)} A`,
         participatingAssetIds: [voltSig.sourceAssetId],
-        explanationVi: `${voltSig.sourceNameVi} đang phát tín hiệu điện áp U sang các thiết bị tiêu thụ và đồng hồ đo nối liền.`,
+        explanationVi: `${voltSig.sourceNameVi} đang cấp điện qua mạch kín tới các thiết bị tiêu thụ và đồng hồ đo nối liền.`,
       });
     }
 
@@ -716,6 +795,36 @@ export class NeuralConnectionEngine {
       isFullyOperational,
       missingPrerequisiteHint,
     };
+  }
+
+  /**
+   * Vòng 67 (N-4): checklist kèm trạng thái kích hoạt thật từng đầu vào.
+   * `isFullyOperational` giữ nguyên nghĩa cũ (đủ đồ trên bàn);
+   * `isFullyActive` = đủ đồ VÀ mọi nguồn đầu vào đang phát/kích hoạt thật.
+   * Không đổi `getCausalChecklist` cũ (DeviceControlInspector đang dùng).
+   */
+  public getCausalChecklistWithState(
+    instance: SceneInstance,
+    allInstances: SceneInstance[],
+    assetsMap: Map<string, AssetDefinition>,
+    liveResult: LiveEdgeResult,
+  ): StatefulCausalChecklist {
+    const base = this.getCausalChecklist(instance, allInstances, assetsMap);
+    const result = liveResult;
+
+    const dendritesInput: StatefulSynapseLink[] = base.dendritesInput.map((d) => {
+      const isSourceActive = result.live.has(d.synapseId);
+      // Gợi ý do liveEdgeState tính (kể cả cạnh điện LIVE mà mạch chưa kín).
+      const missingStateHintVi = d.isSatisfiedOnTable
+        ? result.hintByEdgeId.get(d.synapseId)
+        : undefined;
+      return { ...d, isSourceActive, missingStateHintVi };
+    });
+
+    const isFullyActive =
+      base.isFullyOperational && dendritesInput.every((d) => d.isSourceActive);
+
+    return { ...base, dendritesInput, isFullyActive };
   }
 
   /**

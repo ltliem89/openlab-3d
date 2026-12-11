@@ -70,6 +70,27 @@ export const VESSEL_CROSS_SECTION_AREAS_M2: Record<string, number> = {
   'test-tube': 2.011e-4,          // D_trong = 16 mm -> r = 8 mm
 };
 
+/**
+ * Vòng 66 (C2, QĐ-44): hằng số mô hình nhiệt ngọn lửa DÙNG CHUNG cho
+ * solve() (inspector — trạng thái dừng) và solveContinuous() (tick —
+ * động học). Mô hình tick là sự thật (số C1 QĐ-48/49/50 dựa trên nó);
+ * trước đây solve() dùng bộ số riêng (197,95 W / hA 1,85 / suy giảm
+ * tuyến tính) nên inspector báo 78,5 °C trong khi tick dừng ở ~62,9 °C
+ * tại d = 5 cm. Cấm đổi các hằng số này để "khớp" solve() cũ.
+ */
+export const FLAME_POWER_MAX_W = 250.0; // Công suất đèn cồn
+export const FLAME_HEAT_LOSS_HA_WK = 1.65; // W/K — tổn hao đối lưu & bức xạ khi gia nhiệt
+export const FLAME_COUPLING_RANGE_M = 0.10; // Tầm ghép nhiệt tối đa (m)
+
+/** Công suất hữu ích ngọn lửa tại khoảng cách d (suy giảm bậc hai theo độ gần). */
+export function flameUsefulPowerW(
+  distanceM: number,
+  flamePowerMaxW: number = FLAME_POWER_MAX_W,
+): number {
+  const proximityFactor = Math.max(0, 1.0 - distanceM / FLAME_COUPLING_RANGE_M);
+  return flamePowerMaxW * (proximityFactor * proximityFactor);
+}
+
 export class FluidThermalSolver {
   public static readonly SOLVER_ID = 'FLUID-THERMAL-SOLVER-V1';
   public static readonly VERSION = '2.1.0';
@@ -140,15 +161,15 @@ export class FluidThermalSolver {
 
     if (isCoupledToHeatSource) {
       isHeatingActive = true;
-      // Công suất ngọn lửa đèn cồn hữu ích (mặc định 197.95 W ở khoảng cách gần để đạt trạng thái dừng chuẩn 78.5°C khi d = 5cm)
-      const baseFlamePowerW = Number(state.flamePowerWatts ?? 197.95);
-      const usefulPowerW = baseFlamePowerW * Math.max(0.2, 1.0 - distanceToHeatSourceM / 0.10);
+      // Vòng 66 (QĐ-44): trạng thái dừng tính từ CÙNG mô hình tick
+      // (flameUsefulPowerW + FLAME_HEAT_LOSS_HA_WK) — inspector và tick
+      // cho cùng một số tại cùng đầu vào.
+      const usefulPowerW = flameUsefulPowerW(distanceToHeatSourceM);
       heatExchangeRateW = usefulPowerW;
-      
+
       // Nhiệt độ đạt trạng thái dừng khi công suất cấp bằng công suất tản nhiệt Newton:
       // P_net = P_in - hA*(T - T_air) = 0 => T_ss = T_air + P_in / hA
-      const hA = 1.85; // W/K
-      const theoreticalSteadyTempC = tAir + usefulPowerW / hA;
+      const theoreticalSteadyTempC = tAir + usefulPowerW / FLAME_HEAT_LOSS_HA_WK;
       temperatureC = Math.min(boilingPointC, theoreticalSteadyTempC);
 
       if (temperatureC >= boilingPointC - 0.1) {
@@ -302,13 +323,11 @@ export class FluidThermalSolver {
 
     if (isCoupledToHeatSource) {
       isHeatingActive = true;
-      const P_flameMaxW = 250.0; // Công suất đèn cồn
-      const proximityFactor = Math.max(0, 1.0 - distanceToHeatSourceM / 0.10);
-      const usefulHeatPowerW = P_flameMaxW * (proximityFactor * proximityFactor);
+      // Vòng 66 (QĐ-44): hằng số dùng chung với solve() — số tick không đổi.
+      const usefulHeatPowerW = flameUsefulPowerW(distanceToHeatSourceM);
 
       // Tổn hao đối lưu & bức xạ qua thành và mặt thoáng
-      const hA = 1.65; // W/K
-      const heatLossW = hA * Math.max(0, currentTempC - tAir);
+      const heatLossW = FLAME_HEAT_LOSS_HA_WK * Math.max(0, currentTempC - tAir);
       const netPowerW = usefulHeatPowerW - heatLossW;
       heatExchangeRateW = netPowerW;
 

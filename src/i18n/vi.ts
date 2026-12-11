@@ -129,6 +129,9 @@ export const STRINGS_VI = {
       on: 'Nơ-ron: BẬT',
       off: 'Nơ-ron: TẮT',
       short: 'Nơ-ron',
+      legendLive: 'Nét liền đậm + xung chạy = nguyên nhân đang chạy thật',
+      legendReady: 'Nét đứt = đủ đồ nhưng chưa bật',
+      legendOff: 'Nét mờ = thiếu đồ',
     },
     hand: {
       tooltip:
@@ -250,6 +253,11 @@ export const STRINGS_VI = {
         action: 'Nghiêng bình rót nước vào cốc đong đang đặt trên cân',
         hint: 'Cầm bình nước rót vào cốc',
       },
+      // Vòng 71 sửa P1-01: hint theo nhánh guard s3d/s4d (mẫu WF-08).
+      hint: {
+        s3d: 'Kéo cốc đong đặt lên đĩa cân rồi bấm TARE',
+        s4d: 'Kéo cốc đong đặt lên đĩa cân rồi rót nước vào cốc trên cân',
+      },
       completedBody: 'Đã đo xong khối lượng tịnh — cân đã trừ bì và đọc đúng số.',
     },
     wf12: {
@@ -308,7 +316,8 @@ export const STRINGS_VI = {
     handViewportRotatingLeft: 'Đang xoay khung nhìn sang trái — thả tay ra để dừng',
     handViewportRotateFirst: 'Đang xoay khung nhìn — khung cảnh quay, vật vẫn đứng yên tại chỗ. Thả tay ra để dừng.',
     handViewportRotateEdge: 'Đã xoay khung nhìn hết cỡ — thả tay ra rồi xoay ngược lại nếu muốn xem phía bên kia.',
-    handViewportRotateSlow: 'Máy đang chậm nên tạm dừng xoay khung nhìn.',
+    handViewportRotateSlow: 'Máy đang chậm nên xoay khung nhìn chậm lại.',
+    handViewportRotateSlowStop: 'Máy quá chậm nên đã dừng xoay khung nhìn.',
     handViewportRotateChipRight: 'Quay phải ▶ · {deg}°',
     handViewportRotateChipLeft: '◀ Quay trái · {deg}°',
     handViewportRotateEdgeShort: 'hết cỡ',
@@ -319,6 +328,7 @@ export const STRINGS_VI = {
     handCursorExit: 'Về bàn',
     handCursorEnter: 'Điều khiển con trỏ',
     handCursorForbidden: 'Nút này cần dùng chuột',
+    handCanvasHint: 'Chụm giữ để kéo nút, buông để chọn',
     handCursorEnterHint: 'Giơ 1 tay mở lên cao, giữ yên 1 giây để điều khiển con trỏ bằng tay.',
     handTwoHandGrab: 'Đang cầm 2 tay — di chuyển chậm và chắc hơn',
     handAnchor: 'Tay neo đang giữ vật — buông tay chụm để neo giữ, buông cả 2 tay vật mới rơi',
@@ -335,6 +345,11 @@ export const STRINGS_VI = {
     handCalibHint: 'Chưa hiệu chuẩn — bấm ‘Hiệu chuẩn (1/2)’ rồi ‘(2/2)’ để tay đi khắp bàn chính xác hơn',
     handCalibUnstable: 'Tay chưa ổn định — giữ tay yên rồi bấm lại',
     handCalibLost: 'Mất dấu tay trong lúc hiệu chuẩn — bấm lại để thử lại',
+    // V56-fix (đòn 2): hồ sơ tay 3 giây — độc lập hiệu chuẩn 2 điểm ở trên.
+    handProfileButton: 'Đo lại hồ sơ tay',
+    handProfileCollecting: 'Đang đo hồ sơ tay — giữ yên 2 tay mở…',
+    handProfileDone: 'Đã đo hồ sơ tay ✓ (lệch P₀ = {p0})',
+    handProfileFailed: 'Chưa hiệu chuẩn được hồ sơ tay — giữ yên 2 tay mở rồi thử lại',
     // GĐ4 (Iron Man): toast nấc degrade cuối (240×180 + 15 Hz).
     handWeakMachine: 'Máy yếu — đã giảm chất lượng nhận diện tay (240×180, 15 Hz)',
     // Vòng 30a (GĐ5a): toast kéo rời — tách / gắn lại vật con bằng tay.
@@ -342,8 +357,41 @@ export const STRINGS_VI = {
     handRedocked: 'Đã cắm ‘{name}’ lại vào ‘{parent}’',
     // Vòng 45 (toast xoay A3): vật con đang gắn — chỉ báo 1 lần mỗi lần chụm.
     handRotateBlocked: '‘{name}’ đang gắn trong bình nên không xoay VẬT được — tay bạn đang cầm vật con, không phải cầm bình. Buông ‘{name}’ ra rồi cầm bình để xoay',
+    // Vòng 59 (RS-S-9): nhãn dấu hiệu chặn tại vật (vòng + nhãn ngắn).
+    handRotateBlockedSignA3: 'Đang gắn trong bình — buông ra, cầm bình để xoay vật',
+    handRotateBlockedSignG6: 'Đang cầm vật — không xoay khung nhìn được',
     handTwoHandsGateClosed: 'Cổng 2 tay đang đóng — suy luận trung vị {median} ms, cần dưới 60 ms. Máy này có thể chỉ dùng được 1 tay.',
+    // CM-14-S-5 (Phiên 14 QĐ-36 §3.4, nhắc lại Phiên 15 §345): hint "một lần
+    // mỗi lần thử" khi xòe 2 tay phóng to trong lúc đang cầm vật — đúng chữ
+    // chuẩn hội đồng (không gộp câu xem bên trong vật của cử chỉ exploded V67).
     handHoldingNoZoom: 'Đang cầm vật nên chưa phóng to được — buông vật ra rồi xòe 2 tay để phóng to',
+    // Vòng 61 (tap-3D): chụm vào không khí gần nút mà không trúng — báo 1 lần.
+    handTapMiss: 'Chưa tới nút — đưa tay lại gần nút hơn rồi chụm',
+    // Vòng 73 (kệ #19): double-tap lấy đồ xuống bàn + kệ đầy.
+    shelfDropDone: 'Đã lấy ‘{name}’ xuống bàn',
+    shelfDropCrowded: 'Bàn chật — dọn chỗ trống rồi gõ 2 lần lại',
+    shelfFull: 'Kệ đã đầy — lấy 1 vật xuống bàn trước',
+    // Vòng 60 (khu vực chờ + vòng snap tay): nhãn khay 1 từ + hint giữ-yên-lúc-buông.
+    stagingTrayLabel: 'Chờ',
+    handHoldStillHint: 'Giữ yên rồi buông',
+    // Vòng 63 (QĐ-23): chụm lại < 300 ms sau khi buông mà vật đã rơi ngoài 20 cm.
+    handRegrabTooFar: 'Vật vừa buông đã rơi xa tay — đưa tay tới gần vật rồi chụm lại',
+    // Vòng 69 (KT-04): chuỗi panel tay + reducer + controller (35 key mới + 2 tái dùng handLost/handWeakMachine; M0-5 master duyệt 05:56 08/12).
+    handLoadingModel: 'Đang nạp mô hình nhận diện tay…',
+    handModelLocal: 'Mô hình: máy chủ local',
+    handModelCdn: 'Mô hình: CDN',
+    handOpeningCamera: 'Đang mở camera…',
+    handModelLoadFailed: 'Không nạp được mô hình nhận diện tay — kiểm tra mạng rồi thử lại',
+    handCameraRegion: 'Camera nhận diện bàn tay',
+    handTwoHandsBadge: '2 TAY',
+    handGuideLong:
+      'Chụm ngón cái + ngón trỏ để cầm, buông ra để thả rơi. Chụm nhanh để chạm mở thiết bị. Xòe 2 tay rồi mở ra để phóng to khung nhìn (khi máy đủ mạnh). Chụm 2 tay rồi vặn như vô-lăng để xoay vật. Đẩy một tay tới, kéo tay kia lui để xoay khung nhìn. Giơ 1 tay mở lên cao, giữ yên 1 giây để điều khiển con trỏ bấm nút bằng tay. Video chỉ xử lý trên máy, không gửi đi đâu.',
+    handNoDeviceTouched: 'Tay chưa chạm thiết bị nào — đưa tay tới gần một thiết bị rồi chụm lại',
+    handHoldingNamed: '🤏 Đang cầm {name} — di chuyển tay để di chuyển thiết bị',
+    handModelNotLoaded: 'Chưa nạp được mô hình nhận diện bàn tay',
+    handCameraUnsupported: 'Trình duyệt này không hỗ trợ camera',
+    handCameraOpenFailed: 'Không mở được camera — hãy cho phép quyền camera rồi bấm lại',
+    handDegradedCpu: 'Máy yếu — đã giảm chất lượng nhận diện (CPU, 320×240)',
     xapiChip: '● xAPI · {q} chờ · {s} đã gửi',
     xapiChipFail: ' · {f} lỗi',
     modalMinimized: '{title} — bấm để mở lại',
@@ -371,26 +419,38 @@ export const STRINGS_VI = {
       s2a: 'Cần có cả cân điện tử và cốc đong trên bàn',
       s2b: 'Chưa đặt cốc đong lên đĩa cân',
       s2c: `Đã đặt cốc lên đĩa cân ($m_{\\text{bi}} = {p0}\\text{ g}$)`,
+      s2d: 'Chưa có cốc đong trên bàn',
+      s2e: 'Cốc chưa lên đúng đĩa cân — đang ở {p1}, cách tâm đĩa {p0} cm',
       s3a: 'Không tìm thấy cân điện tử',
       s3b: 'Chưa bấm phím TARE để trừ bì',
       s3c: `Trừ bì thành công ($m_{\\text{bi}} = {p0}\\text{ g}$, màn hình = $0.00\\text{ g}$)`,
+      s3d: 'Cốc chưa đặt lên đĩa cân — đặt cốc lên đĩa rồi mới trừ bì',
       s4a: 'Thiếu cân hoặc cốc đong',
-      s4b: 'Chưa rót chất lỏng vào cốc',
-      s4c: `Khối lượng tịnh đo được: $m = {p0}\\text{ g}$`,
+      s4b: 'Mới rót thêm {p0} ml sau khi trừ bì, chưa đủ 15 ml — rót thêm nước vào cốc trên cân',
+      s4c: `Khối lượng tịnh đo được: $m = {p0}\\text{ g}$ (rót thêm {p1} ml sau khi trừ bì — số đo được)`,
+      s4d: 'Cốc chưa đặt lên đĩa cân — đặt cốc lên đĩa rồi mới rót',
+      s4e: 'Chưa trừ bì cốc trên đĩa — đặt cốc lên đĩa rồi bấm TARE (quay lại bước 3)',
+      s4f: 'Khối lượng tịnh mới tăng {p0} g sau khi trừ bì, chưa đủ 15 g',
     },
     wf02: {
       s1a: 'Chưa đưa ống đong 100 ml lên bàn thí nghiệm',
       s1b: 'Ống đong 100 ml đã đặt thẳng đứng trên bàn',
       s2a: 'Thiếu ống đong',
-      s2b: 'Chưa rót đủ chất lỏng vào ống đong',
-      s2c: `Đã rót lưu chất vào ống đong ($V = {p0}\\text{ ml}$)`,
-      s3a: `Thể tích chất lỏng chuẩn xác: $V = {p0}\\text{ ml}$`,
+      s2b: 'Ống đong mới có {p0} ml, chưa đủ ~70 ml — rót thêm 1 lần từ cốc',
+      s2c: 'Ống đong đang có {p0} ml, thừa quá ~70 ml — đổ bớt rồi đong lại',
+      s2d: `Đã rót vào ống đong ($V = {p0}\\text{ ml}$ — đạt khoảng ~70 ml)`,
+      s3a: 'Thiếu ống đong',
+      s3b: 'Mực nước đang {p0} ml, đã đổi khỏi khoảng ~70 ml — rót/đổ lại tới khoảng 70 ml rồi đọc',
+      s3c: `Thể tích đọc được: $V = {p0}\\text{ ml}$ (đo được trong ống đong)`,
     },
     wf03: {
       s1a: 'Chưa đưa lực kế 5 N lên bàn',
       s1b: 'Lực kế 5 N đã được treo thẳng đứng ổn định',
       s2a: 'Thiếu lực kế',
-      s2b: 'Kim chỉ thị lực kế đã ở đúng vạch số 0 N',
+      s2b: 'Lực kế đang ở vạch 0 (không tải, F = 0,00 N — đo được)',
+      s2c: 'Đang còn vật móc trên lực kế — tháo vật ra để kiểm tra vạch 0',
+      s2d: 'Lực kế chưa đọc được lực',
+      s2e: 'Lực kế đang chỉ F = {p0} N, chưa về vạch 0',
       s3a: 'Chưa đặt quả nặng 50 g lên bàn',
       s3b: 'Quả nặng chưa móc vào lực kế',
       s3c: 'Lực kế chưa đọc được lực',
@@ -408,6 +468,21 @@ export const STRINGS_VI = {
       s3d: `Thời gian ghi nhận: $\\Delta t = {p0}\\text{ s} \\implies v = {p1} \\pm {p2}\\text{ m/s}$ (s = 0,50 m — giả định theo đề bài, chưa có máng để đo khoảng cách thật; Δt bấm tay, chưa gắn với chuyển động của viên bi qua cổng quang; chưa kể sai số phản ứng bấm tay)`,
       s3e: 'Chưa có viên bi thép trên bàn — cần viên bi để đo tốc độ của nó',
       s3f: `Cảnh báo: Δt chỉ 1–2 tick (≤ 0,90 s) nên độ không đảm bảo tương đối ≥ ~29% (chưa kể sai số phản ứng bấm tay) — bấm lại ngay tại chỗ: đặt lại đồng hồ rồi bấm giờ lại. Thời gian ghi nhận: $\\Delta t = {p0}\\text{ s} \\implies v = {p1} \\pm {p2}\\text{ m/s}$ (s = 0,50 m — giả định theo đề bài, chưa có máng để đo khoảng cách thật; Δt bấm tay, chưa gắn với chuyển động của viên bi qua cổng quang)`,
+      p1a: 'Chưa có máng nghiêng trên bàn — đưa máng nghiêng lên bàn trước',
+      p1b: 'Cần đủ 2 cổng quang điện trên bàn — hiện có {p0} cổng',
+      p1c: 'Cổng quang chưa kẹp vào khấc của máng — kẹp cổng A vào khấc đầu cao và cổng B vào khấc đầu thấp',
+      p1d: 'Thứ tự cổng chưa đúng — cổng A phải ở khấc đầu cao, cổng B ở khấc đầu thấp',
+      p1e: 'Khoảng cách hai cổng đo được s = {p0} m, chưa bằng 0,50 m — kiểm tra lại khấc của hai cổng',
+      p1f: 'Viên bi thép chưa ở điểm thả đầu cao của máng — đặt viên bi tại điểm thả',
+      p1g: 'Đã bố trí máng nghiêng, 2 cổng quang đúng khấc (s = 0,50 m) và viên bi tại điểm thả',
+      p2a: 'Chưa có lượt đo cổng quang — thả viên bi để cổng A ghi t_A',
+      p2b: 'Cổng A đã ghi t_A nhưng cổng B chưa ghi t_B — viên bi có thể kẹt giữa hai cổng, thả lại',
+      p2c: 'Mốc thời gian cổng quang không hợp lệ (t_B phải lớn hơn t_A) — kiểm tra thứ tự cổng và thả lại',
+      p2d: `Đã ghi nhận $\\Delta t = t_B - t_A = {p0}\\text{ s}$ bằng cổng quang (không phải bấm tay)`,
+      p3a: 'Chưa có Δt hợp lệ từ cổng quang — hoàn thành bước 2 (thả bi qua hai cổng) trước',
+      p3b: 'Δt cổng quang không hợp lệ (t_B phải lớn hơn t_A) — thả lại viên bi',
+      p3c: `Kết quả: $\\Delta t = {p0}\\text{ s} \\implies v = {p1} \\pm {p2}\\text{ m/s}$ (s = {p3} m đo từ khấc cổng; đo bằng cổng quang, không phải bấm tay)`,
+      p3d: `Cảnh báo: Δt = {p0} s quá ngắn (< 0,05 s) nên độ không đảm bảo tương đối lớn — kiểm tra lại lượt thả. Kết quả: $\\Delta t = {p0}\\text{ s} \\implies v = {p1} \\pm {p2}\\text{ m/s}$ (s = {p3} m đo từ khấc cổng; đo bằng cổng quang, không phải bấm tay)`,
     },
     wf05: {
       s1a: 'Thiếu nguồn điện DC',
@@ -442,10 +517,12 @@ export const STRINGS_VI = {
       s2a: 'Chưa đặt đèn chiếu lên ray quang học',
       s2b: 'Đèn chưa phát sáng (Kiểm tra dây cắm, công tắc nguồn và công tắc đèn)',
       s2c: 'Đèn chiếu đã sáng rực rỡ và phát chùm tia trên ray',
+      s2d: 'Chưa đặt nguồn điện lên bàn — đèn đang sáng bằng công tắc riêng, chưa qua mạch (xem ngộ nhận “đèn sáng khi không có nguồn”)',
       s3a: 'Chưa lắp đủ thấu kính và màn hứng ảnh',
       s3b: 'Chưa có số đo vị trí — thấu kính hoặc màn chưa được đặt/đo',
       s3c: `Ảnh đang bị mờ (Vị trí màn = {p0} cm, vị trí nét lý thuyết = {p1} cm)`,
       s3d: `Ảnh thật rõ nét thu được trên màn tại $d\' = {p0}\\text{ cm}$; tiêu cự tính từ d và d′: $f = {p1} \\pm {p2}\\text{ cm}$`,
+      s3e: 'Vật đang đặt trong tiêu cự (d = {p0} cm ≤ f = {p1} cm) nên chỉ có ảnh ảo, không có ảnh thật trên màn — đặt vật ra ngoài tiêu cự',
     },
     wf07: {
       s1a: 'Chưa đặt bản bán trụ thủy tinh lên bàn',
@@ -525,8 +602,10 @@ export const STRINGS_VI = {
       s3a: 'Đèn cồn đang tắt — nước không thể sôi khi không đun',
       s3b: 'Chưa đọc được nhiệt độ',
       s3c: `Nhiệt độ hiện tại đang là $T = {p0}^\\circ\\text{C}$, tiếp tục đun tới $100^\\circ\\text{C}$`,
-      s3d: `Nhiệt độ đã {p0} °C nhưng thời gian đun ghi nhận chỉ {p1} s — chưa đủ 18 s đun thật (bấm Bắt đầu trên đồng hồ khi châm lửa, bấm Dừng khi nước sôi)`,
+      s3d: `Nhiệt độ đã {p0} °C nhưng thời gian đun ghi nhận chỉ {p1} s — chưa đủ 22 s đun thật (bấm Bắt đầu trên đồng hồ khi châm lửa, bấm Dừng khi nước sôi)`,
       s3e: `Nước đã sôi ở $T = {p0}^\\circ\\text{C}$ sau {p1} s đun (nhiệt kế cắm trong cốc, đèn đang cháy — số liệu đo được, không phải preset)`,
+      // Vòng 63: cốc buông tay trượt khỏi lưới, đáp bàn trong dải trượt gần (0,05–0,15 m).
+      handMissGauze: 'Cốc trượt khỏi lưới — kéo cốc vào đúng trên lưới (trong 5 cm)',
     },
     wf12: {
       s1a: 'Thiếu thiết bị trong mạch (cần nguồn PSU, điện trở mẫu, biến trở, ampe kế)',
@@ -559,6 +638,8 @@ export const STRINGS_VI = {
       s2b: 'Mạch đang mắc {p0} — bước này đo mạch nối tiếp',
       s2c: `Vôn kế đọc {p0} V, không khớp điện áp bóng đèn đã nối (U = {p1} V)`,
       s2d: `Vôn kế đọc {p0} V khớp điện áp một nhánh (U1 = {p1} V, U2 = {p2} V — đo được; giá trị tính từ solver)`,
+      s2e: 'Vôn kế chưa ở thang đo điện áp (V)',
+      s2f: 'Vôn kế chưa có số đọc',
       s2g: 'Vôn kế chưa nối dây qua 2 đầu một bóng đèn (đang {p0}) — cần nối 2 dây COM + V qua 2 đầu một bóng',
       s2h: 'Vôn kế đang {p0} — bước này cần đo điện áp trên một bóng đèn',
       s3b: `U1 = {p0} V, U2 = {p1} V, chưa bằng điện áp nguồn {p2} V`,
@@ -602,6 +683,7 @@ export const STRINGS_VI = {
       s3c: 'Máy đo pH chưa có số đọc',
       s3d: `Số đọc pH = {p0} không khớp mẫu nào (Axit 2,90 / Nước cất 7,00 / Kiềm 11,50)`,
       s3e: `Đã chọn mẫu đo: {p0} — pH = {p1} (CHỌN BẰNG NÚT PRESET trong module máy đo pH, chưa phải nhúng đầu dò vào mẫu thật; muốn đo thật cần thêm cơ chế nhúng đầu dò vào ống mẫu)`,
+      s3g: 'Chưa chuẩn bị đủ 3 ống mẫu (axit / nước cất / kiềm) — làm xong bước 1 trước',
     },
   },
   solver: {
@@ -635,6 +717,22 @@ export const STRINGS_VI = {
   measure: {
     unknown: 'chưa rõ',
   },
+  // Vòng 75 (B4): lượt đo photogate P1 — wording khởi điểm, Chuyên môn duyệt sau.
+  photogate: {
+    title: 'Cổng quang điện (Δt)',
+    runIdle: 'Chưa sẵn sàng — đặt máng lên bàn, 2 cổng vào khấc A/B và bi vào khấc giữ',
+    runArmed: 'Sẵn sàng — chạm chốt gạt (hoặc bấm Thả bi) để thả bi',
+    runRolling: 'Bi đang lăn…',
+    runDone: 'Đã đo xong lượt này',
+    deltaT: 'Δt = {p0} s',
+    runIndex: 'Lượt {p0}',
+    sFixed: 's = {p0} m (khấc A–B)',
+    lowFrame: 'Khung hình thấp — Δt kém tin cậy',
+    ballRolling: 'Bi đang lăn — chờ bi dừng rồi thả lại',
+    noLane: 'Chưa có làn trống đủ {p0} m cho máng — dọn bớt vật trên bàn',
+    release: 'Thả bi',
+    timerReset: 'Đặt lại lượt đo',
+  },
   perf: {
     aria: 'Chỉ số hiệu năng',
     frame: 'FPS: {fps} · khung: {ms} ms',
@@ -647,7 +745,34 @@ export const STRINGS_VI = {
     // Vòng 56 (bước 0): chẩn đoán xoay khung nhìn 2 tay (HUD ?perf=1) —
     // state/lock/block hiển thị dạng mã (idle/intent/rotating, zoom/viewport, p-low/slow/...).
     handRotate:
-      'Xoay khung nhìn: {state} · P {p} (max {pmax}) · Cổng {gate} · median {median} ms · Khóa {lock} · Chặn: {block} · intent {intent}/confirm {confirm}/giết {kill}/chậm {slow}',
+      'Xoay khung nhìn: {state} · P {p} (max {pmax}) · Cổng {gate} · median {median} ms · chậm ×{slowFactor} · Hồ sơ P₀ {p0} valid {valid} · Khóa {lock} · Chặn: {block} · intent {intent}/confirm {confirm}/dừng hẳn {kill}/chậm {slow}',
+    // Vòng 69 (KT-04): chip chẩn đoán xoay khung nhìn 2 tay trong panel (15 nhãn + cổng + mẫu 7 dòng).
+    handRotateBlock: {
+      holding: 'đang cầm — không xoay',
+      gateClosed: 'cổng 2 tay chưa mở',
+      lost: 'mất dấu tay',
+      zoomLock: 'zoom đang giữ khóa',
+      freezeBoth: 'đóng băng Z cả 2 tay',
+      freezeRight: 'đóng băng Z tay phải',
+      freezeLeft: 'đóng băng Z tay trái',
+      notOpenBoth: 'cả 2 tay chưa mở đủ',
+      notOpenRight: 'tay phải chưa mở đủ',
+      notOpenLeft: 'tay trái chưa mở đủ',
+      pLow: 'P chưa tới 0,12',
+      slowDegraded: 'máy chậm — đang xoay chậm lại',
+      slowStop: 'máy quá chậm — đã dừng xoay',
+      freeze: 'đóng băng Z 1 tay',
+      notOpen: '1 tay chưa mở đủ',
+    },
+    handRotateGateOpen: 'MỞ',
+    handRotateGateClosed: 'ĐÓNG',
+    handRotateProfileValidYes: 'có',
+    handRotateProfileValidNo: 'không',
+    handRotateDiagMeasuring: 'Xoay khung nhìn 2 tay — đang đo…',
+    handRotateDiagTemplate:
+      'Xoay khung nhìn 2 tay — chẩn đoán\nP: {p} (max lần này {pmax}) · Trạng thái: {state}\nThanh P: {pbar} (|P|/0,30)\nCổng 2 tay: {gate} · median: {median} ms · chậm ×{slowfactor}\nHồ sơ tay P₀: {p0} · valid: {valid}\nKhóa: {lock} · Chặn: {block}\nIntent: {intent} · Confirm: {confirm} · Dừng hẳn >60ms: {kill} · Khung chậm >50ms: {slow}',
+    // Vòng 62 (§2.2): bộ đếm chuột can thiệp cho M8 (HUD ?perf=1).
+    mouse: 'Chuột: {count} lần can thiệp ({workflow})',
   },
   scene: {
     line: '{name} — {zone}, x = {x} cm, z = {z} cm, cao {y} cm{locked}',
@@ -1365,6 +1490,12 @@ export const STRINGS_VI = {
     wfHint: '{wf} bước {step}: hiện gợi ý sau khi kẹt — {reason}',
     volumeReadingOk: 'Xác nhận số đọc ống đong: {v} ml, góc nhìn {angle}°, thị sai {dv} ml — chấp nhận.',
     volumeReadingBad: 'Xác nhận số đọc ống đong: {v} ml, góc nhìn {angle}°, thị sai {dv} ml — chưa chấp nhận (góc nhìn vượt 7,5°).',
+    // Vòng 70 (D2): ranh giới lần thử + phản hồi dụng cụ ghi vào LabEventLog
+    // (trước đây là chuỗi Việt cứng trong LabViewport3D.tsx — đưa vào key
+    // để UI dịch lúc hiển thị qua summaryKey; summaryVi vẫn lấy từ bảng vi).
+    workflowStarted: '{wf} bắt đầu lần thử',
+    workflowStopped: '{wf} kết thúc lần thử',
+    instrumentFeedback: 'Phản hồi dụng cụ ({feedbackKey})',
   },
   // Vòng 16 (c.1): ô nhập góc khúc xạ r đọc trên đĩa (SLB-0001).
   slb: {
@@ -1394,8 +1525,14 @@ export const STRINGS_VI = {
     meniscus: 'Thị sai meniscus',
     print: 'In báo cáo',
     closeLabel: 'Đóng',
-    eventsNote: 'Tính trên {n} sự kiện trong nhật ký (giữ tối đa 50 mục mới nhất).',
+    eventsNote: 'Tính trên toàn bộ lần thử {k} ({n} sự kiện của lần thử này) — nhật ký 50 mục chỉ để xem lại, không dùng để chấm.',
     noEvents: 'Chưa có sự kiện nào của bài này trong nhật ký.',
+    attempt: 'Lần thử {k}',
+    failReasons: 'Lý do chưa đạt:',
+    concept: 'Khái niệm khoa học:',
+    wf04Note: 'Bước này nay làm được bằng máng nghiêng + 2 cổng quang điện — điểm {score}/33,33 là điểm chấm thật theo bố trí cổng và lượt thả của học sinh.',
+    triedNotPassed: 'Đã thử nhưng chưa đạt',
+    feedbackNotCounted: 'Phản hồi dụng cụ: {n} lần — không trừ điểm.',
   },
   // Vòng 16 §4 (INT-11): bảng đối chiếu chương trình (GDPT 2018 ↔ NGSS).
   // Mọi dòng đều chờ giáo viên duyệt — modal phải ghi rõ banner + trạng thái.
@@ -1411,6 +1548,7 @@ export const STRINGS_VI = {
     notMapped: 'chưa đối chiếu',
     source: 'Nguồn: Chương trình GDPT 2018 (Thông tư 32/2018/TT-BGDĐT); NGSS (nextgenscience.org). Chỉ điền mã NGSS khi khớp chắc chắn.',
     closeLabel: 'Đóng',
+    startWorkflow: 'Bắt đầu bài',
   },
   // Vòng 54 (UX dây nối): gợi ý tháo dây — bấm lại chốt đã cắm.
   wireUnplug: {
@@ -1418,6 +1556,15 @@ export const STRINGS_VI = {
     tooltipHint: 'Bấm lại chốt này để tháo dây.',
   },
   vp: {
+    x: {
+      panPlate: 'Đĩa cân',
+      loadcell: 'Loadcell — cảm biến lực',
+      balanceBody: 'Thân cân',
+      lampBarrel: 'Vỏ đèn',
+      lampFilament: 'Tim đèn — điện vào → tim nóng sáng → phát tia',
+      powerTerminal: 'Cọc điện',
+      dishHeating: 'Đĩa sứ đang nóng lên',
+    },
     l: {
       selected: 'Đã chọn {name}.',
       added: 'Đã thêm {name} lên bàn.',
@@ -1426,6 +1573,7 @@ export const STRINGS_VI = {
     },
     d: {
       tareBtn: '🔘 Nhấp chuột để bấm nút Trừ bì (TARE) về 0.00 g',
+      powerBtn: '🔘 Nhấp chuột để bấm nút nguồn cân điện tử',
       onShelfHint: '↘ Đang trên Khu trưng bày: Kéo ra mặt bàn hoặc Nhấp chuột để lấy ra thực hành',
       pouring: '🌊 Đang rót sang {name}: +{poured} ml (Còn {src} ml → Nhận: {dst} / {cap} ml) [Bảo toàn thể tích: 100%]',
       receiverFull: '{name} đã đầy ({cap} ml)!',
@@ -1456,6 +1604,8 @@ export const STRINGS_VI = {
       railLamp: '💡 Lắp (1) Đèn chiếu sáng trên Giá quang học tại vạch x = {x} cm',
       railReject: '⚠️ Không thể gắn "{name}" lên Giá quang học! Chỉ chấp nhận Đèn, Vật sáng F, Thấu kính và Màn chắn có con trượt 1D.',
       toShelf: '✨ Thả vào Khu trưng bày (Cất "{name}" lên kệ gọn)',
+      // Vòng 73: 2 tầng kệ đầy — vật ở lại bàn.
+      shelfFull: 'Kệ đã đầy — ‘{name}’ ở lại trên bàn',
       // Vòng 14 (2c): snap đặt cốc lên lưới tản nhiệt.
       onGauze: '🔥 Đặt {name} lên lưới tản nhiệt (đáy cách mặt bàn 9,3 cm)',
       fromShelf: 'Đưa "{name}" từ Khu trưng bày xuống bàn thực hành',
@@ -1518,7 +1668,7 @@ export const STRINGS_VI = {
       ledGreen: 'LED 2 XANH SÁNG',
       ledOff: '2 LED TẮT',
       ledHint: 'Đưa nam châm lại gần hoặc ra xa cuộn dây để tạo dòng điện cảm ứng xoay chiều',
-      heating: 'ĐANG ĐUN (78.5 °C)',
+      heating: 'ĐANG ĐUN',
       heatingOff: 'ĐÃ TẮT LỬA (25 °C)',
       dishHint: 'Bật/tắt ngọn lửa đèn cồn để đốt cháy ethylic alcohol hoặc chưng cất',
       objective: 'Vật kính {mag}x',
@@ -1550,7 +1700,7 @@ export const STRINGS_VI = {
       defaultView: 'Đã đưa góc nhìn về Mặc định chính giữa — hiển thị trọn vẹn toàn bộ bàn thí nghiệm (2.40 × 0.98 m) trong khung mô phỏng.',
       photoSaved: 'Đã chụp và lưu ảnh bàn thí nghiệm 3D (.png).',
       gravity: 'Biến môi trường gravityMps2 = {v} m/s² → Trọng lượng trên Lực kế P = m·g = {f} N',
-      airTemp: 'Biến môi trường airTemperatureC = {v} °C → Nhiệt kế ngoài không khí cập nhật {t} °C',
+      airTemp: 'Biến môi trường airTemperatureC = {v} °C → nhiệt kế chưa cắm sẽ đuổi dần theo nhiệt độ phòng (không cập nhật tức thì)',
       o2: 'Nồng độ O₂ giảm xuống {v}% (< 14%) → Ngọn lửa đèn cồn tự động tắt!',
       resetEnvDone: 'Đã khôi phục 13 biến môi trường vật lý về mặc định.',
       observing: 'Đang quan sát bố cục bàn thí nghiệm',
@@ -1942,10 +2092,15 @@ export const STRINGS_VI = {
     n2: {
       lensTaken: 'Hộp thấu kính (7): Đã lấy {name} ({d}) lắp lên Giá đỡ thấu kính (3)',
       psu5On: 'Biến áp nguồn (5): Đã BẬT công tắc nguồn điện cấp cho Đèn chiếu sáng (1)',
+      balPowerOn: 'Cân điện tử: Đã BẬT nguồn — màn hình hiện 0.00 g',
+      balPowerOff: 'Cân điện tử: Đã TẮT nguồn',
       psu5Off: 'Biến áp nguồn (5): Đã TẮT công tắc nguồn điện',
       psuOn2: '⚡ Đã BẬT NGUỒN: Mạch kín đã sẵn sàng, Đèn phát sáng tức thì!',
       psuOff2: '⚡ Đã ngắt công tắc nguồn điện.',
       psu6Volt: 'Biến áp nguồn (6): Đã vặn núm chỉnh điện áp sang {v} V DC',
+      // Vòng 61 (tap-3D): mỗi rocker bật/tắt 1 tia laser.
+      laserBeamOn: 'Đèn laser: Đã BẬT tia {n}',
+      laserBeamOff: 'Đèn laser: Đã TẮT tia {n}',
       shutter: '💡 Cửa chắn sáng (1): Đã vặn núm chuyển sang "{label}"',
       lampMode: '💡 Chế độ đèn: {label}',
       lensChanged: 'Giá đỡ thấu kính (3): Đã đổi sang {name} ({d})',

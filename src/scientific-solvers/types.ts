@@ -49,6 +49,15 @@ export interface SolverInput<TState = Record<string, any>> {
     isOpticallyAligned?: boolean;
     isThermallyCoupled?: boolean;
     cableDistanceM?: number;
+    // Vòng 66 (C2, QĐ-29): trạng thái dây thật do reconcile (luật A
+    // solveWiredCircuit) ghi vào instanceState circuit* — inspector truyền
+    // qua topology, engine ánh xạ vào state cho CircuitSolver đọc.
+    // Thiếu các trường này = chưa khai báo nối dây = mạch hở (fail-closed).
+    isCablesConnected?: boolean;
+    wirePosConnected?: boolean;
+    wireNegConnected?: boolean;
+    circuitPsuOn?: boolean;
+    lampSwitchOn?: boolean;
     [key: string]: any;
   };
   dtSeconds?: number;

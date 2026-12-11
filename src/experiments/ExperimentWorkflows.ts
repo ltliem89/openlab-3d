@@ -20,6 +20,27 @@ export function meterTopologyVi(topology?: string): string {
   return 'chưa nối dây';
 }
 
+// Vòng 68 (§2.3): hướng 8 phương tiếng Việt cho lý do guard WF-01 b.2
+// (reasonParams.p1 — khung câu dịch qua reasonKey; chuỗi hướng là giới
+// hạn i18n đã biết, như meterTopologyVi). Góc theo tọa độ bàn/góc nhìn
+// mặc định (camera ở +Z nhìn về −Z): 0° = phía trước (+Z, gần học sinh),
+// 90° = bên phải (+X). Caveat: hướng không quay theo camera khi học
+// sinh xoay khung nhìn (V56) — ghi trong doc vòng 68.
+export function compass8Vi(dx: number, dz: number): string {
+  const deg = ((Math.atan2(dx, dz) * 180) / Math.PI + 360) % 360;
+  const names = [
+    'phía trước',
+    'phía trước bên phải',
+    'bên phải',
+    'phía sau bên phải',
+    'phía sau',
+    'phía sau bên trái',
+    'bên trái',
+    'phía trước bên trái',
+  ];
+  return names[Math.round(deg / 45) % 8];
+}
+
 // Vòng 14 (1b): tên tiếng Việt của topology mạch nối dây (dùng trong
 // reasonParams.p0 của guard WF-13 — khung câu dịch qua reasonKey; giới hạn
 // đã ghi trong doc Vòng 14, như reasonVi).
@@ -30,6 +51,24 @@ export function wiredTopologyVi(topology?: string): string {
   if (topology === 'open') return 'hở mạch (thiếu dây)';
   return 'chưa đủ 2 bóng';
 }
+// Vòng 71 (§2.6): vị ngữ "đủ 3 ống mẫu pH" dùng chung cho WF-15 s1 và
+// s3 (s3 kiểm tra lại bước 1 — điều kiện (2) của Q2 KÝ (b) Phiên 20):
+// ≥ 3 ống TUB-0001, mọi ống đã chọn mẫu (samplePh là số), có axit
+// (pH < 7) + trung tính (|pH − 7,00| ≤ 0,05) + kiềm (pH > 7). Trích
+// nguyên văn vị ngữ s1 cũ — s1 giữ nguyên hành vi + key s1a–s1d.
+function hasThreePhSamples(instances: SceneInstance[]): boolean {
+  const tubes = instances.filter((i) => i.assetId === 'OL3D-EQP-TUB-0001');
+  if (tubes.length < 3) return false;
+  const phs = tubes.map((t) => t.instanceState.samplePh);
+  if (phs.some((ph) => typeof ph !== 'number')) return false;
+  const nums = phs as number[];
+  return (
+    nums.some((ph) => ph < 7) &&
+    nums.some((ph) => Math.abs(ph - 7.0) <= 0.05) &&
+    nums.some((ph) => ph > 7)
+  );
+}
+
 // Vòng 15 (a.3): U95(góc tới i) đọc trên đĩa chia độ 360° (vạch nhỏ 5°).
 // U95 = 2·u_rand = 2·5/(2√3) ≈ 2,9°. Tính từ entry TT38 PROTRACTOR_360
 // (nguồn duy nhất); làm tròn 1 chữ số thập phân. Dung sai guard
@@ -55,6 +94,72 @@ import { getGravityMps2 } from '../three-runtime/environmentStore';
 // (min 0 chữ số thập phân) để parity (D) verify-i18n luôn đúng — xem
 // ghi chú trong formatViNumberTrimmed (measurementDisplay.ts).
 import { formatViNumberTrimmed } from '../core-physics/measurementDisplay';
+// Vòng 62 (D-4): predicate stack đun WF-11 (module nhỏ — xem wf11HeatingStack.ts).
+import { checkWf11HeatingStack } from './wf11HeatingStack';
+// Vòng 71 (§2.1): helper guard dùng chung (dock cốc–cân nguyên văn V68
+// §2.3, khối lượng tịnh, vật trên bàn) — module thuần, App cũng import
+// cho TARE stamp mà không kéo dataset vào chunk chính.
+import {
+  findBeakerDockedOnPan,
+  findOnBench,
+  netPanMassG,
+} from './guardHelpers';
+// Vòng 73 (D-4): phán quyết làn photogate gọi live từ guard WF-04 bước 1
+// (resolver + heldInstanceId đi qua tham số topology — chốt bước 0).
+import { benchFreeLanes } from '../three-runtime/gauzeSnap';
+// Vòng 76 (B1): hằng khấc/thả của V75 (module thuần) — một nguồn s duy nhất.
+import {
+  PHOTOGATE_NOTCH_A_X_M,
+  PHOTOGATE_NOTCH_B_X_M,
+  PHOTOGATE_RELEASE_X_M,
+} from '../three-runtime/photogateRun';
+
+/**
+ * Vòng 76 (B1, hợp đồng I-4/I-5) — Hàm thuần đo khoảng cách cổng quang:
+ * chiếu vị trí cổng lên trục máng (trục X cục bộ, đầu cao −X, đầu thấp
+ * +X) từ transform của máng (vị trí + yaw rotationRad[1]) nên dùng được
+ * cả khi máng yaw trên bàn. s = x_B − x_A (có dấu); thứ tự đúng khi
+ * s > 0 (cổng A ở đầu cao, cổng B ở đầu thấp). Khấc cố định của V75:
+ * A −0,20 m, B +0,30 m → s danh nghĩa 0,50 m.
+ */
+export function photogateLocalXM(instance: SceneInstance, track: SceneInstance): number {
+  const yaw = track.transform.rotationRad?.[1] ?? 0;
+  const ax = Math.cos(yaw);
+  const az = -Math.sin(yaw);
+  return (
+    (instance.transform.positionM[0] - track.transform.positionM[0]) * ax +
+    (instance.transform.positionM[2] - track.transform.positionM[2]) * az
+  );
+}
+
+export function measureGateSpacingM(
+  gateA: SceneInstance,
+  gateB: SceneInstance,
+  track: SceneInstance,
+): number {
+  return photogateLocalXM(gateB, track) - photogateLocalXM(gateA, track);
+}
+
+export function isGateOrderCorrect(
+  gateA: SceneInstance,
+  gateB: SceneInstance,
+  track: SceneInstance,
+): boolean {
+  return measureGateSpacingM(gateA, gateB, track) > 0;
+}
+
+/** Cổng gắn đúng khấc của máng này (I-3): slot + attachedToInstanceId. */
+export function findPhotogateOnTrack(
+  instances: SceneInstance[],
+  track: SceneInstance,
+  slot: 'photogate-notch-A' | 'photogate-notch-B',
+): SceneInstance | undefined {
+  return instances.find(
+    (i) =>
+      i.instanceState.attachmentSlot === slot &&
+      i.instanceState.attachedToInstanceId === track.instanceId,
+  );
+}
 
 export interface WorkflowStepSpec {
   stepIndex: number;
@@ -141,9 +246,14 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
         suggestedActionVi: 'Kéo Cân điện tử lên bàn và nhấn nút ON',
         actionKey: 'guide.wf01.s1.action',
         validationGuard: (instances) => {
-          const balance = instances.find((i) => i.assetId.includes('BAL') || i.instanceState.isPoweredOn !== undefined);
+          // Vòng 68 (§2.1): chỉ chấp nhận đúng cân BAL — bỏ nhánh lỏng
+          // `|| isPoweredOn !== undefined` (mọi instance đều có trường này
+          // nên find cũ trả vật đầu tiên bất kể là gì).
+          const balance = instances.find((i) => i.assetId.includes('BAL'));
           if (!balance) return { isPassed: false, reasonVi: 'Chưa đưa cân điện tử lên bàn thí nghiệm', reasonKey: 'guard.wf01.s1a', reasonParams: {}, hintVi: 'Kéo Cân điện tử từ thanh công cụ vào bàn' };
-          const isPoweredOn = balance.instanceState.isPoweredOn !== false;
+          // Vòng 68: kiểm nghiêm ngặt `=== true` — undefined cũng fail s1b
+          // (cân mới isPoweredOn: false, chỉ bật bằng nút nguồn của nó).
+          const isPoweredOn = balance.instanceState.isPoweredOn === true;
           if (!isPoweredOn) return { isPassed: false, reasonVi: 'Cân chưa được bật nguồn', reasonKey: 'guard.wf01.s1b', reasonParams: {}, hintVi: 'Bấm nút nguồn trên cân điện tử', hintKey: 'guide.wf01.s1.hint' };
           return { isPassed: true, reasonVi: 'Cân đã bật nguồn và sẵn sàng ở điểm 0.00 g', reasonKey: 'guard.wf01.s1c', reasonParams: {} };
         },
@@ -156,16 +266,42 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
         instructionVi: 'Đặt cốc đong (Beaker 250ml) vào chính tâm đĩa cân để ghi nhận khối lượng bì ban đầu.',
         instructionKey: 'guide.wf01.s2.instruction',
         scientificConceptVi: 'Khối lượng thô gồm cả vật chứa (khối lượng bì $m_{\\text{bi}}$).',
-        mathFormulaLatex: '$m_{\\text{bi}} \\approx 85.0\\text{ g}$',
+        // Vòng 68 F-X2 (QĐ-24): số mẫu 85,0 g → số sim thật của catalog
+        // (BKR-0001 referenceMass 96 g; sau 1 lần rót 20 ml ≈ 116 g).
+        // Ghi chú 96 g đã tách ra khỏi công thức (xem comment V68 F-X2 ngay trên):
+        // $m_{\text{bi}}$ là khối lượng cốc khô đọc trên cân.
+        mathFormulaLatex: '$m_{\\text{bi}}$',
         requiredArchetypes: ['electronic-balance', 'beaker-250'],
         suggestedActionVi: 'Thả cốc đong lên đĩa cân',
         actionKey: 'guide.wf01.s2.action',
         validationGuard: (instances) => {
+          // Vòng 68 (§2.3): pass khi cốc dock ĐÚNG đĩa của đúng instance
+          // BAL này (attachmentSlot 'balance-pan' + attachedToInstanceId
+          // khớp) VÀ rawMass > 10,0 g. Test khóa: cốc trên bàn + quả cân
+          // 50 g trên đĩa (rawMass = 50) → FAIL s2e. Key s2b cũ giữ trong
+          // i18n nhưng guard không trả nữa; mỗi nhánh 1 lý do riêng.
           const balance = instances.find((i) => i.assetId.includes('BAL'));
           const beaker = instances.find((i) => i.assetId.includes('BKR'));
-          if (!balance || !beaker) return { isPassed: false, reasonVi: 'Cần có cả cân điện tử và cốc đong trên bàn', reasonKey: 'guard.wf01.s2a', reasonParams: {} };
+          if (!balance) return { isPassed: false, reasonVi: 'Cần có cả cân điện tử và cốc đong trên bàn', reasonKey: 'guard.wf01.s2a', reasonParams: {} };
+          if (!beaker) return { isPassed: false, reasonVi: 'Chưa có cốc đong trên bàn', reasonKey: 'guard.wf01.s2d', reasonParams: {}, hintVi: 'Kéo cốc đong đặt lên đĩa cân', hintKey: 'guide.wf01.s2.hint' };
           const rawMass = Number(balance.instanceState.measuredMassG ?? 0);
-          if (rawMass <= 10.0) return { isPassed: false, reasonVi: 'Chưa đặt cốc đong lên đĩa cân', reasonKey: 'guard.wf01.s2b', reasonParams: {}, hintVi: 'Kéo cốc đong đặt lên đĩa cân', hintKey: 'guide.wf01.s2.hint' };
+          const dockedOnThisBalance =
+            beaker.instanceState.attachmentSlot === 'balance-pan' &&
+            beaker.instanceState.attachedToInstanceId === balance.instanceId;
+          if (!dockedOnThisBalance || rawMass <= 10.0) {
+            // Tâm đĩa theo quy ước reconcile của App (0,02 m + rotY) —
+            // khớp vị trí dock thật; anchor model −0,026 m không dùng.
+            const rotY = balance.transform.rotationRad?.[1] ?? 0;
+            const panX = (balance.transform.positionM?.[0] ?? 0) - Math.sin(rotY) * 0.02;
+            const panZ = (balance.transform.positionM?.[2] ?? 0) - Math.cos(rotY) * 0.02;
+            const dx = (beaker.transform.positionM?.[0] ?? 0) - panX;
+            const dz = (beaker.transform.positionM?.[2] ?? 0) - panZ;
+            const distCm = (Math.hypot(dx, dz) * 100).toFixed(0);
+            const whereVi = dockedOnThisBalance
+              ? 'trên đĩa nhưng cân chưa đọc được khối lượng — thử nhấc lên đặt lại'
+              : compass8Vi(dx, dz);
+            return { isPassed: false, reasonVi: `Cốc chưa lên đúng đĩa cân — đang ở ${whereVi}, cách tâm đĩa ${distCm} cm`, reasonKey: 'guard.wf01.s2e', reasonParams: { p0: distCm, p1: whereVi }, hintVi: 'Kéo cốc đong đặt lên đĩa cân', hintKey: 'guide.wf01.s2.hint' };
+          }
           return { isPassed: true, reasonVi: `Đã đặt cốc lên đĩa cân ($m_{\\text{bi}} = ${rawMass.toFixed(1)}\\text{ g}$)`, reasonKey: 'guard.wf01.s2c', reasonParams: { p0: rawMass.toFixed(1) } };
         },
       },
@@ -184,8 +320,12 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
         validationGuard: (instances) => {
           const balance = instances.find((i) => i.assetId.includes('BAL'));
           if (!balance) return { isPassed: false, reasonVi: 'Không tìm thấy cân điện tử', reasonKey: 'guard.wf01.s3a', reasonParams: {} };
-          const tareOffset = Number(balance.instanceState.tareOffsetG ?? 0);
-          if (tareOffset <= 0) return { isPassed: false, reasonVi: 'Chưa bấm phím TARE để trừ bì', reasonKey: 'guard.wf01.s3b', reasonParams: {}, hintVi: 'Nhấn nút TARE trên bảng điều khiển cân', hintKey: 'guide.wf01.s3.hint' };
+          // Vòng 71 H1 (§2.7): trừ bì chỉ có nghĩa khi cốc đang trên đĩa
+          // — trừ bì quả cân/vật khác rồi đặt cốc lên là pass giả cũ.
+          if (!findBeakerDockedOnPan(instances)) return { isPassed: false, reasonVi: 'Cốc chưa đặt lên đĩa cân — đặt cốc lên đĩa rồi mới trừ bì', reasonKey: 'guard.wf01.s3d', reasonParams: {}, hintVi: 'Kéo cốc đong đặt lên đĩa cân rồi bấm TARE', hintKey: 'guide.wf01.hint.s3d' };
+          const tareRaw = balance.instanceState.tareOffsetG;
+          const tareOffset = typeof tareRaw === 'number' && Number.isFinite(tareRaw) ? tareRaw : NaN;
+          if (!(tareOffset > 0)) return { isPassed: false, reasonVi: 'Chưa bấm phím TARE để trừ bì', reasonKey: 'guard.wf01.s3b', reasonParams: {}, hintVi: 'Nhấn nút TARE trên bảng điều khiển cân', hintKey: 'guide.wf01.s3.hint' };
           return { isPassed: true, reasonVi: `Trừ bì thành công ($m_{\\text{bi}} = ${tareOffset.toFixed(1)}\\text{ g}$, màn hình = $0.00\\text{ g}$)`, reasonKey: 'guard.wf01.s3c', reasonParams: { p0: tareOffset.toFixed(1) } };
         },
       },
@@ -202,13 +342,30 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
         suggestedActionVi: 'Nghiêng bình rót nước vào cốc đong đang đặt trên cân',
         actionKey: 'guide.wf01.s4.action',
         validationGuard: (instances) => {
+          // Vòng 71 (§2.2): pass cũ chỉ cần đặt cốc (khởi đầu 40 ml +
+          // khối lượng khô) lên đĩa là đậu. Guard mới chứng minh đã RÓT
+          // SAU khi trừ bì: cốc dock trên đĩa + TARE stamp mực lúc trừ
+          // bì + delta ml ≥ 15,0 + khối lượng tịnh ≥ 15,0 g. Đọc
+          // baseLiquidLevelMl (mực thật), không đọc liquidLevelMl (đã
+          // cộng thể tích vật chìm). Ngưỡng 15 ml/g giữ giá trị code cũ.
           const beaker = instances.find((i) => i.assetId.includes('BKR'));
           const balance = instances.find((i) => i.assetId.includes('BAL'));
           if (!beaker || !balance) return { isPassed: false, reasonVi: 'Thiếu cân hoặc cốc đong', reasonKey: 'guard.wf01.s4a', reasonParams: {} };
-          const fluidLevel = Number(beaker.instanceState.liquidLevelMl ?? beaker.instanceState.fluidLevelMl ?? 0);
-          const netMass = Number(balance.instanceState.measuredMassG ?? 0);
-          if (fluidLevel < 15.0 && netMass < 15.0) return { isPassed: false, reasonVi: 'Chưa rót chất lỏng vào cốc', reasonKey: 'guard.wf01.s4b', reasonParams: {}, hintVi: 'Cầm bình nước rót vào cốc', hintKey: 'guide.wf01.s4.hint' };
-          return { isPassed: true, reasonVi: `Khối lượng tịnh đo được: $m = ${netMass > 0 ? netMass.toFixed(1) : fluidLevel.toFixed(1)}\\text{ g}$`, reasonKey: 'guard.wf01.s4c', reasonParams: { p0: netMass > 0 ? netMass.toFixed(1) : fluidLevel.toFixed(1) } };
+          const dock = findBeakerDockedOnPan(instances);
+          if (!dock) return { isPassed: false, reasonVi: 'Cốc chưa đặt lên đĩa cân — đặt cốc lên đĩa rồi mới rót', reasonKey: 'guard.wf01.s4d', reasonParams: {}, hintVi: 'Kéo cốc đong đặt lên đĩa cân rồi rót nước vào cốc trên cân', hintKey: 'guide.wf01.hint.s4d' };
+          const stamp = dock.balance.instanceState.tareLiquidLevelMl;
+          const baseMl = dock.beaker.instanceState.baseLiquidLevelMl;
+          if (typeof stamp !== 'number' || !Number.isFinite(stamp) || typeof baseMl !== 'number' || !Number.isFinite(baseMl)) {
+            return { isPassed: false, reasonVi: 'Chưa trừ bì cốc trên đĩa — đặt cốc lên đĩa rồi bấm TARE (quay lại bước 3)', reasonKey: 'guard.wf01.s4e', reasonParams: {}, hintVi: 'Đặt cốc lên đĩa cân rồi bấm TARE (quay lại bước 3)' };
+          }
+          const deltaMl = baseMl - stamp;
+          if (deltaMl < 15.0) return { isPassed: false, reasonVi: `Mới rót thêm ${formatViNumberTrimmed(deltaMl, 1)} ml sau khi trừ bì, chưa đủ 15 ml — rót thêm nước vào cốc trên cân`, reasonKey: 'guard.wf01.s4b', reasonParams: { p0: deltaMl }, hintVi: 'Cầm bình nước rót vào cốc đang trên cân', hintKey: 'guide.wf01.s4.hint' };
+          const netG = netPanMassG(dock.balance);
+          if (!(netG >= 15.0)) {
+            const netShown = Number.isFinite(netG) ? netG : 0;
+            return { isPassed: false, reasonVi: `Khối lượng tịnh mới tăng ${formatViNumberTrimmed(netShown, 1)} g sau khi trừ bì, chưa đủ 15 g`, reasonKey: 'guard.wf01.s4f', reasonParams: { p0: netShown }, hintVi: 'Rót thêm nước vào cốc trên cân rồi chờ cân ổn định' };
+          }
+          return { isPassed: true, reasonVi: `Khối lượng tịnh đo được: $m = ${formatViNumberTrimmed(netG, 1)}\\text{ g}$ (rót thêm ${formatViNumberTrimmed(deltaMl, 1)} ml sau khi trừ bì — số đo được)`, reasonKey: 'guard.wf01.s4c', reasonParams: { p0: netG, p1: deltaMl } };
         },
       },
     ],
@@ -248,17 +405,29 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
         stepId: 'WF02-STEP-02',
         titleVi: 'Bước 2: Rót chất lỏng từ từ vào ống đong',
         titleEn: 'Step 2: Pour the liquid slowly into the graduated cylinder',
-        instructionVi: 'Nghiêng cốc rót chất lỏng vào ống đong đến khoảng 50 ml.',
+        instructionVi: 'Nghiêng cốc rót chất lỏng vào ống đong tới khoảng 70 ml (ống đã có sẵn 50 ml — rót thêm 1 lần từ cốc).',
         scientificConceptVi: 'Rót áp sát miệng cốc vào thành ống đong để tránh bắn tóe bọt khí.',
-        mathFormulaLatex: '$V \\approx 50\\text{ ml}$',
+        mathFormulaLatex: '$V \\approx 70\\text{ ml}$',
         requiredArchetypes: ['graduated-cylinder-100', 'beaker-250'],
         suggestedActionVi: 'Rót nước vào ống đong',
         validationGuard: (instances) => {
+          // Vòng 71 (§2.3, Q1 (A) KÝ Phiên 20): đích ~70 ml, băng
+          // [65, 80] ml — ống khởi đầu 50 ml nên đặt ống lên bàn không
+          // còn pass giả (ngưỡng cũ 20 ml). Băng bao cả 2 nguồn rót:
+          // cốc 50 + 20 = 70 ml; bình cấp 50 + 25 = 75 ml. Đọc
+          // baseLiquidLevelMl (mực thật); thiếu/không phải số → fail
+          // s2b với p0 = 0 (C-09). Key s2c đổi nghĩa: pass cũ → fail
+          // "thừa"; pass mới là s2d.
           const cyl = instances.find((i) => i.assetId.includes('CYL') || i.assetId.includes('GRD'));
           if (!cyl) return { isPassed: false, reasonVi: 'Thiếu ống đong', reasonKey: 'guard.wf02.s2a', reasonParams: {} };
-          const vol = Number(cyl.instanceState.liquidLevelMl ?? cyl.instanceState.fluidLevelMl ?? 0);
-          if (vol < 20.0) return { isPassed: false, reasonVi: 'Chưa rót đủ chất lỏng vào ống đong', reasonKey: 'guard.wf02.s2b', reasonParams: {}, hintVi: 'Rót nước từ cốc vào ống đong' };
-          return { isPassed: true, reasonVi: `Đã rót lưu chất vào ống đong ($V = ${vol.toFixed(1)}\\text{ ml}$)`, reasonKey: 'guard.wf02.s2c', reasonParams: { p0: vol.toFixed(1) } };
+          const volRaw = cyl.instanceState.baseLiquidLevelMl;
+          const vol = typeof volRaw === 'number' && Number.isFinite(volRaw) ? volRaw : NaN;
+          if (!(vol >= 65)) {
+            const volShown = Number.isFinite(vol) ? vol : 0;
+            return { isPassed: false, reasonVi: `Ống đong mới có ${formatViNumberTrimmed(volShown, 1)} ml, chưa đủ ~70 ml — rót thêm 1 lần từ cốc`, reasonKey: 'guard.wf02.s2b', reasonParams: { p0: volShown }, hintVi: 'Rót nước từ cốc vào ống đong thêm 1 lần' };
+          }
+          if (vol > 80) return { isPassed: false, reasonVi: `Ống đong đang có ${formatViNumberTrimmed(vol, 1)} ml, thừa quá ~70 ml — đổ bớt rồi đong lại`, reasonKey: 'guard.wf02.s2c', reasonParams: { p0: vol }, hintVi: 'Đổ bớt nước rồi đong lại tới khoảng 70 ml' };
+          return { isPassed: true, reasonVi: `Đã rót vào ống đong ($V = ${formatViNumberTrimmed(vol, 1)}\\text{ ml}$ — đạt khoảng ~70 ml)`, reasonKey: 'guard.wf02.s2d', reasonParams: { p0: vol } };
         },
       },
       {
@@ -272,10 +441,21 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
         requiredArchetypes: ['graduated-cylinder-100'],
         suggestedActionVi: 'Căn chỉnh góc nhìn trực diện vào vạch chia',
         validationGuard: (instances) => {
+          // Vòng 71 (§2.3): kiểm tra lại băng [65, 80] ml ở bước đọc —
+          // mực đổi khỏi khoảng ~70 ml thì fail s3b. Góc nhìn không đo
+          // được bằng guard (camera chỉ nhận diện tay); guard chỉ xác
+          // minh thể tích — lý do pass không tuyên bố đã kiểm tra mắt.
+          // Key s3a đổi nghĩa: pass cũ → fail thiếu ống (key riêng,
+          // không còn dùng lại s2a); pass mới là s3c.
           const cyl = instances.find((i) => i.assetId.includes('CYL') || i.assetId.includes('GRD'));
-          if (!cyl) return { isPassed: false, reasonVi: 'Thiếu ống đong', reasonKey: 'guard.wf02.s2a', reasonParams: {} };
-          const vol = Number(cyl.instanceState.liquidLevelMl ?? cyl.instanceState.fluidLevelMl ?? 0);
-          return { isPassed: vol > 0, reasonVi: `Thể tích chất lỏng chuẩn xác: $V = ${vol.toFixed(1)}\\text{ ml}$`, reasonKey: 'guard.wf02.s3a', reasonParams: { p0: vol.toFixed(1) } };
+          if (!cyl) return { isPassed: false, reasonVi: 'Thiếu ống đong', reasonKey: 'guard.wf02.s3a', reasonParams: {} };
+          const volRaw = cyl.instanceState.baseLiquidLevelMl;
+          const vol = typeof volRaw === 'number' && Number.isFinite(volRaw) ? volRaw : NaN;
+          if (!(vol >= 65 && vol <= 80)) {
+            const volShown = Number.isFinite(vol) ? vol : 0;
+            return { isPassed: false, reasonVi: `Mực nước đang ${formatViNumberTrimmed(volShown, 1)} ml, đã đổi khỏi khoảng ~70 ml — rót/đổ lại tới khoảng 70 ml rồi đọc`, reasonKey: 'guard.wf02.s3b', reasonParams: { p0: volShown }, hintVi: 'Rót hoặc đổ lại tới khoảng 70 ml rồi đặt mắt ngang đáy mặt khum để đọc' };
+          }
+          return { isPassed: true, reasonVi: `Thể tích đọc được: $V = ${formatViNumberTrimmed(vol, 1)}\\text{ ml}$ (đo được trong ống đong)`, reasonKey: 'guard.wf02.s3c', reasonParams: { p0: vol } };
         },
       },
     ],
@@ -321,9 +501,25 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
         requiredArchetypes: ['spring-dynamometer'],
         suggestedActionVi: 'Chỉnh vít điều chỉnh về vạch 0',
         validationGuard: (instances) => {
-          const dyna = instances.find((i) => i.assetId.includes('DYN') || i.assetId.includes('SPG'));
+          // Vòng 71 (§2.4): pass cũ vô điều kiện khi có lực kế. Guard
+          // mới kiểm trạng thái không tải thật: không vật móc +
+          // springExtensionN ≈ 0 ± 0,02 N (dung sai khớp s3; reconcile
+          // cho đúng 0,00 khi không tải). Không có nút vặn ốc trong
+          // app — bước này kiểm tra trạng thái không tải, không bịa
+          // "đã vặn ốc" (mẫu WF-08 s2). Find chặt === DYN-0001 như s3
+          // (catalog không có asset SPG nào).
+          const dyna = instances.find((i) => i.assetId === 'OL3D-EQP-DYN-0001');
           if (!dyna) return { isPassed: false, reasonVi: 'Thiếu lực kế', reasonKey: 'guard.wf03.s2a', reasonParams: {} };
-          return { isPassed: true, reasonVi: 'Kim chỉ thị lực kế đã ở đúng vạch số 0 N', reasonKey: 'guard.wf03.s2b', reasonParams: {} };
+          const hooked = instances.some(
+            (i) =>
+              i.instanceState.attachedToInstanceId === dyna.instanceId &&
+              i.instanceState.attachmentSlot === 'dynamometer-hook',
+          );
+          if (hooked) return { isPassed: false, reasonVi: 'Đang còn vật móc trên lực kế — tháo vật ra để kiểm tra vạch 0', reasonKey: 'guard.wf03.s2c', reasonParams: {}, hintVi: 'Tháo vật đang móc khỏi lực kế rồi kiểm tra vạch 0' };
+          const f = dyna.instanceState.springExtensionN;
+          if (typeof f !== 'number' || !Number.isFinite(f)) return { isPassed: false, reasonVi: 'Lực kế chưa đọc được lực', reasonKey: 'guard.wf03.s2d', reasonParams: {}, hintVi: 'Đặt lực kế lên bàn rồi kiểm tra lại vạch 0' };
+          if (Math.abs(f) > 0.02) return { isPassed: false, reasonVi: `Lực kế đang chỉ F = ${formatViNumberTrimmed(f, 2)} N, chưa về vạch 0`, reasonKey: 'guard.wf03.s2e', reasonParams: { p0: f }, hintVi: 'Tháo hết vật móc và chờ lực kế về vạch 0' };
+          return { isPassed: true, reasonVi: 'Lực kế đang ở vạch 0 (không tải, F = 0,00 N — đo được)', reasonKey: 'guard.wf03.s2b', reasonParams: {} };
         },
       },
       {
@@ -357,129 +553,142 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
   },
 
   // =========================================================================
-  // WF-04: ĐO TỐC ĐỘ BẰNG ĐỒNG HỒ BẤM GIÂY (cổng quang điện chưa có trong app)
+  // WF-04: ĐO TỐC ĐỘ BẰNG CỔNG QUANG ĐIỆN
   // =========================================================================
-  // Vòng 34 (phương án (a) — đổi nhãn + fail-trung-thực): máng nghiêng và
-  // cổng quang điện chưa có trong app nên WF-04 KHÔNG mở khóa ở vòng này —
-  // bài vẫn chưa làm được trọn vẹn, chỉ không còn dạy sai phương pháp đo.
-  // Δt là thời gian bấm tay bằng đồng hồ STW-0001 (tick 0,45 s), không phải
-  // thời gian cổng quang ghi nhận. Phương án (b) (máng + 2 cổng + beam-break
-  // + đồng hồ mịn + mô hình lăn) là dài hạn, cần thiết kế trước.
+  // Vòng 34 (phương án (a) — đổi nhãn + fail-trung-thực) từng ghi máng/cổng
+  // chưa tồn tại trong app nên WF-04 không mở khóa. Vòng 75 (P1) đã đưa máng
+  // TRK-0001 + 2 cổng PHO-0001/PHO-0002 + timer 1 ms + beam-break vào app;
+  // Vòng 76 (P2) viết lại guard b.1/b.2/b.3 đo Δt bằng cổng quang thật và
+  // tính v = s/Δt kèm U95 (s đo từ khấc cổng). Đồng hồ bấm giây rút khỏi
+  // WF-04; chữ fallback suggestedActionVi b.1 giữ tới V77 (T5 #15).
   'WF-04': {
     workflowId: 'WF-04',
-    titleVi: 'Đo tốc độ chuyển động bằng đồng hồ bấm giây',
-    titleEn: 'Measure the speed of motion with a stopwatch',
+    titleVi: 'Đo tốc độ bằng cổng quang điện',
+    titleEn: 'Measure the speed of motion with photogates',
     curriculumLessonVi: 'KHTN 7 · Bài 9: Đo tốc độ',
     subject: 'physics',
     gradeLevel: 7,
-    descriptionVi: 'Dùng đồng hồ bấm giây để đo khoảng thời gian viên bi đi qua quãng đường $s$ (giả định theo đề bài, s = 0,50 m), từ đó xác định tốc độ trung bình. Máng nghiêng và cổng quang điện chưa có trong app nên Δt là thời gian bấm tay, chưa phải thời gian đo bằng cổng quang.',
-    targetCompetenciesVi: ['Vận hành đồng hồ bấm giây hiện số', 'Bấm giờ đo khoảng thời gian Δt bằng tay', 'Tính tốc độ $v = \\frac{s}{\\Delta t}$'],
+    descriptionVi: 'Dùng máng nghiêng và hai cổng quang điện để đo khoảng thời gian viên bi đi qua quãng đường $s$ = 0,50 m giữa hai khấc cổng, từ đó xác định tốc độ trung bình kèm độ không đảm bảo.',
+    targetCompetenciesVi: ['Bố trí máng nghiêng và hai cổng quang điện đúng khấc', 'Thả bi và ghi Δt bằng cổng quang', 'Tính tốc độ $v = \\frac{s}{\\Delta t}$ kèm độ không đảm bảo'],
     steps: [
       {
         stepIndex: 1,
         stepId: 'WF04-STEP-01',
-        titleVi: 'Bước 1: (chưa có trong app) Máng nghiêng và cổng quang điện',
-        titleEn: 'Step 1: (Not in the app yet) Inclined track and photogates',
-        instructionVi: 'Máng nghiêng và 2 cổng quang điện A, B chưa có trong app nên bước này chưa làm được. Viên bi thép và đồng hồ bấm giây đã có sẵn — sang bước 2 để đo Δt bằng tay.',
-        scientificConceptVi: 'Đo tốc độ trung bình $v = s/\\Delta t$ cần quãng đường s và khoảng thời gian Δt; trong app hiện tại chưa có máng để cố định s = 0,50 m và chưa có cổng quang để đo Δt tự động.',
+        titleVi: 'Bước 1: Bố trí máng nghiêng và 2 cổng quang điện',
+        titleEn: 'Step 1: Set up the inclined track and 2 photogates',
+        instructionVi: 'Đặt máng nghiêng lên bàn, kẹp cổng quang A vào khấc ở đầu cao và cổng quang B vào khấc ở đầu thấp của máng (khoảng cách hai khấc s = 0,50 m), rồi đặt viên bi thép tại điểm thả ở đầu cao.',
+        scientificConceptVi: 'Đo tốc độ trung bình $v = s/\\Delta t$ cần quãng đường s và khoảng thời gian Δt; hai khấc cố định trên máng cố định s = 0,50 m và hai cổng quang sẽ đo Δt tự động khi viên bi lăn qua.',
         mathFormulaLatex: '$s = 0.50\\text{ m}$',
         // Vòng 34: bỏ requiredArchetypes máng/cổng chết — 2 archetype này
         // không có asset nào trong catalog nên bước 1 không bao giờ pass.
         requiredArchetypes: [],
-        suggestedActionVi: 'Bỏ qua bước này — sang bước 2',
-        validationGuard: (instances) => {
-          // Vòng 34: sửa điều kiện AND → OR. Trước đây `!track && gates.length < 1`
-          // cho pass giả khi chỉ một phía tồn tại (ví dụ chỉ có cổng mà không có
-          // máng). Máng/cổng đều không có asset thật trong catalog nên bước này
-          // không bao giờ pass trong app hiện tại — guard fail trung thực.
+        suggestedActionVi: 'Đặt máng nghiêng lên bàn, kẹp 2 cổng vào khấc A/B, đặt bi vào điểm thả',
+        validationGuard: (instances, topology) => {
+          // Vòng 73 (D-4, QĐ-8): phán quyết làn photogate chạy live mỗi
+          // lần guard đánh giá; verdict ghi cache cho V75 assert, KHÔNG
+          // đổi pass/fail ở V73 (máng/cổng chưa có asset).
+          benchFreeLanes(
+            instances,
+            topology?.benchLane?.resolveFootprint,
+            topology?.benchLane?.resolveArchetype ?? (() => undefined),
+            { heldInstanceId: topology?.benchLane?.heldInstanceId ?? null },
+          );
+          // Vòng 76 (B2, G1–G6): guard b.1 mới theo thứ tự bố trí của học
+          // sinh; mỗi fail đúng 1 reasonKey p1a–p1f, pass p1g. Lời gọi
+          // benchFreeLanes của V73 ở trên giữ nguyên (phán quyết làn live).
           const track = instances.find((i) => i.assetId.includes('TRK') || i.assetId.includes('RAL'));
+          if (!track) return { isPassed: false, reasonVi: 'Chưa có máng nghiêng trên bàn — đưa máng nghiêng lên bàn trước', reasonKey: 'guard.wf04.p1a', reasonParams: {}, hintVi: 'Kéo máng nghiêng TRK-0001 lên bàn' };
           const gates = instances.filter((i) => i.assetId.includes('PHO') || i.assetId.includes('GAT'));
-          if (!track || gates.length < 2) return { isPassed: false, reasonVi: 'Máng nghiêng và cổng quang điện chưa có trong app — bước này chưa làm được', reasonKey: 'guard.wf04.s1a', reasonParams: {} };
-          return { isPassed: true, reasonVi: 'Đã bố trí máng nghiêng và 2 cổng quang điện', reasonKey: 'guard.wf04.s1b', reasonParams: {} };
+          if (gates.length < 2) return { isPassed: false, reasonVi: `Cần đủ 2 cổng quang điện trên bàn — hiện có ${gates.length} cổng`, reasonKey: 'guard.wf04.p1b', reasonParams: { p0: String(gates.length) }, hintVi: 'Đưa đủ 2 cổng quang PHO-0001 và PHO-0002 lên bàn' };
+          const gateA = findPhotogateOnTrack(instances, track, 'photogate-notch-A');
+          const gateB = findPhotogateOnTrack(instances, track, 'photogate-notch-B');
+          if (!gateA || !gateB) return { isPassed: false, reasonVi: 'Cổng quang chưa kẹp vào khấc của máng — kẹp cổng A vào khấc đầu cao và cổng B vào khấc đầu thấp', reasonKey: 'guard.wf04.p1c', reasonParams: {}, hintVi: 'Kéo từng cổng quang tới khấc của máng cho tới khi cổng kẹp vào khấc' };
+          if (!isGateOrderCorrect(gateA, gateB, track)) return { isPassed: false, reasonVi: 'Thứ tự cổng chưa đúng — cổng A phải ở khấc đầu cao, cổng B ở khấc đầu thấp', reasonKey: 'guard.wf04.p1d', reasonParams: {}, hintVi: 'Đổi vị trí hai cổng: A ở đầu cao, B ở đầu thấp của máng' };
+          const spacingM = measureGateSpacingM(gateA, gateB, track);
+          if (Math.abs(spacingM - 0.5) > 0.001) return { isPassed: false, reasonVi: `Khoảng cách hai cổng đo được s = ${spacingM.toFixed(3)} m, chưa bằng 0,50 m — kiểm tra lại khấc của hai cổng`, reasonKey: 'guard.wf04.p1e', reasonParams: { p0: spacingM.toFixed(3) }, hintVi: 'Kẹp lại hai cổng đúng khấc A và khấc B trên máng' };
+          const ball = instances.find((i) => i.assetId === 'OL3D-EQP-SPH-0001');
+          const ballLocalX = ball ? photogateLocalXM(ball, track) : null;
+          // G6: ngưỡng 0,03 m là giá trị khởi điểm (chưa đo tay thật).
+          if (!ball || ballLocalX === null || Math.abs(ballLocalX - PHOTOGATE_RELEASE_X_M) > 0.03) return { isPassed: false, reasonVi: 'Viên bi thép chưa ở điểm thả đầu cao của máng — đặt viên bi tại điểm thả', reasonKey: 'guard.wf04.p1f', reasonParams: {}, hintVi: 'Đặt viên bi thép SPH-0001 tại điểm thả ở đầu cao của máng' };
+          return { isPassed: true, reasonVi: 'Đã bố trí máng nghiêng, 2 cổng quang đúng khấc (s = 0,50 m) và viên bi tại điểm thả', reasonKey: 'guard.wf04.p1g', reasonParams: {} };
         },
       },
       {
         stepIndex: 2,
         stepId: 'WF04-STEP-02',
-        titleVi: 'Bước 2: Chuẩn bị đồng hồ bấm giây để đo khoảng thời gian',
-        titleEn: 'Step 2: Prepare the stopwatch to measure the time interval',
-        instructionVi: 'Đặt đồng hồ bấm giây lên bàn, kiểm tra 3 nút Bắt đầu/Dừng/Đặt lại hoạt động.',
-        scientificConceptVi: 'Đo khoảng thời gian bằng đồng hồ bấm giây: học sinh tự quy ước mốc bắt đầu/kết thúc rồi bấm Bắt đầu/Dừng bằng tay (luyện bấm giờ — chưa đo chuyển động thật của viên bi). Δt là thời gian bấm tay.',
-        mathFormulaLatex: '$\\Delta t = t_{\\text{dừng}} - t_{\\text{bắt đầu}}$',
-        requiredArchetypes: ['digital-stopwatch'],
-        suggestedActionVi: 'Đặt đồng hồ bấm giây lên bàn',
+        titleVi: 'Bước 2: Thả bi và ghi nhận Δt bằng cổng quang',
+        titleEn: 'Step 2: Release the ball and record Δt with the photogates',
+        instructionVi: 'Nhấn nút Thả bi trên máng để viên bi lăn qua cổng A rồi cổng B; hai cổng tự ghi t_A, t_B và Δt = t_B − t_A.',
+        scientificConceptVi: 'Cổng quang đo thời gian tự động: viên bi cắt tia ở cổng A tại t_A và ở cổng B tại t_B; Δt = t_B − t_A là thời gian bi đi hết quãng đường s giữa hai cổng, không phụ thuộc phản ứng bấm tay.',
+        mathFormulaLatex: '$\\Delta t = t_B - t_A$',
+        requiredArchetypes: ['inclined-track', 'photogate-sensor'],
+        suggestedActionVi: 'Nhấn nút Thả bi trên máng để ghi Δt bằng cổng quang',
         validationGuard: (instances) => {
-          // Vòng 15 (A.0): đồng hồ bấm giây STW-0001 là dụng cụ đo thời gian
-          // duy nhất có trong catalog — guard phải tìm nó thì chuỗi đo Δt
-          // mới chạy thật ở runtime (trước đây chỉ tìm 'TMR'/'TIM' không tồn
-          // tại nên s3 không bao giờ pass bằng đồng hồ thật).
-          const timer = instances.find(
-            (i) =>
-              i.assetId.includes('TMR') ||
-              i.assetId.includes('TIM') ||
-              i.assetId === 'OL3D-EQP-STW-0001',
-          );
-          if (!timer) return { isPassed: false, reasonVi: 'Chưa đưa đồng hồ đo thời gian hiện số lên bàn', reasonKey: 'guard.wf04.s2a', reasonParams: {} };
-          return { isPassed: true, reasonVi: 'Đồng hồ bấm giây đã sẵn sàng để đo khoảng thời gian bằng tay', reasonKey: 'guard.wf04.s2b', reasonParams: {} };
+          // Vòng 76 (B3): Δt đọc từ hồ sơ lượt đo trên instance máng
+          // (hợp đồng I-2 của V75: photogateBreakTimeS {A, B}, reset khi
+          // thả lại nên cả 2 mốc non-null = cùng một lượt). Đồng hồ bấm
+          // giây không còn là đường đo của WF-04.
+          const track = instances.find((i) => i.assetId.includes('TRK') || i.assetId.includes('RAL'));
+          const breaks = track?.instanceState.photogateBreakTimeS;
+          const tA = breaks?.A;
+          const tB = breaks?.B;
+          if (tA === undefined || tA === null || !Number.isFinite(Number(tA))) return { isPassed: false, reasonVi: 'Chưa có lượt đo cổng quang — thả viên bi để cổng A ghi t_A', reasonKey: 'guard.wf04.p2a', reasonParams: {}, hintVi: 'Nhấn nút Thả bi trên máng' };
+          if (tB === undefined || tB === null || !Number.isFinite(Number(tB))) return { isPassed: false, reasonVi: 'Cổng A đã ghi t_A nhưng cổng B chưa ghi t_B — viên bi có thể kẹt giữa hai cổng, thả lại', reasonKey: 'guard.wf04.p2b', reasonParams: {}, hintVi: 'Kiểm tra viên bi có kẹt trên máng không rồi thả lại' };
+          const deltaT = Number(tB) - Number(tA);
+          if (!(deltaT > 0)) return { isPassed: false, reasonVi: 'Mốc thời gian cổng quang không hợp lệ (t_B phải lớn hơn t_A) — kiểm tra thứ tự cổng và thả lại', reasonKey: 'guard.wf04.p2c', reasonParams: {}, hintVi: 'Kiểm tra cổng A ở đầu cao, cổng B ở đầu thấp rồi thả lại' };
+          return { isPassed: true, reasonVi: `Đã ghi nhận $\\Delta t = t_B - t_A = ${deltaT.toFixed(3)}\\text{ s}$ bằng cổng quang (không phải bấm tay)`, reasonKey: 'guard.wf04.p2d', reasonParams: { p0: deltaT.toFixed(3) } };
         },
       },
       {
         stepIndex: 3,
         stepId: 'WF04-STEP-03',
-        titleVi: 'Bước 3: Bấm giờ bằng tay và ghi nhận khoảng thời gian Δt',
-        titleEn: 'Step 3: Time the interval Δt by hand',
-        instructionVi: 'Đặt viên bi thép SPH-0001 lên bàn. Tự quy ước mốc bắt đầu/kết thúc rồi bấm Bắt đầu/Dừng trên đồng hồ bấm giây (luyện bấm giờ — chưa đo chuyển động thật của viên bi), đọc Δt rồi tính vận tốc $v$ — Δt là thời gian bấm tay, chưa gắn với chuyển động của viên bi qua cổng quang.',
-        scientificConceptVi: 'Tốc độ trung bình $v = s/\\Delta t$; s = 0,50 m là giả định theo đề bài (chưa có máng để đo khoảng cách thật).',
+        titleVi: 'Bước 3: Tính tốc độ v = s/Δt từ số đo cổng quang',
+        titleEn: 'Step 3: Compute the speed v = s/Δt from the photogate measurement',
+        instructionVi: 'Từ Δt cổng quang ghi được ở bước 2 và quãng đường s = 0,50 m giữa hai khấc cổng, tính tốc độ trung bình $v = s/\\Delta t$ của viên bi kèm độ không đảm bảo.',
+        scientificConceptVi: 'Tốc độ trung bình $v = s/\\Delta t$; s đo được từ vị trí hai khấc cổng trên máng (0,50 m) và Δt đo bằng cổng quang nên độ không đảm bảo nhỏ hơn nhiều so với bấm tay.',
         mathFormulaLatex: '$v = \\frac{s}{\\Delta t} \\quad (\\text{m/s})$',
-        requiredArchetypes: ['digital-stopwatch'],
-        suggestedActionVi: 'Bỏ qua việc thả bi — chỉ bấm giờ bằng tay trên đồng hồ bấm giây',
+        requiredArchetypes: ['inclined-track', 'photogate-sensor'],
+        suggestedActionVi: 'Thả bi qua hai cổng quang rồi đọc tốc độ v kèm độ không đảm bảo',
         validationGuard: (instances) => {
-          // Vòng 15 (A.0): xem ghi chú ở s2 — đồng hồ bấm giây STW-0001 là
-          // dụng cụ đo thời gian duy nhất có trong catalog.
-          const timer = instances.find(
-            (i) =>
-              i.assetId.includes('TMR') ||
-              i.assetId.includes('TIM') ||
-              i.assetId === 'OL3D-EQP-STW-0001',
-          );
-          if (!timer) return { isPassed: false, reasonVi: 'Thiếu đồng hồ hiện số', reasonKey: 'guard.wf04.s3a', reasonParams: {} };
-          // Vòng 34 (S1): b.3 đo tốc độ CỦA viên bi — phải có viên bi thép
-          // SPH-0001 trên bàn thì Δt mới gắn với chuyển động của viên bi.
-          // Trước đây guard chấp nhận mọi Δt > 0 mà không cần bi (đồng hồ
-          // bấm tay chạy độc lập) nên học sinh bấm giờ việc khác vẫn pass.
-          const ball = instances.find((i) => i.assetId === 'OL3D-EQP-SPH-0001');
-          if (!ball) return { isPassed: false, reasonVi: 'Chưa có viên bi thép trên bàn — cần viên bi để đo tốc độ của nó', reasonKey: 'guard.wf04.s3e', reasonParams: {} };
-          // C-09 (v2.5.0): không dùng giá trị mặc định 0.42 s — chưa có số đo thật thì guard phải fail.
-          const recordedTimeRaw = timer.instanceState.recordedTimeS;
-          if (recordedTimeRaw === null || recordedTimeRaw === undefined || Number.isNaN(Number(recordedTimeRaw))) {
-            return { isPassed: false, reasonVi: 'Chưa có thời gian đo — đồng hồ chưa ghi nhận Δt', reasonKey: 'guard.wf04.s3b', reasonParams: {}, hintVi: 'Bấm Bắt đầu trên đồng hồ bấm giây rồi bấm Dừng ở mốc kết thúc do em tự quy ước' };
+          // Vòng 76 (B4): v = s/Δt với s đo từ khấc cổng (một nguồn s duy
+          // nhất qua measureGateSpacingM) và Δt từ beam-break của lượt
+          // hiện tại (hợp đồng I-2). U(s): ĐCNN vạch máng 1 mm (mặc định
+          // gói V76 §2.4, Q4) → U95(s) qua splitSystematicRandom.
+          const track = instances.find((i) => i.assetId.includes('TRK') || i.assetId.includes('RAL'));
+          const breaks = track?.instanceState.photogateBreakTimeS;
+          const tA = breaks?.A;
+          const tB = breaks?.B;
+          if (!track || tA === undefined || tA === null || tB === undefined || tB === null || !Number.isFinite(Number(tA)) || !Number.isFinite(Number(tB))) {
+            return { isPassed: false, reasonVi: 'Chưa có Δt hợp lệ từ cổng quang — hoàn thành bước 2 (thả bi qua hai cổng) trước', reasonKey: 'guard.wf04.p3a', reasonParams: {}, hintVi: 'Thả viên bi qua cổng A và cổng B ở bước 2' };
           }
-          const recordedTime = Number(recordedTimeRaw);
-          if (!(recordedTime > 0)) return { isPassed: false, reasonVi: 'Thời gian đo không hợp lệ (Δt phải lớn hơn 0)', reasonKey: 'guard.wf04.s3c', reasonParams: {}, hintVi: 'Bấm lại đồng hồ bấm giây' };
-          // Vòng 15 (a.1): lan truyền GUM cho v = s/Δt — s = 0,50 m là giả định theo đề bài
-          // (danh nghĩa, U(s) = 0 — chưa có máng để đo khoảng cách thật); U95(Δt) = 2·u_rand từ entry đồng hồ
-          // sim (lượng tử tick 0,45 s). Nhánh fail dưới đây không tới được
-          // với số đo hợp lệ (đã qua s3c) — chỉ là chốt chặn để không hiển
-          // thị v thiếu ±; dùng đúng văn bản s3c để parity i18n không vỡ.
-          const stwSplit = IsoGUMMetrologyEngine.splitSystematicRandom(
-            TT38_METROLOGY_CATALOG.SIM_DIGITAL_STOPWATCH,
+          const deltaT = Number(tB) - Number(tA);
+          if (!(deltaT > 0)) return { isPassed: false, reasonVi: 'Δt cổng quang không hợp lệ (t_B phải lớn hơn t_A) — thả lại viên bi', reasonKey: 'guard.wf04.p3b', reasonParams: {}, hintVi: 'Kiểm tra thứ tự cổng rồi thả lại' };
+          const gateA = findPhotogateOnTrack(instances, track, 'photogate-notch-A');
+          const gateB = findPhotogateOnTrack(instances, track, 'photogate-notch-B');
+          const spacingM = gateA && gateB ? measureGateSpacingM(gateA, gateB, track) : PHOTOGATE_NOTCH_B_X_M - PHOTOGATE_NOTCH_A_X_M;
+          const timerSplit = IsoGUMMetrologyEngine.splitSystematicRandom(
+            TT38_METROLOGY_CATALOG.PHOTOGATE_TIMER,
           );
-          const uDt95 = stwSplit ? 2 * stwSplit.uRand : null;
+          const uDt95 = timerSplit ? 2 * timerSplit.uRand : null;
+          // U(s): vạch máng ĐCNN 1 mm → u(s) = 0,001/(2√3), U95(s) ≈ 0,00058 m.
+          const TRACK_SCALE_LEAST_COUNT_M = 0.001;
+          const uS95 = TRACK_SCALE_LEAST_COUNT_M / Math.sqrt(3);
           const gum =
             uDt95 === null
               ? null
-              : IsoGUMMetrologyEngine.propagateVelocityUncertainty(0.5, recordedTime, uDt95);
-          if (!gum) return { isPassed: false, reasonVi: 'Thời gian đo không hợp lệ (Δt phải lớn hơn 0)', reasonKey: 'guard.wf04.s3c', reasonParams: {}, hintVi: 'Bấm lại đồng hồ bấm giây' };
-          // Vòng 34 (S1+S2): reason pass ghi rõ Δt bấm tay (chưa gắn với
-          // chuyển động của viên bi qua cổng quang) và s = 0,50 m là giả
-          // định theo đề bài. Δt ≤ 0,90 s (≤ 2 tick, U95 tương đối ≥ ~29%)
-          // thì thêm cảnh báo — dùng key riêng s3f để i18n vi/en giữ nguyên
-          // mẫu tĩnh, không cần param điều kiện.
-          const lowTick = recordedTime <= 0.9 + 1e-9;
-          if (lowTick) {
-            return { isPassed: true, reasonVi: `Cảnh báo: Δt chỉ 1–2 tick (≤ 0,90 s) nên độ không đảm bảo tương đối ≥ ~29% (chưa kể sai số phản ứng bấm tay) — bấm lại ngay tại chỗ: đặt lại đồng hồ rồi bấm giờ lại. Thời gian ghi nhận: $\\Delta t = ${recordedTime.toFixed(3)}\\text{ s} \\implies v = ${gum.value.toFixed(2)} \\pm ${gum.roundedU95.toFixed(2)}\\text{ m/s}$ (s = 0,50 m — giả định theo đề bài, chưa có máng để đo khoảng cách thật; Δt bấm tay, chưa gắn với chuyển động của viên bi qua cổng quang)`, reasonKey: 'guard.wf04.s3f', reasonParams: { p0: recordedTime.toFixed(3), p1: gum.value.toFixed(2), p2: gum.roundedU95.toFixed(2) } };
+              : IsoGUMMetrologyEngine.propagateVelocityUncertainty(spacingM, deltaT, uDt95, uS95);
+          if (!gum) return { isPassed: false, reasonVi: 'Δt cổng quang không hợp lệ (t_B phải lớn hơn t_A) — thả lại viên bi', reasonKey: 'guard.wf04.p3b', reasonParams: {}, hintVi: 'Kiểm tra thứ tự cổng rồi thả lại' };
+          // C-76-1: hiển thị expandedU95 thô 3 chữ số thập phân, KHÔNG dùng
+          // roundedU95 (lượng tử 0,01 sẽ hiện "± 0,00 m/s" — dạy sai).
+          const vText = gum.value.toFixed(3);
+          const uText = gum.expandedU95.toFixed(3);
+          const dtText = deltaT.toFixed(3);
+          // Cảnh báo p3d: Δt < 0,05 s (50× độ phân giải timer 1 ms) — giá
+          // trị khởi điểm (chưa đo), chốt bằng trung vị Δt thật ở GĐ-E 1.
+          if (deltaT < 0.05) {
+            return { isPassed: true, reasonVi: `Cảnh báo: Δt = ${dtText} s quá ngắn (< 0,05 s) nên độ không đảm bảo tương đối lớn — kiểm tra lại lượt thả. Kết quả: $\\Delta t = ${dtText}\\text{ s} \\implies v = ${vText} \\pm ${uText}\\text{ m/s}$ (s = ${spacingM.toFixed(2)} m đo từ khấc cổng; đo bằng cổng quang, không phải bấm tay)`, reasonKey: 'guard.wf04.p3d', reasonParams: { p0: dtText, p1: vText, p2: uText, p3: spacingM.toFixed(2) } };
           }
-          return { isPassed: true, reasonVi: `Thời gian ghi nhận: $\\Delta t = ${recordedTime.toFixed(3)}\\text{ s} \\implies v = ${gum.value.toFixed(2)} \\pm ${gum.roundedU95.toFixed(2)}\\text{ m/s}$ (s = 0,50 m — giả định theo đề bài, chưa có máng để đo khoảng cách thật; Δt bấm tay, chưa gắn với chuyển động của viên bi qua cổng quang; chưa kể sai số phản ứng bấm tay)`, reasonKey: 'guard.wf04.s3d', reasonParams: { p0: recordedTime.toFixed(3), p1: gum.value.toFixed(2), p2: gum.roundedU95.toFixed(2) } };
+          return { isPassed: true, reasonVi: `Kết quả: $\\Delta t = ${dtText}\\text{ s} \\implies v = ${vText} \\pm ${uText}\\text{ m/s}$ (s = ${spacingM.toFixed(2)} m đo từ khấc cổng; đo bằng cổng quang, không phải bấm tay)`, reasonKey: 'guard.wf04.p3c', reasonParams: { p0: dtText, p1: vText, p2: uText, p3: spacingM.toFixed(2) } };
         },
       },
     ],
@@ -721,6 +930,13 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
         validationGuard: (instances) => {
           const lamp = instances.find((i) => i.assetId.includes('OLP'));
           if (!lamp) return { isPassed: false, reasonVi: 'Chưa đặt đèn chiếu lên ray quang học', reasonKey: 'guard.wf06.s2a', reasonParams: {} };
+          // Vòng 71 (§2.5): đòi PSU trên bàn trước nhánh đèn sáng —
+          // fallback reconcile (đèn sáng theo công tắc riêng khi không
+          // có PSU trên bàn) là trạng thái lỗi có chủ ý QĐ-29 cho
+          // detectLampNoPower; V71 sửa guard, KHÔNG đụng reconcile.
+          // PSU trên bàn mà đèn sáng ⟹ solver đã chứng minh điện áp
+          // qua dây ≥ 2,5 V (không cần đếm dây cáp ở guard).
+          if (!findOnBench(instances, 'OL3D-EQP-PSU-0001')) return { isPassed: false, reasonVi: 'Chưa đặt nguồn điện lên bàn — đèn đang sáng bằng công tắc riêng, chưa qua mạch (xem ngộ nhận “đèn sáng khi không có nguồn”)', reasonKey: 'guard.wf06.s2d', reasonParams: {}, hintVi: 'Đặt nguồn điện PSU lên bàn rồi nối dây sang đèn' };
           const isLampLit = Boolean(lamp.instanceState.isLampLit);
           if (!isLampLit) return { isPassed: false, reasonVi: 'Đèn chưa phát sáng (Kiểm tra dây cắm, công tắc nguồn và công tắc đèn)', reasonKey: 'guard.wf06.s2b', reasonParams: {}, hintVi: 'Nối đủ 2 dây cáp và bật cả nguồn lẫn đèn' };
           return { isPassed: true, reasonVi: 'Đèn chiếu đã sáng rực rỡ và phát chùm tia trên ray', reasonKey: 'guard.wf06.s2c', reasonParams: {} };
@@ -749,6 +965,13 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
           }
           const d = Number(dRaw);
           const f = Number(fRaw);
+          // Vòng 71 H2 (§2.7): số đo không hữu hạn → chưa có số đo
+          // (s3b); d ≤ f → chỉ có ảnh ảo, không tính d′ (tránh lý do
+          // "vị trí nét = ∞ cm" của phép chia cho d − f ≤ 0).
+          if (!Number.isFinite(d) || !Number.isFinite(f) || !Number.isFinite(Number(screenDRaw))) {
+            return { isPassed: false, reasonVi: 'Chưa có số đo vị trí — thấu kính hoặc màn chưa được đặt/đo', reasonKey: 'guard.wf06.s3b', reasonParams: {}, hintVi: 'Đặt thấu kính và màn lên ray rồi dịch chuyển màn tới vị trí ảnh nét' };
+          }
+          if (!(d > f)) return { isPassed: false, reasonVi: `Vật đang đặt trong tiêu cự (d = ${formatViNumberTrimmed(d, 1)} cm ≤ f = ${formatViNumberTrimmed(f, 1)} cm) nên chỉ có ảnh ảo, không có ảnh thật trên màn — đặt vật ra ngoài tiêu cự`, reasonKey: 'guard.wf06.s3e', reasonParams: { p0: d, p1: f }, hintVi: 'Đặt vật ra ngoài tiêu cự của thấu kính (d > f) rồi lấy nét lại' };
           const expectedDPrime = (f * d) / (d - f);
           const screenD = Number(screenDRaw);
           const isSharp = Math.abs(screenD - expectedDPrime) <= 0.8;
@@ -1165,6 +1388,7 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
   // =========================================================================
   // WF-11: THÍ NGHIỆM ĐO NHIỆT DUNG VÀ ĐUN SÔI CHẤT LỎNG BẰNG ĐÈN CỒN
   // =========================================================================
+
   'WF-11': {
     workflowId: 'WF-11',
     titleVi: 'Thí nghiệm đo nhiệt dung và khảo sát quá trình đun sôi bằng đèn cồn',
@@ -1198,27 +1422,14 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
           if (thm.instanceState.attachedToInstanceId !== bkr.instanceId || thm.instanceState.attachmentSlot !== 'inside-vessel') {
             return { isPassed: false, reasonVi: 'Nhiệt kế chưa cắm vào trong cốc nước', reasonKey: 'guard.wf11.s1c', reasonParams: {}, hintVi: 'Kéo nhiệt kế thả vào trong cốc nước' };
           }
-          const alc = instances.find((i) => i.assetId === 'OL3D-EQP-ALC-0001');
-          if (!alc) return { isPassed: false, reasonVi: 'Chưa đặt đèn cồn lên bàn', reasonKey: 'guard.wf11.s1d', reasonParams: {}, hintVi: 'Đặt đèn cồn lên bàn, dưới vòng kiềng' };
-          const grd = instances.find((i) => i.assetId === 'OL3D-EQP-GRD-0001');
-          if (!grd || !grd.visible || grd.instanceState.attachmentSlot === 'shelf') {
-            return { isPassed: false, reasonVi: 'Chưa đặt kiềng + lưới tản nhiệt lên bàn', reasonKey: 'guard.wf11.s1g', reasonParams: {}, hintVi: 'Đặt kiềng ba chân + lưới tản nhiệt lên bàn trước' };
-          }
-          const bkrY = bkr.transform.positionM[1];
-          if (bkrY < 0.085 || bkrY > 0.1) {
-            return { isPassed: false, reasonVi: `Đáy cốc đang ở ${formatViNumberTrimmed(bkrY * 100, 1)} cm so với mặt bàn — chưa đặt lên mặt lưới (mặt lưới cao 9,3 cm)`, reasonKey: 'guard.wf11.s1h', reasonParams: { p0: bkrY * 100 }, hintVi: 'Kéo cốc tới gần lưới để tự khớp lên mặt lưới' };
-          }
-          const dxG = bkr.transform.positionM[0] - grd.transform.positionM[0];
-          const dzG = bkr.transform.positionM[2] - grd.transform.positionM[2];
-          const distBkrGrd = Math.hypot(dxG, dzG);
-          if (distBkrGrd >= 0.05) {
-            return { isPassed: false, reasonVi: `Cốc đang lệch khỏi tâm lưới ${(distBkrGrd * 100).toFixed(0)} cm — kéo cốc vào đúng trên lưới (trong 5 cm)`, reasonKey: 'guard.wf11.s1i', reasonParams: { p0: (distBkrGrd * 100).toFixed(0) }, hintVi: 'Kéo cốc vào đúng trên lưới tản nhiệt' };
-          }
-          const dxA = alc.transform.positionM[0] - grd.transform.positionM[0];
-          const dzA = alc.transform.positionM[2] - grd.transform.positionM[2];
-          const distAlcGrd = Math.hypot(dxA, dzA);
-          if (distAlcGrd >= 0.08) {
-            return { isPassed: false, reasonVi: `Đèn cồn đang lệch khỏi vòng kiềng ${(distAlcGrd * 100).toFixed(0)} cm — đặt đèn dưới vòng kiềng (trong 8 cm)`, reasonKey: 'guard.wf11.s1j', reasonParams: { p0: (distAlcGrd * 100).toFixed(0) }, hintVi: 'Đặt đèn cồn dưới vòng kiềng, ngay dưới đáy cốc' };
+          // Vòng 62 (D-4): 5 điều kiện stack còn lại (s1d/s1g/s1h/s1i/s1j)
+          // gọi chung predicate với guard châm lửa ở tầng hành động —
+          // thứ tự kiểm + khóa lý do + câu chữ giữ nguyên như cũ
+          // (s1a đã kiểm ở trên nên nhánh s1a trong predicate luôn pass
+          // ở đường này; nó chỉ fail ở đường handler châm lửa).
+          const stack = checkWf11HeatingStack(instances);
+          if (!stack.ok) {
+            return { isPassed: false, reasonVi: stack.reasonVi, reasonKey: stack.reasonKey, reasonParams: stack.reasonParams, hintVi: stack.hintVi };
           }
           return { isPassed: true, reasonVi: 'Cốc nước đã lên lưới, nhiệt kế cắm trong cốc, đèn cồn dưới vòng kiềng — sẵn sàng đun', reasonKey: 'guard.wf11.s1k', reasonParams: {} };
         },
@@ -1238,6 +1449,20 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
           // chứa 'BRN'); không dùng ?? để bù — thiếu trường = chưa châm lửa = FAIL.
           const burner = instances.find((i) => i.assetId === 'OL3D-EQP-ALC-0001');
           if (!burner) return { isPassed: false, reasonVi: 'Chưa đặt đèn cồn lên bàn thí nghiệm', reasonKey: 'guard.wf11.s2a', reasonParams: {}, hintVi: 'Đặt đèn cồn lên bàn trước' };
+          // Vòng 63 (QĐ-36 §2.4, slot s2d/s2e): kiểm lại stack đun ở bước 2
+          // — đèn lệch vòng kiềng (XZ ≥ 0,08 m) hoặc cốc lệch lưới (y ngoài
+          // [0,085, 0,100] m / XZ ≥ 0,05 m) thì bước 2 fail dù lửa đã cháy
+          // (ngưỡng lấy nguyên từ s1 qua predicate chung, không ngưỡng mới).
+          // Key theo phương án (1) đã ký (Chuyên môn ưu tiên tái dùng key s1
+          // của mảnh thiếu — bảng 3 trục gói V63 §2.3): trả nguyên reasonKey
+          // đầu tiên fail của predicate (s1a/s1g/s1h/s1i/s1j), khớp thứ tự
+          // first-fail của handler châm lửa nên chấm bước 2 và notify tầng
+          // hành động không bao giờ nói 2 lý do khác nhau. Nhánh s1d trong
+          // predicate luôn pass ở đường này (s2a đã kiểm đèn) — vô hại.
+          const stack = checkWf11HeatingStack(instances);
+          if (!stack.ok) {
+            return { isPassed: false, reasonVi: stack.reasonVi, reasonKey: stack.reasonKey, reasonParams: stack.reasonParams, hintVi: stack.hintVi };
+          }
           const isLit = burner.instanceState.isFlameLit === true || burner.instanceState.isHeating === true;
           return { isPassed: isLit, reasonVi: isLit ? 'Ngọn lửa đèn cồn cháy xanh đều, bắt đầu truyền nhiệt lượng' : 'Đèn cồn chưa được châm lửa', reasonKey: isLit ? 'guard.wf11.s2b' : 'guard.wf11.s2c', reasonParams: {}, hintVi: isLit ? undefined : 'Bấm nút châm lửa trên đèn cồn' };
         },
@@ -1256,7 +1481,8 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
           // C-11/C-17 (Vòng 3): guard cũ chỉ đọc temperatureC ≥ 99,5 — bấm sang bước 4 trong
           // luồng hướng dẫn là T bị set thẳng 100 °C (placeThermalBenchIfOnShelf 'boiling'),
           // preset nhiệt kế cũng set trực tiếp → pass giả. Guard mới đòi đủ 4 điều kiện:
-          // nhiệt kế cắm trong cốc + đèn đang cháy + T ≥ 99,5 + bấm giờ đã chạy ≥ 18 s thật
+          // nhiệt kế cắm trong cốc + đèn đang cháy + T ≥ 99,5 + bấm giờ đã chạy ≥ 22 s thật (TẠM —
+          // tick 450 ms/+1,5 °C; thế hệ: 18 s V62 → 22 s tạm V63 → 106 s TẠM C1 QĐ-48)
           // (vòng đun 450 ms/tick, +1,5 °C/tick, 25→100 °C cần 50 tick ≈ 22,5 s).
           const thm = instances.find((i) => i.assetId === 'OL3D-EQP-THM-0001');
           if (!thm) return { isPassed: false, reasonVi: 'Chưa đặt nhiệt kế lên bàn', reasonKey: 'guard.wf11.s1b', reasonParams: {}, hintVi: 'Đặt nhiệt kế lên bàn rồi cắm vào trong cốc nước' };
@@ -1269,13 +1495,34 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
           if (!alc || (alc.instanceState.isFlameLit !== true && alc.instanceState.isHeating !== true)) {
             return { isPassed: false, reasonVi: 'Đèn cồn đang tắt — nước không thể sôi khi không đun', reasonKey: 'guard.wf11.s3a', reasonParams: {}, hintVi: 'Châm lửa đèn cồn rồi theo dõi nhiệt kế tăng dần' };
           }
+          // Vòng 63 (QĐ-36 §2.4, slot s3f): kiểm lại cốc còn trên lưới TRƯỚC
+          // khi đọc nhiệt độ — cốc đã rời lưới thì số T không còn ý nghĩa.
+          // Chỉ kiểm mảnh cốc–lưới (không gọi cả predicate stack: s3a đã
+          // kiểm lửa; đèn dời đi sau khi cháy là việc của s2). Ngưỡng +
+          // reason/hint sao chép nguyên văn s1g/s1h/s1i của predicate;
+          // key phương án (1): tái dùng s1g/s1h/s1i (bảng 3 trục §2.3).
+          const grd = instances.find((i) => i.assetId === 'OL3D-EQP-GRD-0001');
+          if (!grd || !grd.visible || grd.instanceState.attachmentSlot === 'shelf') {
+            return { isPassed: false, reasonVi: 'Chưa đặt kiềng + lưới tản nhiệt lên bàn', reasonKey: 'guard.wf11.s1g', reasonParams: {}, hintVi: 'Đặt kiềng ba chân + lưới tản nhiệt lên bàn trước' };
+          }
+          const bkrY = bkr.transform.positionM[1];
+          if (bkrY < 0.085 || bkrY > 0.1) {
+            return { isPassed: false, reasonVi: `Đáy cốc đang ở ${formatViNumberTrimmed(bkrY * 100, 1)} cm so với mặt bàn — chưa đặt lên mặt lưới (mặt lưới cao 9,3 cm)`, reasonKey: 'guard.wf11.s1h', reasonParams: { p0: bkrY * 100 }, hintVi: 'Kéo cốc tới gần lưới để tự khớp lên mặt lưới' };
+          }
+          const distBkrGrd = Math.hypot(
+            bkr.transform.positionM[0] - grd.transform.positionM[0],
+            bkr.transform.positionM[2] - grd.transform.positionM[2],
+          );
+          if (distBkrGrd >= 0.05) {
+            return { isPassed: false, reasonVi: `Cốc đang lệch khỏi tâm lưới ${(distBkrGrd * 100).toFixed(0)} cm — kéo cốc vào đúng trên lưới (trong 5 cm)`, reasonKey: 'guard.wf11.s1i', reasonParams: { p0: (distBkrGrd * 100).toFixed(0) }, hintVi: 'Kéo cốc vào đúng trên lưới tản nhiệt' };
+          }
           const temp = thm.instanceState.temperatureC;
           if (typeof temp !== 'number' || !Number.isFinite(temp)) return { isPassed: false, reasonVi: 'Chưa đọc được nhiệt độ', reasonKey: 'guard.wf11.s3b', reasonParams: {}, hintVi: 'Đun tiếp và theo dõi nhiệt kế' };
-          if (temp < 99.5) return { isPassed: false, reasonVi: `Nhiệt độ hiện tại đang là $T = ${temp.toFixed(1)}^\\circ\\text{C}$, tiếp tục đun tới $100^\\circ\\text{C}$`, reasonKey: 'guard.wf11.s3c', reasonParams: { p0: temp.toFixed(1) }, hintVi: 'Để đèn cháy và theo dõi nhiệt kế tăng ~1,5 °C mỗi nhịp' };
+          if (temp < 99.5) return { isPassed: false, reasonVi: `Nhiệt độ hiện tại đang là $T = ${temp.toFixed(1)}^\\circ\\text{C}$, tiếp tục đun tới $100^\\circ\\text{C}$`, reasonKey: 'guard.wf11.s3c', reasonParams: { p0: temp.toFixed(1) }, hintVi: 'Để đèn cháy và theo dõi nhiệt kế tăng ~1,5 °C mỗi nhịp. Bấm Bắt đầu trên đồng hồ khi châm lửa (bằng tay: chạm đồng hồ để mở nút, giơ tay mở lên cao giữ yên để vào chế độ con trỏ, rồi giữ trên nút Bắt đầu).' };
           const stw = instances.find((i) => i.assetId === 'OL3D-EQP-STW-0001');
           const t = stw ? Number(stw.instanceState.recordedTimeS) : NaN;
-          if (!stw || !Number.isFinite(t) || t < 18) {
-            return { isPassed: false, reasonVi: `Nhiệt độ đã ${formatViNumberTrimmed(temp, 1)} °C nhưng thời gian đun ghi nhận chỉ ${Number.isFinite(t) ? formatViNumberTrimmed(t, 1) : '0'} s — chưa đủ 18 s đun thật (bấm Bắt đầu trên đồng hồ khi châm lửa, bấm Dừng khi nước sôi)`, reasonKey: 'guard.wf11.s3d', reasonParams: { p0: temp, p1: Number.isFinite(t) ? t : 0 }, hintVi: 'Để đèn cháy và theo dõi nhiệt kế tăng dần từ 25 °C lên 100 °C (mất khoảng 22 s)' };
+          if (!stw || !Number.isFinite(t) || t < 22) {
+            return { isPassed: false, reasonVi: `Nhiệt độ đã ${formatViNumberTrimmed(temp, 1)} °C nhưng thời gian đun ghi nhận chỉ ${Number.isFinite(t) ? formatViNumberTrimmed(t, 1) : '0'} s — chưa đủ 22 s đun thật (bấm Bắt đầu trên đồng hồ khi châm lửa, bấm Dừng khi nước sôi)`, reasonKey: 'guard.wf11.s3d', reasonParams: { p0: temp, p1: Number.isFinite(t) ? t : 0 }, hintVi: 'Để đèn cháy và theo dõi nhiệt kế tăng dần từ 25 °C lên 100 °C (mất khoảng 22 s)' };
           }
           return { isPassed: true, reasonVi: `Nước đã sôi ở $T = ${temp.toFixed(1)}^\\circ\\text{C}$ sau ${formatViNumberTrimmed(t, 1)} s đun (nhiệt kế cắm trong cốc, đèn đang cháy — số liệu đo được, không phải preset)`, reasonKey: 'guard.wf11.s3e', reasonParams: { p0: temp.toFixed(1), p1: t } };
         },
@@ -1485,18 +1732,25 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
           if (wired?.wiredTopology !== 'series') return { isPassed: false, reasonVi: `Mạch đang mắc ${wiredTopologyVi(wired?.wiredTopology)} — bước này đo mạch nối tiếp`, reasonKey: 'guard.wf13.s2b', reasonParams: { p0: wiredTopologyVi(wired?.wiredTopology) }, hintVi: 'Nối lại thành mạch nối tiếp: PSU(+) → đui 1 → đui 2 → PSU(−)' };
           if (psu.instanceState.isPoweredOn !== true) return { isPassed: false, reasonVi: wired?.reasonVi ?? 'Nguồn PSU đang tắt', reasonKey: wired?.reasonKey ?? 'solver.wiring.psuOff', reasonParams: wired?.reasonParams ?? {}, hintVi: 'Bật nguồn PSU để mạch kín' };
           const mode = vol.instanceState.multimeterMode;
-          if (mode !== 'V' && mode !== 'DCV') return { isPassed: false, reasonVi: 'Vôn kế chưa ở thang đo điện áp (V)', reasonKey: 'guard.wf12.s2b', reasonParams: {}, hintVi: 'Bấm nút chọn thang V trên vôn kế' };
+          if (mode !== 'V' && mode !== 'DCV') return { isPassed: false, reasonVi: 'Vôn kế chưa ở thang đo điện áp (V)', reasonKey: 'guard.wf13.s2e', reasonParams: {}, hintVi: 'Bấm nút chọn thang V trên vôn kế' };
           const volWiring = vol.instanceState.meterWiring;
           if (volWiring?.topology !== 'parallel') return { isPassed: false, reasonVi: `Vôn kế chưa nối dây qua 2 đầu một bóng đèn (đang ${meterTopologyVi(volWiring?.topology)}) — cần nối 2 dây COM + V qua 2 đầu một bóng`, reasonKey: 'guard.wf13.s2g', reasonParams: { p0: meterTopologyVi(volWiring?.topology) }, hintVi: 'Nối 2 dây vôn kế qua 2 đầu một bóng đèn (COM một đầu, V đầu còn lại)' };
           const acrossId = volWiring.parallelAcrossInstanceId;
           const acrossSoc = sockets.find((s) => s.instanceId === acrossId);
           if (!acrossSoc) return { isPassed: false, reasonVi: `Vôn kế đang ${acrossId === psu.instanceId ? 'đo điện áp nguồn' : acrossId ? 'đo qua linh kiện khác' : 'chưa bắc qua linh kiện nào'} — bước này cần đo điện áp trên một bóng đèn`, reasonKey: 'guard.wf13.s2h', reasonParams: { p0: acrossId === psu.instanceId ? 'đo điện áp nguồn' : acrossId ? 'đo qua linh kiện khác' : 'chưa bắc qua linh kiện nào' }, hintVi: 'Chuyển 2 dây vôn kế sang 2 đầu một bóng đèn' };
           const v = vol.instanceState.multimeterValue;
-          if (typeof v !== 'number' || !Number.isFinite(v)) return { isPassed: false, reasonVi: 'Vôn kế chưa có số đọc', reasonKey: 'guard.wf12.s2d', reasonParams: {}, hintVi: 'Kiểm tra dây vôn kế đã cắm đúng 2 đầu bóng đèn chưa' };
+          if (typeof v !== 'number' || !Number.isFinite(v)) return { isPassed: false, reasonVi: 'Vôn kế chưa có số đọc', reasonKey: 'guard.wf13.s2f', reasonParams: {}, hintVi: 'Kiểm tra dây vôn kế đã cắm đúng 2 đầu bóng đèn chưa' };
           const uBranch = acrossSoc.instanceState.branchVoltageV;
-          if (typeof uBranch !== 'number' || Math.abs(v - uBranch) > 0.1) return { isPassed: false, reasonVi: `Vôn kế đọc ${formatViNumberTrimmed(v, 2)} V, không khớp điện áp bóng đèn đã nối (U = ${formatViNumberTrimmed(uBranch ?? 0, 2)} V)`, reasonKey: 'guard.wf13.s2c', reasonParams: { p0: v, p1: uBranch ?? 0 }, hintVi: 'Vôn kế cần bắc qua đúng 2 đầu bóng đèn đang đo' };
-          const u1 = sockets[0].instanceState.branchVoltageV ?? 0;
-          const u2 = sockets[1].instanceState.branchVoltageV ?? 0;
+          // Vòng 71 H3 (§2.8(2) C-09): uBranch phải hữu hạn — NaN lọt
+          // qua Math.abs(v − NaN) > 0.1 = false ở bản cũ; U1/U2 đọc
+          // nghiêm ngặt thay `?? 0` (thiếu số đo nhánh = fail an toàn,
+          // không bịa 0,00 V trong lý do pass).
+          if (typeof uBranch !== 'number' || !Number.isFinite(uBranch) || Math.abs(v - uBranch) > 0.1) return { isPassed: false, reasonVi: `Vôn kế đọc ${formatViNumberTrimmed(v, 2)} V, không khớp điện áp bóng đèn đã nối (U = ${formatViNumberTrimmed(typeof uBranch === 'number' && Number.isFinite(uBranch) ? uBranch : 0, 2)} V)`, reasonKey: 'guard.wf13.s2c', reasonParams: { p0: v, p1: typeof uBranch === 'number' && Number.isFinite(uBranch) ? uBranch : 0 }, hintVi: 'Vôn kế cần bắc qua đúng 2 đầu bóng đèn đang đo' };
+          const u1Raw = sockets[0].instanceState.branchVoltageV;
+          const u2Raw = sockets[1].instanceState.branchVoltageV;
+          if (typeof u1Raw !== 'number' || !Number.isFinite(u1Raw) || typeof u2Raw !== 'number' || !Number.isFinite(u2Raw)) return { isPassed: false, reasonVi: `Vôn kế đọc ${formatViNumberTrimmed(v, 2)} V, không khớp điện áp bóng đèn đã nối (U = ${formatViNumberTrimmed(uBranch, 2)} V)`, reasonKey: 'guard.wf13.s2c', reasonParams: { p0: v, p1: uBranch }, hintVi: 'Vôn kế cần bắc qua đúng 2 đầu bóng đèn đang đo' };
+          const u1 = u1Raw;
+          const u2 = u2Raw;
           return { isPassed: true, reasonVi: `Vôn kế đọc ${formatViNumberTrimmed(v, 2)} V khớp điện áp một nhánh (U1 = ${formatViNumberTrimmed(u1, 2)} V, U2 = ${formatViNumberTrimmed(u2, 2)} V — đo được; giá trị tính từ solver)`, reasonKey: 'guard.wf13.s2d', reasonParams: { p0: v, p1: u1, p2: u2 } };
         },
       },
@@ -1692,10 +1946,10 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
           const unchosen = phs.filter((p) => typeof p !== 'number').length;
           if (unchosen > 0) return { isPassed: false, reasonVi: `Còn ${unchosen} ống chưa chọn mẫu`, reasonKey: 'guard.wf15.s1b', reasonParams: { p0: unchosen }, hintVi: 'Bấm vào từng ống nghiệm rồi bấm nút chọn mẫu (Axit CH₃COOH / Nước cất / Kiềm NaOH)' };
           const nums = phs as number[];
-          const hasAcid = nums.some((p) => p < 7);
-          const hasNeutral = nums.some((p) => Math.abs(p - 7.0) <= 0.05);
-          const hasBase = nums.some((p) => p > 7);
-          if (!hasAcid || !hasNeutral || !hasBase) return { isPassed: false, reasonVi: `3 ống đang có pH: ${nums.map((p) => p.toFixed(2)).join(', ')} — cần đủ 1 axit (pH < 7), 1 trung tính (pH ≈ 7,00), 1 kiềm (pH > 7)`, reasonKey: 'guard.wf15.s1c', reasonParams: { p0: nums.map((p) => p.toFixed(2)).join(', ') }, hintVi: 'Chọn lại mẫu cho các ống: 1 ống Axit CH₃COOH, 1 ống Nước cất, 1 ống Kiềm NaOH' };
+          // Vòng 71 (§2.6): vị ngữ trộn mẫu gọi hàm dùng chung
+          // hasThreePhSamples (s3 kiểm tra lại cùng vị ngữ này) —
+          // hành vi + key s1a–s1d giữ nguyên.
+          if (!hasThreePhSamples(instances)) return { isPassed: false, reasonVi: `3 ống đang có pH: ${nums.map((p) => p.toFixed(2)).join(', ')} — cần đủ 1 axit (pH < 7), 1 trung tính (pH ≈ 7,00), 1 kiềm (pH > 7)`, reasonKey: 'guard.wf15.s1c', reasonParams: { p0: nums.map((p) => p.toFixed(2)).join(', ') }, hintVi: 'Chọn lại mẫu cho các ống: 1 ống Axit CH₃COOH, 1 ống Nước cất, 1 ống Kiềm NaOH' };
           return { isPassed: true, reasonVi: `Đã chuẩn bị 3 mẫu: pH ${nums.map((p) => p.toFixed(2)).join(', ')} (axit / trung tính / kiềm — chọn mẫu bằng nút preset trong inspector)`, reasonKey: 'guard.wf15.s1d', reasonParams: { p0: nums.map((p) => p.toFixed(2)).join(', ') } };
         },
       },
@@ -1731,7 +1985,7 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
         stepId: 'WF15-STEP-03',
         titleVi: 'Bước 3: So sánh thang màu chuẩn và xác định giá trị pH',
         titleEn: 'Step 3: Compare with the standard colour scale and determine the pH value',
-        instructionVi: 'Đối chiếu màu sắc của giấy pH với dải màu chuẩn: Đỏ cam (Axit pH 2,90), Xanh thẫm (Bazơ pH ~ 11), Vàng lục (Nước cất pH = 7).',
+        instructionVi: 'Đối chiếu màu sắc của giấy pH với dải màu chuẩn: Đỏ cam (Axit pH 2,90), Xanh thẫm (Bazơ pH ~ 11), Vàng lục (Nước cất pH = 7). Máy đo hiện số đọc theo mẫu đã chọn bằng nút preset — chưa phải nhúng đầu dò (xem Q2).',
         scientificConceptVi: 'Phân loại dung dịch theo thang đo: $\\text{pH} < 7$ (axit), $\\text{pH} = 7$ (trung tính), $\\text{pH} > 7$ (bazơ).',
         mathFormulaLatex: '$\\text{pH}_{\\text{axit}} = 2,90, \\quad \\text{pH}_{\\text{nuoc}} = 7.0, \\quad \\text{pH}_{\\text{bazo}} = 11.5$',
         requiredArchetypes: ['digital-multimeter'],
@@ -1743,6 +1997,10 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
           // nhúng đầu dò vào mẫu thật, ghi rõ trong reason.
           const phm = instances.find((i) => i.assetId === 'OL3D-EQP-PHM-0001');
           if (!phm) return { isPassed: false, reasonVi: 'Chưa đặt máy đo pH lên bàn', reasonKey: 'guard.wf15.s3a', reasonParams: {}, hintVi: 'Đặt máy đo pH hiện số PHM-0001 lên bàn' };
+          // Vòng 71 (§2.6, Q2 KÝ (b) điều kiện (2)): kiểm tra lại bước
+          // 1 — preset khớp mà chưa chuẩn bị 3 ống mẫu là pass giả.
+          // Lời pass preset trung thực (s3e) giữ nguyên (điều kiện (1)).
+          if (!hasThreePhSamples(instances)) return { isPassed: false, reasonVi: 'Chưa chuẩn bị đủ 3 ống mẫu (axit / nước cất / kiềm) — làm xong bước 1 trước', reasonKey: 'guard.wf15.s3g', reasonParams: {}, hintVi: 'Đặt 3 ống nghiệm và chọn mẫu axit / nước cất / kiềm (bước 1) rồi đo lại' };
           const mode = phm.instanceState.multimeterMode as unknown as string;
           if (mode !== 'pH') return { isPassed: false, reasonVi: 'Máy đo pH chưa ở chế độ đo pH', reasonKey: 'guard.wf15.s3b', reasonParams: {}, hintVi: 'Bấm nút chọn mẫu đo trong module máy đo pH (Axit / Nước cất / Kiềm)' };
           const v = phm.instanceState.multimeterValue;

@@ -126,6 +126,9 @@ export const STRINGS_EN = {
       on: 'Neural: ON',
       off: 'Neural: OFF',
       short: 'Neural',
+      legendLive: 'Bold solid line + moving pulse = cause running for real',
+      legendReady: 'Dashed line = equipment present but not switched on',
+      legendOff: 'Faint line = equipment missing',
     },
     hand: {
       tooltip:
@@ -244,6 +247,11 @@ export const STRINGS_EN = {
         action: 'Tilt the water bottle and pour into the beaker on the balance',
         hint: 'Pick up the water bottle and pour into the beaker',
       },
+      // Round 71 fix P1-01: per-branch guard hints s3d/s4d (WF-08 pattern).
+      hint: {
+        s3d: 'Drag the beaker onto the balance pan, then press TARE',
+        s4d: 'Drag the beaker onto the balance pan, then pour water into the beaker on the balance',
+      },
       completedBody: 'Net mass measured — the balance was tared and read correctly.',
     },
     wf12: {
@@ -302,7 +310,8 @@ export const STRINGS_EN = {
     handViewportRotatingLeft: 'Rotating the view to the left — release your hands to stop',
     handViewportRotateFirst: 'Rotating the view — the scene turns, objects stay where they are. Release your hands to stop.',
     handViewportRotateEdge: 'View rotated as far as it goes — release your hands, then rotate the other way to see the other side.',
-    handViewportRotateSlow: 'The machine is slow, so view rotation is paused.',
+    handViewportRotateSlow: 'The machine is slow, so view rotation slows down.',
+    handViewportRotateSlowStop: 'The machine is too slow, so view rotation has stopped.',
     handViewportRotateChipRight: 'Turn right ▶ · {deg}°',
     handViewportRotateChipLeft: '◀ Turn left · {deg}°',
     handViewportRotateEdgeShort: 'at limit',
@@ -313,6 +322,7 @@ export const STRINGS_EN = {
     handCursorExit: 'Back to bench',
     handCursorEnter: 'Control cursor',
     handCursorForbidden: 'This button needs a mouse',
+    handCanvasHint: 'Pinch and hold to drag a node, release to select',
     handCursorEnterHint: 'Hold one open hand up high for 1 second to control the cursor by hand.',
     handTwoHandGrab: 'Holding with two hands — moving slower and steadier',
     handAnchor: 'Anchor hand is holding the object — release the pinch to let the anchor hold it, release both hands to drop it',
@@ -329,6 +339,11 @@ export const STRINGS_EN = {
     handCalibHint: 'Not calibrated — tap ‘Calibrate (1/2)’ then ‘(2/2)’ so the hand covers the whole bench accurately',
     handCalibUnstable: 'Hand not steady — hold it still and tap again',
     handCalibLost: 'Hand lost during calibration — tap again to retry',
+    // V56-fix (lever 2): 3-second hand profile — independent of two-point calibration above.
+    handProfileButton: 'Remeasure hand profile',
+    handProfileCollecting: 'Measuring hand profile — hold both hands open and still…',
+    handProfileDone: 'Hand profile measured ✓ (P₀ offset = {p0})',
+    handProfileFailed: 'Hand profile not calibrated yet — hold both hands open and still, then try again',
     // GĐ4 (Iron Man): final-degrade-rung toast (240×180 + 15 Hz).
     handWeakMachine: 'Weak machine — hand tracking reduced (240×180, 15 Hz)',
     // Vòng 30a (GĐ5a): pull-apart toasts — detach / re-dock a child object by hand.
@@ -336,8 +351,41 @@ export const STRINGS_EN = {
     handRedocked: 'Put ‘{name}’ back into ‘{parent}’',
     // Vòng 45 (A3 rotate toast): attached child object — notify once per pinch.
     handRotateBlocked: '‘{name}’ is attached inside a vessel, so this OBJECT cannot be rotated — you are holding the child object, not the vessel. Release ‘{name}’, then hold the vessel to rotate it',
+    // Round 59 (RS-S-9): blocked-sign labels at the object (ring + short label).
+    handRotateBlockedSignA3: 'Attached inside a vessel — release it, then hold the vessel to rotate',
+    handRotateBlockedSignG6: 'Holding an object — view rotation is blocked',
     handTwoHandsGateClosed: 'Two-hand gate is closed — median inference {median} ms, needs under 60 ms. This machine may only support 1 hand.',
+    // CM-14-S-5 (Session 14, decision §3.4, repeated in Session 15 §345):
+    // one-time-per-attempt hint when spreading both hands to zoom while
+    // holding an object — exact council wording (no exploded-view clause).
     handHoldingNoZoom: 'You are holding an object so you cannot zoom yet — release it, then spread both hands to zoom',
+    // Vòng 61 (tap-3D): pinched the air near a button without hitting it — notify once.
+    handTapMiss: 'Not quite on the button — move your hand closer to the button, then pinch',
+    // Round 73 (shelf #19): double-tap fetch to bench + shelf full.
+    shelfDropDone: 'Took ‘{name}’ down to the bench',
+    shelfDropCrowded: 'The bench is crowded — clear some space, then double-tap again',
+    shelfFull: 'The shelf is full — take one item down to the bench first',
+    // Round 60 (staging tray + hand snap ring): one-word tray label + hold-still hint.
+    stagingTrayLabel: 'Wait',
+    handHoldStillHint: 'Hold still, then release',
+    // Round 63 (QD-23): re-pinched within 300 ms but the released object fell beyond 20 cm.
+    handRegrabTooFar: 'The object you just released fell out of reach — move your hand closer, then pinch again',
+    // Round 69 (KT-04): hand panel + reducer + controller strings (35 new keys + 2 reused handLost/handWeakMachine; M0-5 approved 05:56 08/12).
+    handLoadingModel: 'Loading hand-recognition model…',
+    handModelLocal: 'Model: local server',
+    handModelCdn: 'Model: CDN',
+    handOpeningCamera: 'Opening camera…',
+    handModelLoadFailed: 'Could not load the hand-recognition model — check your network and try again',
+    handCameraRegion: 'Hand-recognition camera',
+    handTwoHandsBadge: '2 HANDS',
+    handGuideLong:
+      'Pinch your thumb and index finger to grab, release to drop. Pinch quickly to tap-open a device. Open both hands and spread them apart to zoom the view (when the machine is fast enough). Pinch with both hands and twist like a steering wheel to rotate the object. Push one hand forward and pull the other back to rotate the view. Raise one open hand high and hold still for 1 second to control the pointer and click buttons by hand. Video is processed only on this machine and sent nowhere.',
+    handNoDeviceTouched: 'No device touched — move your hand close to a device, then pinch',
+    handHoldingNamed: '🤏 Holding {name} — move your hand to move the device',
+    handModelNotLoaded: 'The hand-recognition model has not loaded yet',
+    handCameraUnsupported: 'This browser does not support the camera',
+    handCameraOpenFailed: 'Could not open the camera — allow camera permission, then press again',
+    handDegradedCpu: 'Weak machine — hand tracking reduced (CPU, 320×240)',
     xapiChip: '● xAPI · {q} queued · {s} sent',
     xapiChipFail: ' · {f} failed',
     modalMinimized: '{title} — tap to reopen',
@@ -365,26 +413,38 @@ export const STRINGS_EN = {
       s2a: 'Both the electronic balance and the beaker are needed on the bench',
       s2b: 'Beaker not placed on the balance pan yet',
       s2c: 'Beaker placed on the pan ($m_{\\text{bi}} = {p0}\\text{ g}$)',
+      s2d: 'No beaker on the bench yet',
+      s2e: 'Beaker not on the pan yet — it is {p1}, {p0} cm from the pan centre',
       s3a: 'Electronic balance not found',
       s3b: 'TARE key not pressed yet to subtract the tare',
       s3c: 'Tare subtracted ($m_{\\text{bi}} = {p0}\\text{ g}$, display = $0.00\\text{ g}$)',
+      s3d: 'Beaker not placed on the pan yet — place the beaker on the pan before taring',
       s4a: 'Balance or beaker missing',
-      s4b: 'No liquid poured into the beaker yet',
-      s4c: 'Net mass measured: $m = {p0}\\text{ g}$',
+      s4b: 'Only {p0} ml poured since taring, not yet 15 ml — pour more water into the beaker on the balance',
+      s4c: 'Net mass measured: $m = {p0}\\text{ g}$ ({p1} ml poured since taring — measured)',
+      s4d: 'Beaker not placed on the pan yet — place the beaker on the pan before pouring',
+      s4e: 'Beaker on the pan not tared yet — place the beaker on the pan and press TARE (go back to step 3)',
+      s4f: 'Net mass has only risen by {p0} g since taring, not yet 15 g',
     },
     wf02: {
       s1a: '100 ml graduated cylinder not placed on the bench yet',
       s1b: '100 ml graduated cylinder standing upright on the bench',
       s2a: 'Graduated cylinder missing',
-      s2b: 'Not enough liquid poured into the cylinder yet',
-      s2c: 'Fluid poured into the cylinder ($V = {p0}\\text{ ml}$)',
-      s3a: 'Exact liquid volume: $V = {p0}\\text{ ml}$',
+      s2b: 'Cylinder has only {p0} ml, not yet ~70 ml — pour once more from the beaker',
+      s2c: 'Cylinder has {p0} ml, more than ~70 ml — pour some out and measure again',
+      s2d: 'Poured into the cylinder ($V = {p0}\\text{ ml}$ — within the ~70 ml range)',
+      s3a: 'Graduated cylinder missing',
+      s3b: 'Liquid level is {p0} ml, outside the ~70 ml range — pour or drain back to about 70 ml, then read',
+      s3c: 'Volume read: $V = {p0}\\text{ ml}$ (measured in the graduated cylinder)',
     },
     wf03: {
       s1a: '5 N spring balance not placed on the bench yet',
       s1b: '5 N spring balance hanging vertically and stable',
       s2a: 'Spring balance missing',
-      s2b: 'Spring balance pointer is at the 0 N mark',
+      s2b: 'Spring balance is at the zero mark (no load, F = 0.00 N — measured)',
+      s2c: 'Something is still hooked on the spring balance — remove it to check the zero mark',
+      s2d: 'Spring balance has no force reading yet',
+      s2e: 'Spring balance reads F = {p0} N, not back at the zero mark',
       s3a: '50 g weight not placed on the bench yet',
       s3b: 'Weight not hooked onto the spring balance yet',
       s3c: 'Spring balance has no force reading yet',
@@ -402,6 +462,21 @@ export const STRINGS_EN = {
       s3d: 'Recorded time: $\\Delta t = {p0}\\text{ s} \\implies v = {p1} \\pm {p2}\\text{ m/s}$ (s = 0.50 m — assumed from the problem statement, no track to measure the distance for real; Δt timed by hand, not linked to the ball passing through photogates; not counting hand-timing reaction error)',
       s3e: 'No steel ball on the bench yet — the ball is needed to measure its speed',
       s3f: 'Warning: Δt is only 1–2 ticks (≤ 0.90 s), so relative uncertainty is ≥ ~29% (not counting hand-timing reaction error) — re-time on the spot: reset the stopwatch and time it again. Recorded time: $\\Delta t = {p0}\\text{ s} \\implies v = {p1} \\pm {p2}\\text{ m/s}$ (s = 0.50 m — assumed from the problem statement, no track to measure the distance for real; Δt timed by hand, not linked to the ball passing through photogates)',
+      p1a: 'No inclined track on the bench yet — put the inclined track on the bench first',
+      p1b: 'Both photogates are needed on the bench — currently {p0} gate(s)',
+      p1c: 'A photogate is not clipped into a track notch yet — clip gate A into the high-end notch and gate B into the low-end notch',
+      p1d: 'Gate order is not correct yet — gate A must be at the high-end notch, gate B at the low-end notch',
+      p1e: 'Measured gate spacing s = {p0} m, not yet 0.50 m — check the gate notches again',
+      p1f: 'The steel ball is not at the high-end release point of the track yet — place the ball at the release point',
+      p1g: 'Inclined track set up, both photogates in the correct notches (s = 0.50 m) and the ball at the release point',
+      p2a: 'No photogate run yet — release the ball so gate A records t_A',
+      p2b: 'Gate A recorded t_A but gate B has not recorded t_B yet — the ball may be stuck between the gates, release again',
+      p2c: 'Invalid photogate timestamps (t_B must be greater than t_A) — check the gate order and release again',
+      p2d: `Recorded $\\Delta t = t_B - t_A = {p0}\\text{ s}$ with the photogates (not hand-timed)`,
+      p3a: 'No valid photogate Δt yet — complete step 2 (release the ball through both gates) first',
+      p3b: 'Invalid photogate Δt (t_B must be greater than t_A) — release the ball again',
+      p3c: `Result: $\\Delta t = {p0}\\text{ s} \\implies v = {p1} \\pm {p2}\\text{ m/s}$ (s = {p3} m measured from the gate notches; measured with photogates, not hand-timed)`,
+      p3d: `Warning: Δt = {p0} s is too short (< 0.05 s), so the relative uncertainty is large — check the release again. Result: $\\Delta t = {p0}\\text{ s} \\implies v = {p1} \\pm {p2}\\text{ m/s}$ (s = {p3} m measured from the gate notches; measured with photogates, not hand-timed)`,
     },
     wf05: {
       s1a: 'DC power supply missing',
@@ -436,10 +511,12 @@ export const STRINGS_EN = {
       s2a: 'Lamp not placed on the optical rail yet',
       s2b: 'Lamp not lit (check the cables, the power switch and the lamp switch)',
       s2c: 'Lamp shining brightly, projecting a beam along the rail',
+      s2d: 'Power supply not placed on the bench yet — the lamp is lit by its own switch, not through the circuit (see the misconception “lamp lit with no power supply”)',
       s3a: 'Lens and screen not both mounted yet',
       s3b: 'No position reading yet — the lens or the screen has not been placed/measured',
       s3c: 'Image is blurred (screen position = {p0} cm, theoretical sharp position = {p1} cm)',
       s3d: 'Sharp real image obtained on the screen at $d\\\' = {p0}\\text{ cm}$; focal length from d and d′: $f = {p1} \\pm {p2}\\text{ cm}$',
+      s3e: 'Object is inside the focal length (d = {p0} cm ≤ f = {p1} cm), so only a virtual image forms, no real image on the screen — move the object outside the focal length',
     },
     wf07: {
       s1a: 'Glass semicircular slab not placed on the bench yet',
@@ -519,8 +596,10 @@ export const STRINGS_EN = {
       s3a: 'Alcohol lamp is off — water cannot boil without heating',
       s3b: 'No temperature reading yet',
       s3c: 'Current temperature is $T = {p0}^\\circ\\text{C}$, keep heating to $100^\\circ\\text{C}$',
-      s3d: 'Temperature already {p0} °C but recorded heating time is only {p1} s — less than 18 s of real heating (press Start on the stopwatch when lighting the lamp, Stop when the water boils)',
+      s3d: 'Temperature already {p0} °C but recorded heating time is only {p1} s — less than 22 s of real heating (press Start on the stopwatch when lighting the lamp, Stop when the water boils)',
       s3e: 'Water boiling at $T = {p0}^\\circ\\text{C}$ after {p1} s of heating (thermometer in the beaker, lamp lit — measured data, not a preset)',
+      // Round 63: hand-released vessel missed the gauze, landed on the bench in the near-miss band (0.05–0.15 m).
+      handMissGauze: 'The vessel missed the gauze — slide it onto the gauze (within 5 cm)',
     },
     wf12: {
       s1a: 'Missing circuit equipment (PSU supply, sample resistor, rheostat and ammeter needed)',
@@ -553,6 +632,8 @@ export const STRINGS_EN = {
       s2b: 'Circuit is wired {p0} — this step measures a series circuit',
       s2c: 'Voltmeter reads {p0} V, not matching the wired bulb voltage (U = {p1} V)',
       s2d: 'Voltmeter reads {p0} V, matching one branch voltage (U1 = {p1} V, U2 = {p2} V — measured; values calculated by the solver)',
+      s2e: 'Voltmeter is not on the voltage range (V)',
+      s2f: 'Voltmeter has no reading yet',
       s2g: 'Voltmeter not wired across a bulb (now {p0}) — connect the COM + V leads across one bulb',
       s2h: 'Voltmeter is {p0} — this step needs the voltage across a bulb',
       s3b: 'U1 = {p0} V, U2 = {p1} V, not yet equal to the supply voltage {p2} V',
@@ -596,6 +677,7 @@ export const STRINGS_EN = {
       s3c: 'pH meter has no reading yet',
       s3d: 'pH reading = {p0} matches no sample (Acid 2.90 / Distilled water 7.00 / Alkali 11.50)',
       s3e: 'Sample selected: {p0} — pH = {p1} (CHOSEN WITH THE PRESET BUTTONS in the pH meter module, not by dipping the probe into a real sample; true measurement needs a probe-dipping mechanism)',
+      s3g: 'The 3 sample tubes (acid / distilled water / alkali) are not ready yet — finish step 1 first',
     },
   },
   solver: {
@@ -629,6 +711,22 @@ export const STRINGS_EN = {
   measure: {
     unknown: 'unknown',
   },
+  // Vòng 75 (B4): lượt đo photogate P1 — wording khởi điểm, Chuyên môn duyệt sau.
+  photogate: {
+    title: 'Photogates (Δt)',
+    runIdle: 'Not ready — place the track, both gates in notches A/B and the ball in the hold notch',
+    runArmed: 'Ready — tap the release pin (or press Release ball)',
+    runRolling: 'Ball rolling…',
+    runDone: 'Run complete',
+    deltaT: 'Δt = {p0} s',
+    runIndex: 'Run {p0}',
+    sFixed: 's = {p0} m (notches A–B)',
+    lowFrame: 'Low frame rate — Δt less reliable',
+    ballRolling: 'Ball is rolling — wait for it to stop, then release again',
+    noLane: 'No clear {p0} m lane for the track — clear some bench space',
+    release: 'Release ball',
+    timerReset: 'Reset run',
+  },
   perf: {
     aria: 'Performance metrics',
     frame: 'FPS: {fps} · frame: {ms} ms',
@@ -641,7 +739,34 @@ export const STRINGS_EN = {
     // Vòng 56 (step 0): two-hand viewport-rotate diagnostics (HUD ?perf=1) —
     // state/lock/block shown as codes (idle/intent/rotating, zoom/viewport, p-low/slow/...).
     handRotate:
-      'Viewport rotate: {state} · P {p} (max {pmax}) · Gate {gate} · median {median} ms · Lock {lock} · Blocked: {block} · intent {intent}/confirm {confirm}/killed {kill}/slow {slow}',
+      'Viewport rotate: {state} · P {p} (max {pmax}) · Gate {gate} · median {median} ms · slow ×{slowFactor} · Profile P₀ {p0} valid {valid} · Lock {lock} · Blocked: {block} · intent {intent}/confirm {confirm}/stopped {kill}/slow {slow}',
+    // Round 69 (KT-04): two-hand viewport-rotate diagnostic chip in the panel (15 labels + gate + 7-line template).
+    handRotateBlock: {
+      holding: 'holding — cannot rotate',
+      gateClosed: 'two-hand gate not open',
+      lost: 'hand lost',
+      zoomLock: 'zoom lock held',
+      freezeBoth: 'Z frozen, both hands',
+      freezeRight: 'Z frozen, right hand',
+      freezeLeft: 'Z frozen, left hand',
+      notOpenBoth: 'both hands not open enough',
+      notOpenRight: 'right hand not open enough',
+      notOpenLeft: 'left hand not open enough',
+      pLow: 'P below 0.12',
+      slowDegraded: 'slow machine — rotating more slowly',
+      slowStop: 'machine too slow — rotation stopped',
+      freeze: 'Z frozen, one hand',
+      notOpen: 'one hand not open enough',
+    },
+    handRotateGateOpen: 'OPEN',
+    handRotateGateClosed: 'CLOSED',
+    handRotateProfileValidYes: 'yes',
+    handRotateProfileValidNo: 'no',
+    handRotateDiagMeasuring: 'Two-hand view rotation — measuring…',
+    handRotateDiagTemplate:
+      'Two-hand view rotation — diagnostics\nP: {p} (max this time {pmax}) · State: {state}\nP bar: {pbar} (|P|/0.30)\nTwo-hand gate: {gate} · median: {median} ms · slow ×{slowfactor}\nHand profile P₀: {p0} · valid: {valid}\nLock: {lock} · Blocked: {block}\nIntent: {intent} · Confirm: {confirm} · Full stop >60ms: {kill} · Slow frames >50ms: {slow}',
+    // Vòng 62 (§2.2): mouse-intervention counter for M8 (HUD ?perf=1).
+    mouse: 'Mouse: {count} interventions ({workflow})',
   },
   scene: {
     line: '{name} — {zone}, x = {x} cm, z = {z} cm, height {y} cm{locked}',
@@ -1359,6 +1484,13 @@ export const STRINGS_EN = {
     wfHint: '{wf} step {step}: showing a hint after getting stuck — {reason}',
     volumeReadingOk: 'Confirmed cylinder reading: {v} ml, viewing angle {angle}°, parallax {dv} ml — accepted.',
     volumeReadingBad: 'Confirmed cylinder reading: {v} ml, viewing angle {angle}°, parallax {dv} ml — not accepted (viewing angle over 7.5°).',
+    // Round 70 (D2): attempt boundaries + instrument feedback written to
+    // LabEventLog (previously hard-coded Vietnamese strings in
+    // LabViewport3D.tsx — now keys so the UI translates at display time
+    // via summaryKey; summaryVi still comes from the vi table).
+    workflowStarted: '{wf} attempt started',
+    workflowStopped: '{wf} attempt ended',
+    instrumentFeedback: 'Instrument feedback ({feedbackKey})',
   },
   // Vòng 16 (c.1): input for the refraction angle r read on the disc (SLB-0001).
   slb: {
@@ -1388,8 +1520,14 @@ export const STRINGS_EN = {
     meniscus: 'Meniscus parallax',
     print: 'Print report',
     closeLabel: 'Close',
-    eventsNote: 'Computed from {n} log events (keeps at most the 50 newest).',
+    eventsNote: 'Scored over the whole attempt {k} ({n} events in this attempt) — the 50-entry log is only for review, not for grading.',
     noEvents: 'No log events for this workflow yet.',
+    attempt: 'Attempt {k}',
+    failReasons: 'Why it has not passed yet:',
+    concept: 'Science concept:',
+    wf04Note: 'This step can now be done with the inclined track and two photogates — the {score}/33.33 points are graded for real from the gate setup and the ball release.',
+    triedNotPassed: 'Tried but not passed yet',
+    feedbackNotCounted: 'Instrument feedback: {n} times — no points deducted.',
   },
   // Vòng 16 §4 (INT-11): curriculum alignment map (GDPT 2018 ↔ NGSS).
   // Every row is pending teacher review — the modal must show the banner
@@ -1406,6 +1544,7 @@ export const STRINGS_EN = {
     notMapped: 'not yet mapped',
     source: 'Sources: Vietnamese curriculum GDPT 2018 (Circular 32/2018/TT-BGDĐT); NGSS (nextgenscience.org). An NGSS code is shown only when the match is certain.',
     closeLabel: 'Close',
+    startWorkflow: 'Start lesson',
   },
   // Vòng 54 (UX dây nối): gợi ý tháo dây — bấm lại chốt đã cắm.
   wireUnplug: {
@@ -1413,6 +1552,15 @@ export const STRINGS_EN = {
     tooltipHint: 'Tap this terminal again to unplug the wire.',
   },
   vp: {
+    x: {
+      panPlate: 'Balance pan',
+      loadcell: 'Loadcell — force sensor',
+      balanceBody: 'Balance body',
+      lampBarrel: 'Lamp housing',
+      lampFilament: 'Lamp filament — power in → filament glows hot → emits light',
+      powerTerminal: 'Power terminal',
+      dishHeating: 'Porcelain dish is heating up',
+    },
     l: {
       selected: 'Selected {name}.',
       added: 'Added {name} to the bench.',
@@ -1421,6 +1569,7 @@ export const STRINGS_EN = {
     },
     d: {
       tareBtn: '🔘 Click to press the TARE button to return to 0.00 g',
+      powerBtn: '🔘 Click to press the balance power button',
       onShelfHint: '↘ On the display shelf: drag it out to the bench or click to take it out for practice',
       pouring: '🌊 Pouring into {name}: +{poured} ml (left {src} ml → received: {dst} / {cap} ml) [volume conserved: 100%]',
       receiverFull: '{name} is full ({cap} ml)!',
@@ -1451,6 +1600,8 @@ export const STRINGS_EN = {
       railLamp: '💡 Mount (1) the lamp on the optical bench at mark x = {x} cm',
       railReject: '⚠️ Cannot mount "{name}" on the optical bench! Only the lamp, F-object, lens and screen with a 1D slider are accepted.',
       toShelf: '✨ Drop onto the display shelf (store "{name}" on the tidy shelf)',
+      // Round 73: both shelf tiers full — the item stays on the bench.
+      shelfFull: 'Shelf is full — ‘{name}’ stays on the bench',
       // Vòng 14 (2c): snap — place a vessel on the wire gauze.
       onGauze: '🔥 Place {name} on the wire gauze (base 9.3 cm above the bench)',
       fromShelf: 'Bring "{name}" from the display shelf down to the bench',
@@ -1513,7 +1664,7 @@ export const STRINGS_EN = {
       ledGreen: 'LED 2 GREEN ON',
       ledOff: 'BOTH LEDS OFF',
       ledHint: 'Move a magnet toward or away from the coil to create alternating induced current',
-      heating: 'HEATING (78.5 °C)',
+      heating: 'HEATING',
       heatingOff: 'FLAME OFF (25 °C)',
       dishHint: 'Turn the alcohol lamp flame on/off to burn ethyl alcohol or distil',
       objective: 'Objective {mag}x',
@@ -1545,7 +1696,7 @@ export const STRINGS_EN = {
       defaultView: 'Returned the view to the centred default — showing the whole bench (2.40 × 0.98 m) in the simulation frame.',
       photoSaved: 'Captured and saved a photo of the 3D bench (.png).',
       gravity: 'Environment variable gravityMps2 = {v} m/s² → weight on the spring balance P = m·g = {f} N',
-      airTemp: 'Environment variable airTemperatureC = {v} °C → the air thermometer updates to {t} °C',
+      airTemp: 'Environment variable airTemperatureC = {v} °C → an uninserted thermometer will gradually follow room temperature (no instant update)',
       o2: 'O₂ concentration fell to {v}% (< 14%) → the alcohol lamp flame goes out automatically!',
       resetEnvDone: 'Restored the 13 physics environment variables to defaults.',
       observing: 'Observing the bench layout',
@@ -1937,10 +2088,15 @@ export const STRINGS_EN = {
     n2: {
       lensTaken: 'Lens box (7): took {name} ({d}) and mounted it on the lens holder (3)',
       psu5On: 'Power supply (5): switched ON the power for lamp (1)',
+      balPowerOn: 'Electronic balance: power ON — display shows 0.00 g',
+      balPowerOff: 'Electronic balance: power OFF',
       psu5Off: 'Power supply (5): switched OFF the power',
       psuOn2: '⚡ POWER ON: the closed circuit is ready, the lamp lights up instantly!',
       psuOff2: '⚡ Switched off the power.',
       psu6Volt: 'Power supply (6): turned the voltage knob to {v} V DC',
+      // Vòng 61 (tap-3D): each rocker toggles 1 laser beam.
+      laserBeamOn: 'Laser: beam {n} ON',
+      laserBeamOff: 'Laser: beam {n} OFF',
       shutter: '💡 Light shutter (1): turned the knob to "{label}"',
       lampMode: '💡 Lamp mode: {label}',
       lensChanged: 'Lens holder (3): changed to {name} ({d})',

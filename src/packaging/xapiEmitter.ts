@@ -51,8 +51,11 @@ import {
 } from './ScormXapiPackageEngine';
 import {
   LAB_EVENT_GUIDE_HINT_SHOWN,
+  LAB_EVENT_INSTRUMENT_FEEDBACK_SHOWN,
+  LAB_EVENT_WORKFLOW_STARTED,
   LAB_EVENT_WORKFLOW_STEP_FAIL,
   LAB_EVENT_WORKFLOW_STEP_PASS,
+  LAB_EVENT_WORKFLOW_STOPPED,
   type LabEventLog,
 } from '../three-runtime/LabEnvironmentEngine';
 import type { ExperimentWorkflowDefinition } from '../experiments/ExperimentWorkflows';
@@ -91,6 +94,9 @@ export const XAPI_VARIABLE_VALUE_EXTENSION =
 export const XAPI_VARIABLE_UNIT_EXTENSION =
   'http://openlab.edu.vn/extensions/variable-unit';
 
+// Vòng 70 (H6): khóa phản hồi dụng cụ đi kèm statement interacted.
+export const XAPI_FEEDBACK_KEY_EXTENSION =
+  'http://openlab.edu.vn/extensions/feedback-key';
 const XAPI_ACTIVITY_BASE = 'http://openlab.edu.vn/activities';
 
 export interface XApiStatementWithExtensions extends Omit<XApiStatement, 'result'> {
@@ -562,6 +568,40 @@ export function labEventToXapiStatement(
       objectNameEn = 'OpenLab 3D lab session';
       break;
     }
+    case LAB_EVENT_INSTRUMENT_FEEDBACK_SHOWN: {
+      // Vòng 70 (H6): phản hồi dụng cụ = interacted (0 điểm — scoreRaw
+      // giữ 100 vì không phải PASS/FAIL, result không mang score).
+      verbKey = 'interacted';
+      const deviceId =
+        typeof payload.deviceId === 'string' && payload.deviceId
+          ? payload.deviceId
+          : '';
+      objectId = deviceId
+        ? `${XAPI_ACTIVITY_BASE}/device/${deviceId}`
+        : `${XAPI_ACTIVITY_BASE}/instrument-feedback`;
+      objectNameVi = 'Phản hồi dụng cụ thí nghiệm';
+      objectNameEn = 'Lab instrument feedback';
+      extensions = {
+        [XAPI_FEEDBACK_KEY_EXTENSION]:
+          typeof payload.feedbackKey === 'string' ? payload.feedbackKey : '',
+      };
+      break;
+    }
+    case LAB_EVENT_WORKFLOW_STARTED: {
+      // Vòng 70 (H6): bắt đầu lần thử = initialized trên activity của
+      // workflow (không gắn bước); result bị xóa như SESSION_INIT.
+      verbKey = 'initialized';
+      objectId = stepObjectId(workflowId, undefined);
+      objectNameVi = `${workflowId} — bắt đầu lần thử`;
+      objectNameEn = `${workflowId} — attempt started`;
+      break;
+    }
+    case LAB_EVENT_WORKFLOW_STOPPED: {
+      // Vòng 70 (H6, quyết định): kết thúc lần thử không phát statement
+      // riêng — lần thử đóng lại được suy từ STARTED kế tiếp / PASS cuối;
+      // phát thêm verb terminated sẽ trùng nghĩa với completed của bước.
+      return null;
+    }
     case 'ENV_VAR_CHANGE': {
       verbKey = 'interacted';
       objectId = `${XAPI_ACTIVITY_BASE}/environment`;
@@ -653,7 +693,10 @@ export function labEventToXapiStatement(
       duration: base.result?.duration,
       extensions,
     };
-  } else if (event.eventType === 'ENV_VAR_CHANGE') {
+  } else if (
+    event.eventType === 'ENV_VAR_CHANGE' ||
+    event.eventType === LAB_EVENT_INSTRUMENT_FEEDBACK_SHOWN
+  ) {
     statement.result = {
       duration: base.result?.duration,
       extensions,

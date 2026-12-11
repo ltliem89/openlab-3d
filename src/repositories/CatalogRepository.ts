@@ -10,8 +10,6 @@ import {
 } from '../domain/types';
 import {
   INITIAL_DEMO_SCENE,
-  MOCK_EQUIPMENT_ASSETS,
-  MOCK_LAB_ENVIRONMENTS,
 } from '../data/mockCatalog';
 // Vòng 9 (3): đo thời gian tải catalogMeta ở lần sơn đầu.
 import { recordLoadTiming } from '../three-runtime/perfStats';
@@ -55,6 +53,48 @@ export function resetCatalogMetaForRetry(): void {
 
 export function isCatalogMetaLoaded(): boolean {
   return catalogMetaCache !== null;
+}
+
+// Vòng (b) tách catalog sang lazy: MOCK_EQUIPMENT_ASSETS (53 asset) +
+// MOCK_LAB_ENVIRONMENTS (6 môi trường) không còn import tĩnh nữa — nạp bằng
+// dynamic import sau mount, đúng mẫu loadCatalogMeta Vòng 8. Trước khi nạp
+// xong, equipment/environment repository trả rỗng/null (không bịa dữ liệu
+// fallback); cảnh demo INITIAL_DEMO_SCENE vẫn đồng bộ từ mockCatalog.
+interface CatalogAssets {
+  MOCK_EQUIPMENT_ASSETS: AssetDefinition[];
+  MOCK_LAB_ENVIRONMENTS: LabEnvironment[];
+}
+
+let catalogAssetsCache: CatalogAssets | null = null;
+let catalogAssetsPromise: Promise<CatalogAssets> | null = null;
+
+export function loadCatalogAssets(): Promise<CatalogAssets> {
+  if (catalogAssetsCache) return Promise.resolve(catalogAssetsCache);
+  if (!catalogAssetsPromise) {
+    const start = performance.now();
+    catalogAssetsPromise = import('../data/catalogAssets').then((m) => {
+      catalogAssetsCache = {
+        MOCK_EQUIPMENT_ASSETS: m.MOCK_EQUIPMENT_ASSETS,
+        MOCK_LAB_ENVIRONMENTS: m.MOCK_LAB_ENVIRONMENTS,
+      };
+      // Vòng (b): đo thời gian tải thật (hiện trong PerfHud ?perf=1).
+      recordLoadTiming('catalogAssets', performance.now() - start);
+      return catalogAssetsCache;
+    });
+  }
+  return catalogAssetsPromise;
+}
+
+/**
+ * Vòng (b): reset promise để thử lại sau khi dynamic import lỗi (cache vẫn
+ * null vì chưa tải thành công lần nào).
+ */
+export function resetCatalogAssetsForRetry(): void {
+  catalogAssetsPromise = null;
+}
+
+export function isCatalogAssetsLoaded(): boolean {
+  return catalogAssetsCache !== null;
 }
 import { htmlEquipmentModuleRegistry } from '../three-runtime/HtmlEquipmentModuleRegistry';
 
@@ -125,7 +165,7 @@ class MockEquipmentRepositoryImpl implements EquipmentRepository {
   private getAllAssets(): AssetDefinition[] {
     const customAssets = htmlEquipmentModuleRegistry.listRegisteredAssets();
     const customIds = new Set(customAssets.map((a) => a.assetId));
-    const baseAssets = MOCK_EQUIPMENT_ASSETS.filter(
+    const baseAssets = (catalogAssetsCache?.MOCK_EQUIPMENT_ASSETS ?? []).filter(
       (a) => !customIds.has(a.assetId),
     ).map((a) => htmlEquipmentModuleRegistry.getAssetOverride(a.assetId) ?? a);
     return [...customAssets, ...baseAssets];
@@ -207,10 +247,14 @@ class MockKitRepositoryImpl implements KitRepository {
 
 class MockEnvironmentRepositoryImpl implements EnvironmentRepository {
   list(): LabEnvironment[] {
-    return [...MOCK_LAB_ENVIRONMENTS];
+    return catalogAssetsCache ? [...catalogAssetsCache.MOCK_LAB_ENVIRONMENTS] : [];
   }
   getById(environmentId: string): LabEnvironment | null {
-    return MOCK_LAB_ENVIRONMENTS.find((e) => e.environmentId === environmentId) ?? null;
+    return (
+      catalogAssetsCache?.MOCK_LAB_ENVIRONMENTS.find(
+        (e) => e.environmentId === environmentId,
+      ) ?? null
+    );
   }
 }
 

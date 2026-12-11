@@ -52,6 +52,37 @@ export class DeviceControlEngine {
   }
 
   /**
+   * Vòng 66 (C2, QĐ-29): dựng state cho solver từ topology — MỘT đường
+   * duy nhất nạp trạng thái dây thật (reconcile ghi circuit* vào
+   * instanceState, inspector truyền qua topology). Chỉ bổ sung trường
+   * còn thiếu trong state, không ghi đè số liệu state đã có. Profile vẫn
+   * đọc state gốc (không qua bản sao này).
+   */
+  private buildSolverState(
+    state: Record<string, any>,
+    topology?: any,
+  ): Record<string, any> {
+    if (!topology) return state;
+    const solverState = { ...state };
+    if (solverState.isCablesConnected === undefined && topology.isCablesConnected !== undefined) {
+      solverState.isCablesConnected = topology.isCablesConnected;
+    }
+    if (solverState.wirePosConnected === undefined && topology.wirePosConnected !== undefined) {
+      solverState.wirePosConnected = topology.wirePosConnected;
+    }
+    if (solverState.wireNegConnected === undefined && topology.wireNegConnected !== undefined) {
+      solverState.wireNegConnected = topology.wireNegConnected;
+    }
+    if (topology.circuitPsuOn !== undefined) {
+      solverState.psuPoweredOn = topology.circuitPsuOn;
+    }
+    if (solverState.lampSwitchOn === undefined && topology.lampSwitchOn !== undefined) {
+      solverState.lampSwitchOn = topology.lampSwitchOn;
+    }
+    return solverState;
+  }
+
+  /**
    * Tính toán kết quả đầu ra khoa học theo chu trình nhân quả chuẩn:
    * USER_ACTION -> CONTROL_STATE -> SCIENTIFIC_MODEL -> OUTPUTS
    */
@@ -65,10 +96,13 @@ export class DeviceControlEngine {
     const baseOutputs = profile && profile.evaluateOutputs ? profile.evaluateOutputs(state) : {};
 
     // Kết hợp tính toán chuyên sâu từ Scientific Solver Registry
+    // V66: truyền archetype để solver phân biệt miền (vd OpticsSolver
+    // đọc laserBeamsOn cho laser thay vì fallback isPoweredOn).
     const key = profile ? profile.archetype : deviceIdOrArchetype;
     const solverRes = scientificSolverRegistry.solve(key, {
       instanceId: profile ? profile.deviceId : 'inst-0',
-      state,
+      archetype: key,
+      state: this.buildSolverState(state, topology),
       environment: env,
       topology,
     });
@@ -94,7 +128,8 @@ export class DeviceControlEngine {
     const key = profile ? profile.archetype : deviceIdOrArchetype;
     return scientificSolverRegistry.solve(key, {
       instanceId: profile ? profile.deviceId : 'unknown',
-      state,
+      archetype: key,
+      state: this.buildSolverState(state, topology),
       environment: env,
       topology,
     });

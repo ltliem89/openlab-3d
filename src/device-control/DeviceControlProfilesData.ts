@@ -56,6 +56,26 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
         },
       },
       {
+        // Vòng 68: phím nguồn cân (mesh power_button_3d) — bấm để bật/tắt
+        // nguồn; cân mới mặc định tắt (ICR-03), chỉ bật bằng phím này.
+        partId: 'balance_power_button',
+        nodeName: 'power_button_3d',
+        nameVi: 'Phím nguồn ON/OFF',
+        role: 'Bật/tắt nguồn cân điện tử',
+        controlType: 'button',
+        stateKey: 'isPoweredOn',
+        helpId: 'help-bal-power',
+        help: {
+          title: 'Phím nguồn ON/OFF',
+          partNameVi: 'Nút nguồn cân điện tử',
+          functionVi: 'Bật nguồn cho cân: màn hình hiện 0.00 g sau khi loadcell ổn định. Bấm lại để tắt nguồn, màn hình tối.',
+          operationGuideVi: 'Bấm phím nguồn ở góc trên-phải mặt điều khiển (phía trên phím TARE) trước khi đặt cốc lên đĩa cân.',
+          expectedFeedbackVi: 'Khi bật: màn hình LCD hiện số đo bắt đầu từ 0.00 g. Khi tắt: màn hình trống.',
+          commonErrorsVi: 'Đặt cốc lên đĩa khi cân chưa bật nguồn — cân không hiển thị khối lượng.',
+          safetyNotesVi: 'Không bấm tắt nguồn giữa lúc đang đọc kết quả đo.',
+        },
+      },
+      {
         partId: 'weighing_pan',
         nodeName: 'weighing_pan',
         nameVi: 'Đĩa cân Inox SUS304',
@@ -236,14 +256,15 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
     group: 'G04/G05',
     curriculumLessonVi: 'KHTN 6 · Pha chế dung dịch | KHTN 8 · Hòa tan, đun nóng & phản ứng hóa học',
     technicalStandardVi: 'ISO 3819 · DIN 12331 · Borosilicate 3.3 · Dung tích 250 ml · Mỏ rót',
+    // Vòng 74 (§1.3 W-10): bỏ trường nhiệt độ riêng của cốc + slider nhiệt
+    // độ cốc — nhiệt độ cốc là số solver tick (temperatureC), không
+    // phải đầu vào kéo tay. Slider mực chất lỏng giữ nguyên.
     initialState: {
       liquidLevelMl: 150.0,
-      solutionTemperatureC: 25.0,
       fsmState: 'RESTING',
     },
     stateSchema: {
       liquidLevelMl: 'number',
-      solutionTemperatureC: 'number',
       fsmState: 'string',
     },
     transitions: [],
@@ -268,26 +289,6 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
           safetyNotesVi: 'Khi đun nóng phải lót lưới amiăng tản nhiệt dưới đáy cốc tránh nứt vỡ.',
         },
       },
-      {
-        partId: 'beaker_temp_slider',
-        nodeName: 'body',
-        nameVi: 'Nhiệt độ dung dịch (T)',
-        role: 'Nhiệt độ đun nóng hoặc làm nguội',
-        controlType: 'slider',
-        stateKey: 'solutionTemperatureC',
-        limits: { min: 10, max: 100, step: 1, unit: '°C' },
-        defaultValue: 25.0,
-        helpId: 'help-bkr-temp',
-        help: {
-          title: 'Nhiệt độ dung dịch',
-          partNameVi: 'Nhiệt độ chất lỏng',
-          functionVi: 'Khảo sát tốc độ hòa tan và phản ứng hóa học theo nhiệt độ.',
-          operationGuideVi: 'Điều chỉnh nhiệt độ khi đun bằng đèn cồn hoặc làm lạnh bằng nước đá.',
-          expectedFeedbackVi: 'Dung dịch bốc hơi nước nhẹ khi đạt trên 70°C, sôi bọt khí ở 100°C.',
-          commonErrorsVi: 'Cầm tay trực tiếp vào thành cốc nóng mà không dùng kẹp gắp gỗ/kim loại.',
-          safetyNotesVi: 'Để cốc nguội tự nhiên trên tấm cách nhiệt, không xả nước lạnh đột ngột.',
-        },
-      },
     ],
     equations: [
       {
@@ -299,13 +300,21 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
     outputs: [
       { key: 'liquidVolumeMl', labelVi: 'Thể tích ước lượng', unit: 'ml', formulaTex: 'V', formatDecimals: 0 },
       { key: 'waterMassG', labelVi: 'Khối lượng nước tương ứng', unit: 'g', formulaTex: 'm', formatDecimals: 1 },
+      // Vòng 74 (§1.1): 2 nhãn số phân biệt — hiện tại là số solver tick
+      // đang giữ trong instanceState; dừng dự báo là derived.temperatureC
+      // của solve() (cùng mô hình tick, V66 đã căn hằng số).
+      { key: 'currentTempC', labelVi: 'Nhiệt độ hiện tại', unit: '°C', formatDecimals: 1 },
+      { key: 'temperatureC', labelVi: 'Nhiệt độ dừng dự báo', unit: '°C', formatDecimals: 1 },
       { key: 'thermalStateVi', labelVi: 'Trạng thái nhiệt', unit: '' },
     ],
     safetyRules: ['Cốc chịu nhiệt tối đa 500°C. Đun nóng bắt buộc phải có lưới thép amiăng.'],
     testCases: [{ id: 'TC-BKR-01', name: 'Volume mass check', expected: '150 ml nước = 150.0 g' }],
     evaluateOutputs: (state) => {
       const v = state.liquidLevelMl ?? 150;
-      const t = state.solutionTemperatureC ?? 25;
+      // Vòng 74 (§1.1, sửa C-2): đọc nhiệt độ solver live trong
+      // instanceState.temperatureC — không còn trường riêng
+      // trường nhiệt độ riêng do slider ghi giả.
+      const t = state.temperatureC ?? 25;
       let thermal = 'Nhiệt độ phòng (25°C)';
       if (t >= 95) thermal = 'Sôi sùng sục (Bay hơi mạnh)';
       else if (t >= 60) thermal = 'Nóng ấm (Bốc hơi nhẹ)';
@@ -313,6 +322,7 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
       return {
         liquidVolumeMl: v,
         waterMassG: Number((v * 1.0).toFixed(1)),
+        currentTempC: Number((state.temperatureC ?? 25).toFixed(1)),
         thermalStateVi: thermal,
       };
     },
@@ -1162,10 +1172,26 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
       { key: 'luminousFluxLm', labelVi: 'Quang thông ước tính', unit: 'lm', formulaTex: '\\Phi', formatDecimals: 0 },
     ],
     safetyRules: ['Nguồn cấp 12V DC/AC. Cấm chạm tay vào vỏ kim loại đèn khi đang hoạt động.'],
-    testCases: [{ id: 'TC-OLP-01', name: 'Power check', expected: 'Bật ON -> 350 lm' }],
+    testCases: [
+      { id: 'TC-OLP-01a', name: 'Closed circuit check', expected: 'Công tắc ON + mạch kín (U ≥ 2,5 V) -> 350 lm × độ sáng tương đối' },
+      { id: 'TC-OLP-01b', name: 'Open circuit check', expected: 'Công tắc ON + mạch hở -> 0 lm + lý do chưa có mạch kín' },
+    ],
+    // Vòng 66 (C2, QĐ-29): inspector đọc trạng thái mạch thật do reconcile
+    // ghi (isLampLit + circuit*), không đọc công tắc isPoweredOn nữa —
+    // trước đây công tắc ON + mạch hở vẫn báo 350 lm (V-6, dạy sai live).
+    // Đèn sáng theo công tắc khi không có PSU/mạch (trạng thái lỗi có chủ
+    // đích cho detectLampNoPower) phải ghi rõ để không dạy sai.
     evaluateOutputs: (state) => ({
-      lampStateVi: state.isPoweredOn ? '🟡 Đang phát quang (Halogen 12V / 20W)' : '⚪ Tắt nguồn',
-      luminousFluxLm: state.isPoweredOn ? 350 : 0,
+      lampStateVi:
+        state.isLampLit === true
+          ? state.circuitIsClosed === true
+            ? '🟡 Đang phát quang (Halogen 12V / 20W)'
+            : '🟡 Đang phát quang theo công tắc đèn (chưa có mạch/PSU — đèn chưa được cấp điện thật)'
+          : '⚪ Tắt (chưa có mạch kín / PSU tắt / điện áp dưới ngưỡng)',
+      luminousFluxLm:
+        state.isLampLit === true
+          ? Math.round(350 * (state.circuitRelativeIllumination ?? 1))
+          : 0,
     }),
   },
 

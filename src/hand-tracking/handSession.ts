@@ -38,10 +38,19 @@
 import type { AssetDefinition, SceneInstance } from '../domain/types';
 import type { HandEvent } from '../components/hand-tracking/HandCameraPanel';
 import type { HandDropVerdictEventDetail } from '../three-runtime/cylinderDropCheck';
-import type { HandRedockVerdict } from './handRedockCheck';
+import { handRedockLandingYM, toDockSlot } from './handRedockCheck';
+import type { HandRedockSlot, HandRedockVerdict } from './handRedockCheck';
 import type { PhysicalDockTargetSlot } from '../three-runtime/LabViewport3D';
-import { clampToBench } from '../three-runtime/benchMath';
 import {
+  clampToBench,
+  clampToStagingTray,
+  isStagingZoneM,
+  rotatedHalfExtentM,
+  SHELF_TIER2_Y_M,
+} from '../three-runtime/benchMath';
+import {
+  GAUZE_SNAP_VESSEL_ARCHETYPES,
+  GAUZE_SNAP_XZ_THRESHOLD_M,
   GAUZE_SURFACE_Y_M,
   resolveHandDropLanding,
   resolveHandGauzeDrop,
@@ -72,6 +81,18 @@ import type {
   PullState,
   RotateTargetCandidate,
 } from './handMath';
+import { nearestFreeShelfSlot, shelfSlotKey } from '../three-runtime/shelfSlots';
+import { findHandButtonPress, isNearHandButton } from './handButtons';
+import type { HandButtonAnchor, HandButtonId } from './handButtons';
+
+/**
+ * Vòng 63: biên trên của dải "trượt lưới gần" (m) — vật buông tay đáp bàn
+ * cách tâm lưới trong (GAUZE_SNAP_XZ_THRESHOLD_M, HAND_MISS_GAUZE_BAND_MAX_M]
+ * thì phát hint trượt lưới đúng 1 lần ở tick landed. 0,15 m là giá trị
+ * khởi điểm CHƯA CHỐT (D-18 đo tay thật sau merge, buổi GĐ-B 1) — không
+ * tự đổi thành "hint mọi lần trượt".
+ */
+export const HAND_MISS_GAUZE_BAND_MAX_M = 0.15;
 
 // ---------------------------------------------------------------------------
 // Trạng thái phiên — dữ liệu thuần, thay 3 ref của App (handGrabRef /
@@ -91,6 +112,54 @@ export interface HandDropGhost {
   instanceId: string;
   landing: [number, number, number];
   shelfLanding: boolean;
+}
+
+/**
+ * Vòng 58 đòn 1 (gói V58 §2.1 — đòn duy nhất được code trước đòn 0):
+ * đĩa ma lên cao độ đáp. Hai helper thuần dưới đây là toàn bộ toán của
+ * đòn; viewport chỉ nối dây (tìm verdict dự đoán rồi gọi helper).
+ * Không đổi: bán kính đĩa 0,05 m, XZ theo đích vật (RS-G-6), đĩa vẫn là
+ * con của handAvatarGroup (tách đĩa = RS-S-3(c), thuộc V60), ghostLine
+ * giữ nguyên hành vi, luật dock/rơi/buông giữ nguyên.
+ */
+/** Đĩa ma nhô 3 mm trên mặt đáp để không z-fight (số cũ của đĩa). */
+export const HAND_GHOST_DISC_LIFT_M = 0.003;
+
+/**
+ * Cao độ đáp dự đoán (m, trên mặt bàn) cho đĩa ma lúc đang cầm — cùng
+ * thứ tự ưu tiên với createHandDropSession: verdict gắn lại (miệng bình
+ * / đĩa cân / móc lực kế) > lưới > đáp kệ > mặt bàn. `point` là đích
+ * vật dự đoán (XZ đích + cao tay) để xét vùng kệ bằng isShelfZone thật.
+ * Không có đích nào khớp → 0 (mặt bàn, fallback — không throw).
+ */
+export function handGhostLandingYM(args: {
+  redockSlot: HandRedockSlot | null;
+  /** Vòng 75: khấc cổng quang của verdict (cao độ đáp theo khấc). */
+  redockGateId?: 'A' | 'B' | 'hold';
+  gauzeHit: boolean;
+  point: BenchPoint;
+}): number {
+  if (args.redockSlot) return handRedockLandingYM(args.redockSlot, args.redockGateId);
+  if (args.gauzeHit) return GAUZE_SURFACE_Y_M;
+  if (isShelfZone(args.point)) return SHELF_Y_M;
+  return 0;
+}
+
+/**
+ * Y thế giới của đĩa ma từ cao độ đáp tương đối (landing[1] của tuple
+ * đáp, hoặc kết quả handGhostLandingYM): mặt bàn + cao độ đáp + 3 mm
+ * nhô. Cao độ không hữu hạn (NaN/thiếu) → mặt bàn + 3 mm (fallback
+ * như hành vi cũ, không throw); cao độ âm kẹp về 0.
+ */
+export function handGhostDiscWorldY(
+  landingYM: number | null | undefined,
+  benchSurfaceY: number,
+): number {
+  const rel =
+    typeof landingYM === 'number' && Number.isFinite(landingYM)
+      ? Math.max(0, landingYM)
+      : 0;
+  return benchSurfaceY + rel + HAND_GHOST_DISC_LIFT_M;
 }
 
 /** = nội dung handGrabRef.current hôm nay (App.tsx:331-356). */
@@ -156,6 +225,53 @@ export interface HandSessionDrop {
    *  tính) — viewport hiện đĩa ma ở đó trong lúc rơi; vị trí đáp cuối lúc
    *  landed vẫn tính lại từ trạng thái rơi thật (không dùng trường này). */
   landing: [number, number, number];
+  /** Vòng 73 (#19): vòng rơi tạo bởi double-tap vật kệ — lúc landed phát
+   *  notify `layout.shelfDropDone` đúng 1 lần. */
+  fromShelfDrop?: boolean;
+  /** Vòng 73: buông vùng kệ khi 2 tầng đầy → đáp bàn thay vì kệ; caller
+   *  phát notify `layout.shelfFull` lúc tạo drop. */
+  shelfFullFallback?: boolean;
+  /** Vòng 60 (khu vực chờ): vòng rơi này đáp vào khay chờ (điểm đáp dự
+   *  đoán trong STAGING_*, không verdict dock nào) — lúc landed phát
+   *  commit-slot 'staging'; không chạy R10 (khay là đích, như đáp kệ). */
+  stagingLanding: boolean;
+  /** Vòng 60: điểm đáp trong khay đã kẹp biên (clampToStagingTray) —
+   *  vòng rơi lái về đây như handFreeLanding; null khi không đáp khay. */
+  stagingTarget: [number, number] | null;
+  /** Vòng 60 (§2.1-2): bản ghi log sai số Z lúc buông của vòng rơi này —
+   *  chỉ log, không đổi hành vi buông (landing tính trước, log đọc sau). */
+  zErrorLog: HandDropZErrorLog;
+}
+
+/** Vòng 60 (§2.1-2): sai số điểm tay lúc buông so với đích đáp đã chốt. */
+export interface HandDropZErrorLog {
+  /** tayX − đíchX (m). */
+  dxM: number;
+  /** tayZ − đíchZ (m) — số quyết để đặt ngưỡng M3-scale ở vòng sau. */
+  dzM: number;
+  /** Độ cao tay lúc buông (m, trên mặt bàn). */
+  heightM: number;
+  /** Slot verdict của lần buông ('balance-pan' / 'inside-vessel' /
+   *  'dynamometer-hook' / 'on-gauze' / 'shelf' / 'staging' / 'bench'). */
+  slot: string;
+}
+
+/**
+ * Vòng 60 (§2.1-2): tính bản ghi log sai số Z từ điểm tay lúc buông và
+ * đích đáp ĐÃ CÓ SẴN ở đường landing (tâm verdict / tâm lưới / điểm R10 /
+ * điểm khay) — không tính lại đích bằng công thức khác. Thuần.
+ */
+export function computeHandDropZErrorLog(
+  point: BenchPoint,
+  landing: readonly [number, number, number],
+  slot: string,
+): HandDropZErrorLog {
+  return {
+    dxM: point.x - landing[0],
+    dzM: point.z - landing[2],
+    heightM: point.heightM,
+    slot,
+  };
 }
 
 export interface HandSessionState {
@@ -170,10 +286,16 @@ export interface HandSessionState {
    * 'rotate-end' (kể cả khi không có phiên xoay) + khi 'rotate' bị xóa do
    * đích biến mất. */
   lastRotateBlockedNotify: { instanceId: string; atMs: number } | null;
+  /** Vòng 73 (#19): tap tay gần nhất lên vật kệ — tap 2 cùng vật trong
+   *  cửa sổ HAND_SHELF_DOUBLE_TAP_MS thì vật rơi xuống bàn. */
+  lastShelfTap: { instanceId: string; atMs: number } | null;
 }
 
+/** Vòng 73: cửa sổ double-tap kệ (khởi điểm 500 ms — chốt từ M3-fetch). */
+export const HAND_SHELF_DOUBLE_TAP_MS = 500;
+
 export function createHandSessionState(): HandSessionState {
-  return { grab: null, rotate: null, drops: {}, lastReleased: null, lastRotateBlockedNotify: null };
+  return { grab: null, rotate: null, drops: {}, lastReleased: null, lastRotateBlockedNotify: null, lastShelfTap: null };
 }
 
 // ---------------------------------------------------------------------------
@@ -240,12 +362,12 @@ export function applyIncidentAnglePatch(
  * giữ nguyên transform + mọi trường instanceState khác. Dùng cho vật rơi
  * xuống bàn mà slot vẫn là 'shelf' (bị đưa lên kệ giữa lúc cầm): đổi slot
  * sang 'bench' TRƯỚC commit-position, vì commit-position chạy reconcile và
- * nhánh kệ (App.tsx:1733) sẽ kéo vật về kệ nếu slot còn 'shelf'.
+ * nhánh kệ (App.tsx:1797) sẽ kéo vật về kệ nếu slot còn 'shelf'.
  */
 export function applySlotPatch(
   instances: SceneInstance[],
   instanceId: string,
-  slot: 'bench' | 'shelf',
+  slot: 'bench' | 'shelf' | 'staging',
 ): SceneInstance[] {
   return instances.map((inst) =>
     inst.instanceId === instanceId
@@ -255,6 +377,9 @@ export function applySlotPatch(
             ...inst.instanceState,
             attachmentSlot: slot,
             attachedToInstanceId: null,
+            // Vòng 73: rời kệ giải phóng ô; quay lại kệ reconcile gán tươi.
+            shelfSlotX: undefined,
+            shelfTier: undefined,
           },
         }
       : inst,
@@ -282,6 +407,12 @@ export interface HandSessionContext {
   /** Verdict gắn lại cho lần đánh giá kéo rời này (chỉ khi pullState === 'pulled' và dist < 1 cm — App hỏi trước, reducer chỉ đọc). */
   pullRedockVerdict?: HandRedockVerdict | null;
   selectedInstanceId: string | null;
+  /**
+   * Vòng 61 (tap-3D): neo nút 3D bấm được bằng tay — viewport tính từ scene
+   * graph (buildHandButtonAnchors), App đưa qua ctx. Rỗng/thiếu = chưa có
+   * neo (tap chạy đường chọn vật như cũ). Reducer chỉ ĐỌC neo, không tính.
+   */
+  buttonAnchors?: HandButtonAnchor[];
   /** Hàm dịch thuần (App truyền translate đã bind lang) — reducer cần để dựng message toast, không import i18n. */
   translateFn: (key: string, params?: Record<string, string | number>) => string;
   /** Tên hiển thị của instance (customLabel → tên vi → assetId) — App truyền hàm đã bind assetsMap + instances tươi. */
@@ -292,11 +423,19 @@ export type HandSessionEffect =
   | { kind: 'commit-position'; instanceId: string; positionM: [number, number, number] }
   | { kind: 'commit-rotation'; instanceId: string; yawRad: number }
   | { kind: 'commit-incident-angle'; instanceId: string; angleDeg: number }
-  | { kind: 'commit-slot'; instanceId: string; slot: 'bench' | 'shelf' }
+  | { kind: 'commit-slot'; instanceId: string; slot: 'bench' | 'shelf' | 'staging' }
   | { kind: 'select-instance'; instanceId: string }
   | { kind: 'dispatch-grab-state'; heldInstanceId: string | null; grabAnchor?: HandGrabAnchor | null; drop?: HandDropGhost | null }
   | { kind: 'dispatch-rotate-target'; instanceId: string | null }
+  /** Vòng 59 (RS-S-9): dấu hiệu chặn xoay VẬT tại vật — instanceId = vật
+   *  bị chặn (A3: vật con đang gắn đang cầm), null = ẩn dấu hiệu. Chỉ
+   *  phản hồi trực quan, không đổi luật chặn A3/G6. */
+  | { kind: 'dispatch-rotate-blocked-sign'; instanceId: string | null; reason: 'a3' | null }
   | { kind: 'dispatch-neural-modal'; deviceId: string }
+  /** Vòng 61 (tap-3D): tap trúng nút 3D — App thực thi (châm lửa đi đường
+   *  đèn handleQuickToggleBurnerFlame; các nút còn lại viewport thực thi
+   *  qua CustomEvent 'openlab:hand-button-press', đúng đường chuột). */
+  | { kind: 'dispatch-button-press'; buttonId: HandButtonId; instanceId: string }
   | { kind: 'undock'; instanceId: string; point: BenchPoint }
   | {
       kind: 'dock';
@@ -306,7 +445,16 @@ export type HandSessionEffect =
       positionM: [number, number, number];
       releaseHeightM?: number;
     }
-  | { kind: 'notify'; message: string; level: 'info' | 'success' };
+  // Vòng 70 (D1): instrumentFeedback có mặt = notify này là phản hồi
+  // dụng cụ (0 điểm); App phát CustomEvent để viewport ghi
+  // INSTRUMENT_FEEDBACK_SHOWN. Notify không gắn = xác nhận thao tác /
+  // tiện ích phiên (xem chú thích từng điểm dưới).
+  | {
+      kind: 'notify';
+      message: string;
+      level: 'info' | 'success';
+      instrumentFeedback?: { feedbackKey: string; deviceId?: string };
+    };
 
 export interface HandSessionResult {
   state: HandSessionState;
@@ -359,17 +507,13 @@ export function findNearestHandTarget(
   // reconcile — nên hiển thị == state đã lưu trong code hiện tại; đo theo
   // slotX ở đây là phòng thủ + lũy đẳng trên state đã reconcile, và đóng
   // cửa sổ pre-reconcile (commitHandSlot KHÔNG reconcile, theo V33 cố ý).
-  const shelfItems = instances.filter(
-    (i) => i.visible && i.instanceState.attachmentSlot === 'shelf',
-  );
-  const shelfCount = shelfItems.length;
-  const shelfStepX = shelfCount > 0 ? Math.min(0.16, 1.24 / shelfCount) : 0.16;
+  // Vòng 73 (D-1): vị trí hiển thị đọc ô đóng băng shelfSlotX + Y theo
+  // shelfTier; fallback positionM[0] cho cửa sổ pre-reconcile.
   const displayPos = (inst: SceneInstance): [number, number, number] => {
     if (inst.instanceState.attachmentSlot !== 'shelf') return inst.transform.positionM;
-    const idx = shelfItems.indexOf(inst);
-    const slotX =
-      idx < 0 ? inst.transform.positionM[0] : (idx - (shelfCount - 1) / 2) * shelfStepX;
-    return [slotX, SHELF_Y_M, SHELF_Z_M];
+    const slotX = inst.instanceState.shelfSlotX ?? inst.transform.positionM[0];
+    const slotY = inst.instanceState.shelfTier === 2 ? SHELF_TIER2_Y_M : SHELF_Y_M;
+    return [slotX, slotY, SHELF_Z_M];
   };
   // Vòng 47 (NCKH #3 §4.3): đánh giá 2 ứng viên — vật kệ đo bằng điểm đã
   // dính (x, z), vật bàn đo bằng điểm thô (rawPoint). Vật kệ chỉ thắng
@@ -395,9 +539,25 @@ export function findNearestHandTarget(
   let bestShelfD = 0.2; // chỉ cầm/chạm vật trong bán kính 20 cm quanh con trỏ tay
   let bestBench: SceneInstance | null = null;
   let bestBenchD = 0.2;
+  // Vòng 75: bi đang lăn trên máng cổng quang không cầm được (từ chối
+  // cầm — viewport hiện toast 'photogate.ballRolling'); bi dừng mới cầm.
+  const rollingTrackIds = new Set(
+    instances
+      .filter((i) => i.instanceState.photogateRunPhase === 'rolling')
+      .map((i) => i.instanceId),
+  );
   for (const inst of instances) {
     // Vòng 33 (A2): bỏ qua vật ẩn và vật trên kệ (Vòng 46: trừ khi tay ở vùng kệ).
     if (!inst.visible) continue;
+    const attachedTo = inst.instanceState.attachedToInstanceId;
+    if (
+      inst.assetId === 'OL3D-EQP-SPH-0001' &&
+      attachedTo !== null &&
+      attachedTo !== undefined &&
+      rollingTrackIds.has(attachedTo)
+    ) {
+      continue;
+    }
     const isShelf = inst.instanceState.attachmentSlot === 'shelf';
     if (isShelf && !inShelfZone) continue;
     const pos = displayPos(inst);
@@ -475,6 +635,7 @@ function evaluatePull(
     if (prevSlot !== 'balance-pan') {
       effects.push({
         kind: 'notify',
+        // Vòng 70: xác nhận thao tác tách vật — không gắn phản hồi dụng cụ.
         message: ctx.translateFn('layout.handPulledApart', {
           name: ctx.displayNameOf(grab.instanceId),
           parent: ctx.displayNameOf(prevParentId),
@@ -488,17 +649,12 @@ function evaluatePull(
     // GẮN LẠI: dock theo verdict (slot + target + tâm dock). Cao độ y theo
     // slot như chuột (reconcile chuẩn hoá lại sau: nhiệt kế 0,035 m, vật
     // khác 0,016 m trong bình; đĩa cân 0,068 m).
-    const dockY =
-      redockVerdict.slot === 'balance-pan'
-        ? 0.068
-        : redockVerdict.slot === 'dynamometer-hook'
-          ? 0.025
-          : 0.016;
+    const dockY = handRedockLandingYM(redockVerdict.slot, redockVerdict.gateId);
     effects.push({
       kind: 'dock',
       instanceId: grab.instanceId,
       targetInstanceId: redockVerdict.targetInstanceId,
-      slot: redockVerdict.slot,
+      slot: toDockSlot(redockVerdict.slot, redockVerdict.gateId),
       positionM: [redockVerdict.centreX, dockY, redockVerdict.centreZ],
     });
     const nextGrab: HandSessionGrab = {
@@ -516,6 +672,7 @@ function evaluatePull(
     };
     effects.push({
       kind: 'notify',
+      // Vòng 70: xác nhận thao tác gắn lại — không gắn phản hồi dụng cụ.
       message: ctx.translateFn('layout.handRedocked', {
         name: ctx.displayNameOf(grab.instanceId),
         parent: ctx.displayNameOf(redockVerdict.targetInstanceId),
@@ -577,10 +734,49 @@ function createHandDropSession(
   // nào (không đẩy vật mẫu khỏi ống đong, không đẩy cốc khỏi lưới).
   // Vòng 46: buông trong vùng kệ (không verdict) thì đáp xuống kệ — không
   // chạy R10 (R10 tìm chỗ đáp trên mặt bàn), dockY = mặt kệ 0,138 m.
-  const shelfLanding =
+  let shelfLanding =
     !handVerdict && !handRedock && !handGauze && isShelfZone(point);
+  // Vòng 73: buông vùng kệ khi cả 2 tầng đầy (16/16) → đáp bàn qua R10
+  // thay vì chồng lên ô có vật; caller phát notify shelfFull.
+  let shelfFullFallback = false;
+  if (shelfLanding) {
+    const occupied = new Set<string>();
+    for (const other of ctx.instances) {
+      if (!other.visible || other.instanceId === instanceId || other.instanceState.attachmentSlot !== 'shelf') continue;
+      occupied.add(shelfSlotKey(other.instanceState.shelfTier === 2 ? 2 : 1, other.instanceState.shelfSlotX ?? other.transform.positionM[0]));
+    }
+    if (nearestFreeShelfSlot(occupied, point.x) === null) {
+      shelfLanding = false;
+      shelfFullFallback = true;
+    }
+  }
+  // Vòng 60 (khu vực chờ): điểm đáp dự đoán (buông + trôi quán tính, cùng
+  // điểm gốc R10/lưới dùng) nằm trong khay STAGING_* và không verdict dock
+  // nào → đáp khay: giữ nguyên vị trí buông, chỉ kẹp tâm vật trong biên
+  // khay (clampToStagingTray); verdict dock luôn thắng nhánh khay (điều
+  // kiện !handVerdict/!handRedock/!handGauze ở trên). Không chạy R10 —
+  // khay là đích có chủ ý, như đáp kệ. HandRedockSlot không thêm 'staging'
+  // (nhánh riêng, không phải verdict dock).
+  const predictedX = point.x + driftX;
+  const predictedZ = point.z + driftZ;
+  const stagingLanding =
+    !handVerdict &&
+    !handRedock &&
+    !handGauze &&
+    !shelfLanding &&
+    isStagingZoneM(predictedX, predictedZ);
+  let stagingTarget: [number, number] | null = null;
+  if (stagingLanding) {
+    const bbox = ctx.getAsset(inst.assetId)?.geometry.boundingBoxM;
+    const half =
+      ctx.resolveFootprint?.(inst) ??
+      (bbox
+        ? rotatedHalfExtentM(bbox, inst.transform.rotationRad[1] ?? 0)
+        : { halfX: 0, halfZ: 0 });
+    stagingTarget = clampToStagingTray(predictedX, predictedZ, half);
+  }
   let handFreeLanding: [number, number] | null = null;
-  if (!handVerdict && !handRedock && !handGauze && !shelfLanding) {
+  if (!handVerdict && !handRedock && !handGauze && !shelfLanding && !stagingLanding) {
     handFreeLanding = resolveHandDropLanding(
       ctx.instances,
       instanceId,
@@ -592,12 +788,11 @@ function createHandDropSession(
   // Vòng 30a: cao độ đáp khi có verdict gắn lại (miệng bình 0,016 m / đĩa
   // cân 0,068 m / móc lực kế 0,025 m); Vòng 31: verdict lưới = mặt lưới
   // 0,093 m. Không có verdict → mặt bàn (0) như cũ; đáp kệ → mặt kệ 0,138 m.
+  // Vòng 58 đòn 1: cao độ slot lấy từ handRedockLandingYM (một nguồn
+  // sự thật — đĩa ma dự đoán lúc cầm dùng cùng hàm này); giá trị
+  // 0,068/0,025/0,016 giữ nguyên Vòng 30a.
   const redockDockY = handRedock
-    ? handRedock.slot === 'balance-pan'
-      ? 0.068
-      : handRedock.slot === 'dynamometer-hook'
-        ? 0.025
-        : 0.016
+    ? handRedockLandingYM(handRedock.slot, handRedock.gateId)
     : 0;
   const dockY = shelfLanding ? SHELF_Y_M : handGauze ? GAUZE_SURFACE_Y_M : redockDockY;
   // Vòng 52: điểm đáp DỰ ĐOÁN lúc tạo vòng rơi (điểm buông + độ trôi) —
@@ -616,9 +811,37 @@ function createHandDropSession(
         ? [handGauze.pos[0], GAUZE_SURFACE_Y_M, handGauze.pos[2]]
         : shelfLanding
           ? [point.x, SHELF_Y_M, SHELF_Z_M]
-          : handFreeLanding
+          : stagingTarget
+            ? [stagingTarget[0], 0, stagingTarget[1]]
+            : handFreeLanding
             ? [handFreeLanding[0], 0, handFreeLanding[1]]
             : [point.x + driftX, 0, point.z + driftZ];
+  // Vòng 60 (§2.1-2): log sai số Z lúc buông — đích lấy sẵn từ landing ở
+  // trên (tâm verdict / tâm lưới / điểm R10 / điểm khay), chỉ log, không
+  // đổi hành vi buông. Kênh log: console.info '[V60-Z]' ở dev (cùng mẫu
+  // guard process.env của benchMath) + bản ghi zErrorLog trên drop session
+  // để script/harness đọc số thật; không hiện lên UI học sinh.
+  const zSlot = handRedock
+    ? handRedock.slot
+    : handVerdict
+      ? 'inside-vessel'
+      : handGauze
+        ? 'on-gauze'
+        : shelfLanding
+          ? 'shelf'
+          : stagingLanding
+            ? 'staging'
+            : 'bench';
+  const zErrorLog = computeHandDropZErrorLog(point, landing, zSlot);
+  if (typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production') {
+    console.info(
+      '[V60-Z]',
+      zErrorLog.dxM.toFixed(3),
+      zErrorLog.dzM.toFixed(3),
+      zErrorLog.heightM.toFixed(3),
+      zErrorLog.slot,
+    );
+  }
   return {
     instanceId,
     y: releaseHeightM,
@@ -637,6 +860,10 @@ function createHandDropSession(
     shelfSlotFlipped: false,
     shelfLanding,
     landing,
+    shelfFullFallback,
+    stagingLanding,
+    stagingTarget,
+    zErrorLog,
   };
 }
 
@@ -702,12 +929,27 @@ export function applyHandEvent(
       event.rawPoint,
     );
     if (!target) {
+      // Vòng 63 (QĐ-23, hint bestD): chụm lại trong cửa sổ cầm lại
+      // HAND_REGRAB_WINDOW_MS (300 ms) mà vật vừa buông còn visible nhưng
+      // findNearestHandTarget không cầm lại được (vật đã rơi ngoài 20 cm
+      // bestD — bestD không nới) → hint riêng thay câu chung chung.
+      const lastReleased = state.lastReleased;
+      const lastInst = lastReleased
+        ? ctx.instances.find((i) => i.instanceId === lastReleased.instanceId)
+        : undefined;
+      const regrabTooFar =
+        lastReleased !== null &&
+        ctx.nowMs - lastReleased.atMs < HAND_REGRAB_WINDOW_MS &&
+        lastInst !== undefined &&
+        lastInst.visible;
       return {
         state,
         effects: [
           {
             kind: 'notify',
-            message: 'Tay chưa chạm thiết bị nào — đưa tay tới gần một thiết bị rồi chụm lại',
+            message: regrabTooFar
+              ? ctx.translateFn('layout.handRegrabTooFar')
+              : ctx.translateFn('layout.handNoDeviceTouched'),
             level: 'info',
           },
         ],
@@ -745,9 +987,9 @@ export function applyHandEvent(
     delete nextDrops[target.instanceId];
     // Vòng 46 (lấy vật khỏi kệ — chiều 1/2 của reconcile kệ): vật đang ở
     // kệ thì đổi slot sang 'bench' NGAY lúc cầm (trước mọi commit-position),
-    // vì reconcile (App.tsx:1733) sẽ kéo vật về kệ mỗi lần render nếu slot
+    // vì reconcile (App.tsx:1797) sẽ kéo vật về kệ mỗi lần render nếu slot
     // còn 'shelf' — tay không kéo vật ra khỏi kệ được. displayScale về 1:1
-    // nhờ khối scale-restore của reconcile (App.tsx:1758). Cùng mẫu "lấy từ
+    // nhờ khối scale-restore của reconcile (App.tsx:1822). Cùng mẫu "lấy từ
     // kệ xuống bàn" của chuột (App.tsx:1192–1225).
     const effects: HandSessionEffect[] = [];
     if (target.instanceState.attachmentSlot === 'shelf') {
@@ -760,7 +1002,9 @@ export function applyHandEvent(
       { kind: 'dispatch-grab-state', heldInstanceId: target.instanceId, grabAnchor: grab.grabAnchor },
       {
         kind: 'notify',
-        message: `🤏 Đang cầm ${target.customLabel ?? target.assetId} — di chuyển tay để di chuyển thiết bị`,
+        message: ctx.translateFn('layout.handHoldingNamed', {
+          name: target.customLabel ?? target.assetId,
+        }),
         level: 'info',
       },
     );
@@ -853,12 +1097,20 @@ export function applyHandEvent(
     // GĐ1 (§2.7): 'release' giữ quán tính tay; 'place'/'tracking-lost'
     // vận tốc 0 — đặt/rơi thẳng đứng tại chỗ, không bao giờ lơ lửng.
     const grab = state.grab;
+    // V80 2.4 (V59 P2-02): buông vật (release/place/tracking-lost) → ẩn
+    // dấu chặn A3 như G6 ẩn khi buông (panel endHold) — trước đây dấu A3
+    // chỉ ẩn ở 'rotate-end' nên còn treo sau khi đã buông vật. Mirror
+    // đường ẩn G6: cùng effect ẩn (instanceId null) + reset cờ báo 1 lần.
+    const signHideEffects: HandSessionEffect[] = state.lastRotateBlockedNotify
+      ? [{ kind: 'dispatch-rotate-blocked-sign', instanceId: null, reason: null }]
+      : [];
     const baseState: HandSessionState = {
       ...state,
       grab: null,
       lastReleased: grab ? { instanceId: grab.instanceId, atMs: ctx.nowMs } : state.lastReleased,
+      lastRotateBlockedNotify: null,
     };
-    if (!grab) return { state: baseState, effects: [] };
+    if (!grab) return { state: baseState, effects: signHideEffects };
     // Vòng 52: dispatch-grab-state KHÔNG đẩy ở đầu nhánh nữa — đẩy ở
     // từng lối thoát, kèm grabAnchor: null + drop (điểm đáp dự đoán) khi
     // có vòng rơi, để viewport hiện đĩa ma ở điểm đáp trong lúc rơi.
@@ -866,7 +1118,8 @@ export function applyHandEvent(
     if (event.type === 'tracking-lost') {
       effects.push({
         kind: 'notify',
-        message: 'Mất dấu tay — đã đặt vật xuống',
+        // Vòng 70: mất theo dõi tay = tiện ích phiên — không gắn.
+        message: ctx.translateFn('layout.handLost'),
         level: 'info',
       });
     }
@@ -886,7 +1139,7 @@ export function applyHandEvent(
       if (pull.stillAttached) {
         // Vật còn gắn trong cha → không rơi: chỉ báo hết cầm (không drop).
         effects.push({ kind: 'dispatch-grab-state', heldInstanceId: null, grabAnchor: null });
-        return { state: baseState, effects };
+        return { state: baseState, effects: [...signHideEffects, ...effects] };
       }
     }
     const velocity: HandVelocity =
@@ -894,7 +1147,14 @@ export function applyHandEvent(
     const drop = createHandDropSession(grab.instanceId, event.point, velocity, ctx);
     if (!drop) {
       effects.push({ kind: 'dispatch-grab-state', heldInstanceId: null, grabAnchor: null });
-      return { state: baseState, effects };
+      return { state: baseState, effects: [...signHideEffects, ...effects] };
+    }
+    if (drop.shelfFullFallback) {
+      effects.push({
+        kind: 'notify',
+        message: ctx.translateFn('layout.shelfFull'),
+        level: 'info',
+      });
     }
     effects.push({
       kind: 'dispatch-grab-state',
@@ -904,11 +1164,29 @@ export function applyHandEvent(
     });
     return {
       state: { ...baseState, drops: { ...baseState.drops, [drop.instanceId]: drop } },
-      effects,
+      effects: [...signHideEffects, ...effects],
     };
   }
 
   if (event.type === 'tap') {
+    // Vòng 61 (tap-3D): kiểm tra nút TRƯỚC đường chọn vật — chỉ khi tay
+    // đang rảnh (không cầm vật); đang cầm thì chụm/buông là grab/drop,
+    // máy ý định không phát 'tap' nên không bao giờ bấm nút khi đang cầm.
+    if (!state.grab && ctx.buttonAnchors && ctx.buttonAnchors.length > 0) {
+      const btn = findHandButtonPress(ctx.buttonAnchors, event.point);
+      if (btn) {
+        return {
+          state,
+          effects: [
+            {
+              kind: 'dispatch-button-press',
+              buttonId: btn.buttonId,
+              instanceId: btn.instanceId,
+            },
+          ],
+        };
+      }
+    }
     const target = findNearestHandTarget(
       ctx.instances,
       event.point.x,
@@ -918,17 +1196,95 @@ export function applyHandEvent(
       state.lastReleased,
       ctx.nowMs,
     );
-    if (!target) return { state, effects: [] };
+    if (!target) {
+      // Vòng 61: chụm vào không khí GẦN nút (trong 50 mm) mà không trúng →
+      // lý do 1 lần ("chưa tới nút"); chụm xa nút thì im lặng như cũ
+      // (tránh spam khi học sinh chụm hụt lúc định cầm vật).
+      if (
+        !state.grab &&
+        ctx.buttonAnchors &&
+        isNearHandButton(ctx.buttonAnchors, event.point)
+      ) {
+        return {
+          state,
+          effects: [
+            {
+              kind: 'notify',
+              message: ctx.translateFn('layout.handTapMiss'),
+              level: 'info',
+              // Vòng 70 (D1): near-miss = phản hồi dụng cụ — 0 điểm,
+              // khác GUIDE_HINT_SHOWN (gợi ý khi kẹt, trừ điểm).
+              instrumentFeedback: { feedbackKey: 'layout.handTapMiss' },
+            },
+          ],
+        };
+      }
+      return { state, effects: [] };
+    }
+    // Vòng 73 (#19): double-tap vật kệ → rơi xuống bàn. Detector đứng
+    // trước nhánh selected; phân biệt theo vị trí (kệ → rơi, bàn →
+    // modal), không theo thời gian. Bảng trạng thái gói §1.2.
+    if (!state.grab && target.instanceState.attachmentSlot === 'shelf') {
+      const last = state.lastShelfTap;
+      if (last && last.instanceId === target.instanceId && ctx.nowMs - last.atMs <= HAND_SHELF_DOUBLE_TAP_MS) {
+        const slotX = target.instanceState.shelfSlotX ?? target.transform.positionM[0];
+        const drop = createHandDropSession(
+          target.instanceId,
+          { x: slotX, z: -0.35, heightM: SHELF_Y_M },
+          { x: 0, y: 0, z: 0 },
+          ctx,
+        );
+        if (!drop || drop.handFreeLanding === null) {
+          return {
+            state: { ...state, lastShelfTap: null },
+            effects: [
+              {
+                kind: 'notify',
+                message: ctx.translateFn('layout.shelfDropCrowded'),
+                level: 'info',
+              },
+            ],
+          };
+        }
+        const shelfDrop: HandSessionDrop = { ...drop, curX: slotX, curZ: SHELF_Z_M, fromShelfDrop: true };
+        return {
+          state: { ...state, lastShelfTap: null, drops: { ...state.drops, [shelfDrop.instanceId]: shelfDrop } },
+          effects: [
+            {
+              kind: 'dispatch-grab-state',
+              heldInstanceId: null,
+              grabAnchor: null,
+              drop: { instanceId: shelfDrop.instanceId, landing: shelfDrop.landing, shelfLanding: false },
+            },
+          ],
+        };
+      }
+      if (last && last.instanceId === target.instanceId) {
+        // Tap 2 sau cửa sổ W → modal qua nhánh selected (vật đã chọn ở
+        // tap 1); xóa bản ghi để cặp tap sau tính lại từ đầu.
+        return {
+          state: { ...state, lastShelfTap: null },
+          effects: [{ kind: 'dispatch-neural-modal', deviceId: target.assetId }],
+        };
+      }
+      // Tap 1 (chưa có bản ghi cùng vật): ghi + chọn, không mở modal.
+      return {
+        state: { ...state, lastShelfTap: { instanceId: target.instanceId, atMs: ctx.nowMs } },
+        effects: [{ kind: 'select-instance', instanceId: target.instanceId }],
+      };
+    }
     if (ctx.selectedInstanceId === target.instanceId) {
       // Đã chọn rồi thì chạm lần nữa = mở mạng lưới chỉ dẫn (như
-      // double-click chuột).
+      // double-click chuột). Chỉ đúng cho vật trên bàn: vật trên kệ
+      // chạm lần 2 trong cửa sổ W thì rơi xuống bàn (nhánh kệ ở trên),
+      // không mở modal. Tap vật bàn xóa cặp tap kệ đang chờ.
       return {
-        state,
+        state: state.lastShelfTap ? { ...state, lastShelfTap: null } : state,
         effects: [{ kind: 'dispatch-neural-modal', deviceId: target.assetId }],
       };
     }
     return {
-      state,
+      state: state.lastShelfTap ? { ...state, lastShelfTap: null } : state,
       effects: [{ kind: 'select-instance', instanceId: target.instanceId }],
     };
   }
@@ -936,7 +1292,8 @@ export function applyHandEvent(
   if (event.type === 'rotate') {
     // Vòng 30b (GĐ5b, G8): xoay 2 tay — panel chỉ gửi delta yaw mỗi khung;
     // App quyết đích ở sự kiện đầu tiên của phiên xoay rồi tích lũy +
-    // commit thưa 100 ms (góc cuối commit ở 'rotate-end').
+    // commit thưa 50 ms (HAND_COMMIT_INTERVAL_MS; góc cuối commit ở
+    // 'rotate-end' — Vòng 59 sửa chú thích cũ ghi 100 ms cho khớp số thật).
     const { deltaYawRad, pointA, pointB } = event;
     if (typeof deltaYawRad !== 'number' || !Number.isFinite(deltaYawRad) || deltaYawRad === 0) {
       return { state, effects: [] };
@@ -984,6 +1341,14 @@ export function applyHandEvent(
               lastRotateBlockedNotify: { instanceId: heldInst.instanceId, atMs: ctx.nowMs },
             },
             effects: [
+              // Vòng 59 (RS-S-9): dấu hiệu tại vật cùng lúc với toast A3
+              // (cùng điều kiện + cùng cờ 1 lần mỗi lần chụm) — vòng tại
+              // chân vật con + nhãn ngắn ở viewport; toast giữ nguyên.
+              {
+                kind: 'dispatch-rotate-blocked-sign',
+                instanceId: heldInst.instanceId,
+                reason: 'a3',
+              },
               {
                 kind: 'notify',
                 message: ctx.translateFn('layout.handRotateBlocked', {
@@ -1054,12 +1419,17 @@ export function applyHandEvent(
     // Vòng 45: chụm kết thúc mà không có phiên xoay (vd. vừa bị chặn A3) —
     // vẫn reset cờ đã báo để lần chụm sau vào cùng vật báo lại.
     if (!state.lastRotateBlockedNotify) return { state, effects: [] };
-    return { state: { ...state, lastRotateBlockedNotify: null }, effects: [] };
+    // Vòng 59 (RS-S-9): chụm kết thúc → ẩn dấu hiệu chặn tại vật.
+    return {
+      state: { ...state, lastRotateBlockedNotify: null },
+      effects: [{ kind: 'dispatch-rotate-blocked-sign', instanceId: null, reason: null }],
+    };
   }
   return {
     state: { ...state, rotate: null, lastRotateBlockedNotify: null },
     effects: [
       { kind: 'dispatch-rotate-target', instanceId: null },
+      { kind: 'dispatch-rotate-blocked-sign', instanceId: null, reason: null },
       ...commitRotationEffects(rot, ctx),
     ],
   };
@@ -1148,20 +1518,22 @@ export function stepHandDrop(
       // đất thì đúng tại chỗ đáp. Không có chỗ đáp trống → giữ hành vi cũ
       // (chỉ trôi quán tính). Có verdict thì handFreeLanding = null — rơi
       // thẳng đứng tại tâm verdict.
-      if (drop.handFreeLanding) {
+      // Vòng 60: đáp khay lái về stagingTarget bằng cùng cơ chế lái R10.
+      const steerTarget = drop.handFreeLanding ?? drop.stagingTarget;
+      if (steerTarget) {
         if (!landed) {
           const tRem = fallTimeToGroundS(y, vy, ctx.gravityMps2);
           if (tRem > 0) {
             const k = Math.min(1, subDt / tRem);
-            curX += (drop.handFreeLanding[0] - curX) * k;
-            curZ += (drop.handFreeLanding[1] - curZ) * k;
+            curX += (steerTarget[0] - curX) * k;
+            curZ += (steerTarget[1] - curZ) * k;
           } else {
-            curX = drop.handFreeLanding[0];
-            curZ = drop.handFreeLanding[1];
+            curX = steerTarget[0];
+            curZ = steerTarget[1];
           }
         } else {
-          curX = drop.handFreeLanding[0];
-          curZ = drop.handFreeLanding[1];
+          curX = steerTarget[0];
+          curZ = steerTarget[1];
         }
       }
     }
@@ -1189,7 +1561,7 @@ export function stepHandDrop(
     // giữa lúc cầm — đường cầm chính đã bị chặn ở findNearestHandTarget,
     // đây là trạng thái dư) — đổi slot sang 'bench' TRƯỚC commit-position
     // trong cùng tick, vì commit-position chạy reconcile và nhánh kệ
-    // (App.tsx:1733) sẽ kéo vật về kệ nếu slot còn 'shelf'.
+    // (App.tsx:1797) sẽ kéo vật về kệ nếu slot còn 'shelf'.
     // Commit-position ngay sau đó chạy reconcile sẽ khôi phục displayScale
     // về 1:1 (khối scale-restore). Không đổi slot khi có verdict — dock
     // effect đã đặt slot dock đúng.
@@ -1209,14 +1581,20 @@ export function stepHandDrop(
     // lật 'shelf'→'bench' ở đây sẽ phá đáp kệ. (Tên biến cục bộ
     // `shelfLanding` dưới đây nghĩa là "slot còn kệ → lật về bàn", khác
     // với trường drop.shelfLanding nghĩa là "đang đáp xuống kệ".)
-    const shelfLanding =
+    // Vòng 60: vật rời khay chờ bằng tay (slot còn 'staging', vòng rơi này
+    // không đáp khay, không verdict) cũng lật về 'bench' ở tick rơi đầu
+    // tiên bằng cùng cơ chế — slot không kẹt 'staging' khi vật đã ra khỏi
+    // khay. Đáp khay lại (drop.stagingLanding) thì không lật.
+    const slotFlipToBench =
       !drop.shelfSlotFlipped &&
       !drop.shelfLanding &&
+      !drop.stagingLanding &&
       !drop.handVerdict &&
       !drop.handRedock &&
       !drop.handGauze &&
-      inst.instanceState.attachmentSlot === 'shelf';
-    if (shelfLanding) {
+      (inst.instanceState.attachmentSlot === 'shelf' ||
+        inst.instanceState.attachmentSlot === 'staging');
+    if (slotFlipToBench) {
       effects.push({ kind: 'commit-slot', instanceId, slot: 'bench' });
     }
     // Vòng 46: tick landed của vòng đáp kệ — vị trí logic về đúng mặt kệ
@@ -1246,7 +1624,7 @@ export function stepHandDrop(
           curX,
           curZ,
           lastT: ctx.nowMs,
-          shelfSlotFlipped: drop.shelfSlotFlipped || shelfLanding,
+          shelfSlotFlipped: drop.shelfSlotFlipped || slotFlipToBench,
         },
       };
       changed = true;
@@ -1270,17 +1648,15 @@ export function stepHandDrop(
         });
       } else if (drop.handRedock) {
         // Vòng 30a: buông trên dock hợp lệ → dock thẳng vào đó.
-        const redockDockY =
-          drop.handRedock.slot === 'balance-pan'
-            ? 0.068
-            : drop.handRedock.slot === 'dynamometer-hook'
-              ? 0.025
-              : 0.016;
+        const redockDockY = handRedockLandingYM(
+          drop.handRedock.slot,
+          drop.handRedock.gateId,
+        );
         effects.push({
           kind: 'dock',
           instanceId,
           targetInstanceId: drop.handRedock.targetInstanceId,
-          slot: drop.handRedock.slot,
+          slot: toDockSlot(drop.handRedock.slot, drop.handRedock.gateId),
           positionM: [drop.handRedock.centreX, redockDockY, drop.handRedock.centreZ],
           releaseHeightM: drop.releaseHeightM,
         });
@@ -1297,10 +1673,58 @@ export function stepHandDrop(
       } else if (drop.shelfLanding) {
         // Vòng 46 (đặt vật lên kệ — chiều 2/2 của reconcile kệ): buông
         // trong vùng kệ, không verdict → slot 'shelf'; reconcile
-        // (App.tsx:1733) xếp vật vào ô kệ ở lần render sau (X theo lưới kệ,
+        // (App.tsx:1797) xếp vật vào ô kệ ở lần render sau (X theo lưới kệ,
         // Y = 0,138, Z = −0,450). Ranh giới: vật chỉ "lên kệ" khi tay buông
         // trong vùng kệ — buông ngoài vùng kệ thì rơi xuống bàn như cũ.
         effects.push({ kind: 'commit-slot', instanceId, slot: 'shelf' });
+      } else if (drop.stagingLanding) {
+        // Vòng 60 (khu vực chờ): buông trong khay, không verdict → slot
+        // 'staging' (attachedToInstanceId về null qua applySlotPatch);
+        // vật không tính là đã dock (guard b.2 fail s2e) và không bị
+        // reconcile kệ xếp lại (reconcile chỉ xếp slot 'shelf').
+        effects.push({ kind: 'commit-slot', instanceId, slot: 'staging' });
+      } else {
+        // Vòng 73 (#19): shelf-drop chạm bàn → báo đã lấy xuống đúng 1
+        // lần (tick landed duy nhất); hint V63 phía dưới vẫn xét độc lập.
+        if (drop.fromShelfDrop) {
+          effects.push({
+            kind: 'notify',
+            message: ctx.translateFn('layout.shelfDropDone', { name: ctx.displayNameOf(instanceId) }),
+            level: 'success',
+          });
+        }
+        // Vòng 63 (hint trượt lưới): đáp mặt bàn (không verdict dock/
+        // redock/ống đong/lưới nào kích hoạt, không đáp kệ — điều kiện (d)
+        // bản sửa D-14: R10 thường đáp bàn KHÔNG triệt hint). Phát đúng 1
+        // hint 'notify' ở tick landed duy nhất khi đủ: (a) archetype thuộc
+        // GAUZE_SNAP_VESSEL_ARCHETYPES; (b) có lưới wire-gauze visible,
+        // không trên kệ (tìm theo mẫu resolveHandGauzeDrop); (c) XZ từ vị
+        // trí đáp cuối (landPos đã commit) tới tâm lưới thuộc
+        // (GAUZE_SNAP_XZ_THRESHOLD_M, HAND_MISS_GAUZE_BAND_MAX_M] — biên
+        // trên 0,15 m chưa chốt (D-18). Hint không nhắc số W/tick (QĐ-44).
+        const archetype = ctx.resolveArchetype(inst);
+        if (archetype && GAUZE_SNAP_VESSEL_ARCHETYPES.includes(archetype)) {
+          const gauze = ctx.instances.find(
+            (i) =>
+              i.visible &&
+              i.instanceState.attachmentSlot !== 'shelf' &&
+              ctx.resolveArchetype(i) === 'wire-gauze',
+          );
+          if (gauze) {
+            const distM = Math.hypot(
+              landPos[0] - gauze.transform.positionM[0],
+              landPos[2] - gauze.transform.positionM[2],
+            );
+            if (distM > GAUZE_SNAP_XZ_THRESHOLD_M && distM <= HAND_MISS_GAUZE_BAND_MAX_M) {
+              effects.push({
+                kind: 'notify',
+                // Vòng 70: nhắc vị trí gạc — giữ ngoài phạm vi gắn của V70 (chỉ near-miss), master mở rộng nếu muốn.
+                message: ctx.translateFn('guard.wf11.handMissGauze'),
+                level: 'info',
+              });
+            }
+          }
+        }
       }
     }
   }

@@ -1,6 +1,14 @@
 /**
  * OPENLAB 3D — MULTI-PHYSICS COUPLING BUS (120 Hz)
- * 
+ *
+ * Vòng 74: miền 1 (điện→nhiệt→thủy) đóng băng bằng cờ _etfEnabled =
+ * false (chưa có bếp điện trên bàn — QĐ-12/QĐ-33(d)); miền 2
+ * (Faraday-Lenz) + miền 3 (filament) còn chạy mù như trước, thuộc
+ * vòng cảm ứng / C2 follow-up, không thuộc V74.
+ * Lane 4 (2026-12-11): cờ vẫn mặc định false; caller khai báo tường
+ * minh có bếp điện thì bật qua `heaterPresent: true` trong
+ * setElectroThermalFluidControls (xem cờ) — V74 §2 giữ nguyên.
+ *
  * Trục liên thông nhân quả đa miền vật lý liên tục:
  * 
  * 1. ĐIỆN -> NHIỆT -> THỦY:
@@ -161,6 +169,16 @@ export class MultiPhysicsCouplingBus {
   private _etf_evaporatedMassKg: number = 0.0;
   private _etf_lastEvapRateKgS: number = 0.0;
   private _etf_lastQNetW: number = 0.0;
+  // Vòng 74 (§1.2): đóng băng cụm điện→nhiệt→thủy — chưa có thiết bị
+  // đun bằng điện trên bàn; bật cờ ở vòng thêm bếp điện, không bật
+  // lén (QĐ-12/QĐ-33(d)). Không setter public trong V74.
+  // Lane 4 (2026-12-11): cờ vẫn MẶC ĐỊNH false (V74 §2 giữ nguyên —
+  // bus mới + circuitClosed thuần vẫn đóng băng); chỉ bật khi caller
+  // khai báo tường minh `heaterPresent: true` trong
+  // setElectroThermalFluidControls — tức caller khẳng định có bếp
+  // điện trên bàn (đúng "vòng thêm bếp điện" mà V74 chờ), không phải
+  // bật lén. Verify continuous-physics-core dùng opt-in này.
+  private _etfEnabled: boolean = false;
 
   // 2. Cụm Từ -> Điện -> Cơ (Biến vi phân: [z_magnet, v_magnet])
   private _fl_magnetMassKg: number = 0.080; // Nam châm 80g
@@ -257,7 +275,15 @@ export class MultiPhysicsCouplingBus {
     initialLiquidMassKg?: number;
     beakerRadiusM?: number;
     initialTempC?: number;
+    /**
+     * Lane 4 (2026-12-11): caller khẳng định có bếp điện trên bàn —
+     * bật miền điện→nhiệt→thủy (mặc định V74 vẫn đóng băng). Chỉ
+     * trường này bật cờ; circuitClosed/voltage thuần không bật
+     * (V74 §2.9 giữ nguyên).
+     */
+    heaterPresent?: boolean;
   }): void {
+    if (typeof config.heaterPresent === 'boolean') this._etfEnabled = config.heaterPresent;
     if (typeof config.voltageV === 'number') this._etf_U = Math.max(0.0, config.voltageV);
     if (typeof config.circuitClosed === 'boolean') this._etf_closed = config.circuitClosed;
     if (typeof config.heaterResistanceOhms === 'number') this._etf_R_heater = Math.max(0.1, config.heaterResistanceOhms);
@@ -372,6 +398,17 @@ export class MultiPhysicsCouplingBus {
     let dTFluidDt = 0.0;
     let dMLiquidDt = 0.0;
 
+    // Vòng 74 (§1.2): cờ đóng băng — đạo hàm miền 1 bằng 0, y[0]/y[1]
+    // giữ nguyên giá trị khởi tạo (25,0 °C / 0,150 kg) qua mọi khung;
+    // miền Faraday-Lenz + filament bên dưới không đổi, vẫn step như
+    // trước (2 cụm này còn chạy mù, thuộc vòng cảm ứng / C2 follow-up).
+    if (!this._etfEnabled) {
+      this._etf_lastQNetW = 0;
+      this._etf_lastEvapRateKgS = 0;
+      dydt[0] = 0;
+      dydt[1] = 0;
+    } else {
+
     const rBeaker = this._etf_beakerRadiusM;
     const baseArea = Math.PI * rBeaker * rBeaker;
     const liquidVolM3 = Math.max(1e-6, mLiquidKg / WATER_ROOM_DENSITY_KG_M3);
@@ -418,6 +455,7 @@ export class MultiPhysicsCouplingBus {
     // Nếu cạn nước, không thể bốc hơi tiếp
     if (mLiquidKg <= 0.0 && dMLiquidDt < 0.0) {
       dMLiquidDt = 0.0;
+    }
     }
 
     // ----------------------------------------------------

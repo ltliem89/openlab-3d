@@ -42,16 +42,26 @@ export class CircuitSolver {
     const warnings: string[] = [];
     const errors: string[] = [];
 
-    const cableDistanceM = topology?.cableDistanceM ?? 0.35;
+    // Vòng 66 (C2, QĐ-29): FAIL-CLOSED — thiếu thông tin dây = mạch hở.
+    // Trước đây mặc định "coi như đã cắm" (dây 0,35 m, isCablesConnected
+    // true, điện áp bịa 12 V) khiến inspector báo đèn sáng + số đo giả khi
+    // state trống (V-6). Nay chỉ coi là đã cắm khi state khai báo tường
+    // minh (inspector nạp trạng thái dây thật từ reconcile qua topology,
+    // engine ánh xạ vào state — xem DeviceControlEngine).
+    const wirePosConnected = state.wirePosConnected ?? (state.isCablesConnected === true);
+    const wireNegConnected = state.wireNegConnected ?? (state.isCablesConnected === true);
+    const areBothWiresPlugged = state.isCablesConnected === true && Boolean(wirePosConnected) && Boolean(wireNegConnected);
+    // Khoảng cách dây chỉ có nghĩa khi đã khai báo nối dây: đã nối mà
+    // thiếu số đo thì giữ 0,35 m (caller thật luôn truyền số đo thật);
+    // chưa khai báo nối thì tầm với không cứu được mạch (Infinity).
+    const cableDistanceM = topology?.cableDistanceM ?? (state.isCablesConnected === true ? 0.35 : Number.POSITIVE_INFINITY);
     const isWithinMaxReach = cableDistanceM <= MAX_ELECTRICAL_CABLE_LENGTH_M;
-
-    // Trạng thái cắm dây
-    const wirePosConnected = state.wirePosConnected ?? (state.isCablesConnected !== false);
-    const wireNegConnected = state.wireNegConnected ?? (state.isCablesConnected !== false);
-    const areBothWiresPlugged = Boolean(state.isCablesConnected ?? true) && Boolean(wirePosConnected) && Boolean(wireNegConnected);
     const isCablesConnected = areBothWiresPlugged && isWithinMaxReach;
 
-    const psuPoweredOn = Boolean(state.isPoweredOn ?? state.psuPoweredOn ?? false);
+    // psuPoweredOn tường minh thắng isPoweredOn: trên instance đèn,
+    // isPoweredOn là công tắc đèn (P01), không phải trạng thái PSU —
+    // inspector truyền trạng thái PSU thật qua topology.circuitPsuOn.
+    const psuPoweredOn = Boolean(state.psuPoweredOn ?? state.isPoweredOn ?? false);
     const lampSwitchOn = state.lampSwitchOn !== false && state.isLampSwitchOn !== false;
     const voltageSettingV =
       typeof state.voltageSetting === 'number' && Number.isFinite(state.voltageSetting)
@@ -60,7 +70,11 @@ export class CircuitSolver {
           ? Math.max(0.0, state.voltageStepV)
           : typeof state.supplyVoltageV === 'number' && Number.isFinite(state.supplyVoltageV)
             ? Math.max(0.0, state.supplyVoltageV)
-            : 12.0;
+            : typeof state.voltageV === 'number' && Number.isFinite(state.voltageV)
+              ? Math.max(0.0, state.voltageV)
+              : typeof state.outputVoltageV === 'number' && Number.isFinite(state.outputVoltageV)
+                ? Math.max(0.0, state.outputVoltageV)
+                : 0.0; // V66 fail-closed: không bịa 12 V khi state không có trường điện áp nguồn
 
     let isCircuitClosed = false;
     let voltageAtLampV = 0.0;
@@ -71,11 +85,13 @@ export class CircuitSolver {
     let reasonVi = '';
 
     if (!isCablesConnected) {
-      if (!isWithinMaxReach) {
+      if (!areBothWiresPlugged) {
+        // V66: chưa khai báo cắm dây (kể cả state trống) -> mạch hở,
+        // không suy diễn "vượt tầm với" từ khoảng cách Infinity.
+        reasonVi = 'Dây dẫn điện chưa được cắm nối giữa nguồn và phụ tải (Mạch hở)';
+      } else {
         reasonVi = `Khoảng cách giữa nguồn và đèn (${cableDistanceM.toFixed(2)} m) vượt quá chiều dài dây (${MAX_ELECTRICAL_CABLE_LENGTH_M.toFixed(2)} m) -> Tuột dây`;
         warnings.push('CABLE_OVER_REACH');
-      } else {
-        reasonVi = 'Dây dẫn điện chưa được cắm nối giữa nguồn và phụ tải (Mạch hở)';
       }
     } else {
       isCircuitClosed = true;
@@ -212,41 +228,4 @@ export class CircuitSolver {
     };
   }
 
-  /**
-   * ĐỘNG HỌC MẠCH ĐIỆN VÀ PHÁT XẠ QUANG PHỔ LIÊN TỤC THEO dt
-   * - Quán tính nhiệt sợi đốt tim đèn Halogen vonfram:
-   *   $\frac{dT_{filament}}{dt} = \frac{I^2 R - \sigma A (T^4 - T_{air}^4)}{C_{filament}}$
-   * - Khởi động mềm: quang thông tăng dần mượt mà theo hàm mũ thời gian thực ($\tau \approx 0.08\text{ s}$)
-   */
-  public static solveContinuous(
-    input: SolverInput,
-    dtSeconds: number,
-  ): SolverResult<CircuitDerivedOutputs> {
-    const baseResult = CircuitSolver.solve(input);
-    const dt = Math.max(0.001, Math.min(1.0, dtSeconds));
-    const { state } = input;
-
-    // Động học quá độ nhiệt sợi đốt vonfram (Thermal Time Constant tau = 0.08s)
-    const currentIllum = Number(state.relativeIllumination ?? (baseResult.derived.isLampLit ? 1.0 : 0.0));
-    const targetIllum = baseResult.derived.relativeIllumination;
-    const tauSeconds = 0.08;
-    const alpha = 1.0 - Math.exp(-dt / tauSeconds);
-    const continuousIllumination = Number((currentIllum + (targetIllum - currentIllum) * alpha).toFixed(3));
-
-    return {
-      ...baseResult,
-      derived: {
-        ...baseResult.derived,
-        relativeIllumination: continuousIllumination,
-      },
-      provenance: {
-        ...baseResult.provenance,
-        version: '2.0.0-CONTINUOUS',
-        lawsApplied: [
-          ...baseResult.provenance.lawsApplied,
-          'Quán tính nhiệt phát xạ Planck sợi đốt vonfram theo bước thời gian dt',
-        ],
-      },
-    };
-  }
 }

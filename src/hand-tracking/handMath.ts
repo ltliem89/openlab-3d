@@ -201,19 +201,6 @@ export function stepDrop(
   return { y: nextY, vy: nextVy, landed: false };
 }
 
-/**
- * Tap = pinch ngắn + ít di chuyển: phân biệt "chạm để chọn/mở chỉ dẫn" với
- * "chụm để cầm". Ngưỡng: < 250 ms và dịch con trỏ < 6 px (theo nghiên cứu).
- */
-export function isTap(
-  pinchDurationMs: number,
-  cursorMovePx: number,
-  maxDurationMs = 250,
-  maxMovePx = 6,
-): boolean {
-  return pinchDurationMs < maxDurationMs && cursorMovePx < maxMovePx;
-}
-
 // ---------------------------------------------------------------------------
 // Vòng 16 §6 (HAND-02) — Giảm tải khi máy yếu (không có máy yếu thật để đo).
 // ---------------------------------------------------------------------------
@@ -771,6 +758,23 @@ export function isZoomOpenPose(landmarks: Landmark[] | null | undefined): boolea
 }
 
 /**
+ * Vòng 67 §2.4: độ xòe tay 0..1 cho cử chỉ exploded view. Cùng tỉ lệ duỗi
+ * ngón chuẩn hóa theo handSize của isZoomOpenPose (tay nhỏ ×0,8 vẫn đạt 1,0
+ * vì tỉ lệ không phụ thuộc kích thước tuyệt đối): trung bình 4 ngón
+ * dist(tip,mcp)/(0,5·handSize) kẹp 0..1 + ngón cái dist(4,9)/(0,6·handSize).
+ */
+export function handOpenness01(landmarks: Landmark[] | null | undefined): number {
+  if (!landmarks || landmarks.length < 21) return 0;
+  const handSize = dist(landmarks[0], landmarks[9]);
+  if (!(handSize > 0)) return 0;
+  const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+  const finger = (tip: number, mcp: number) =>
+    clamp01(dist(landmarks[tip], landmarks[mcp]) / (0.5 * handSize));
+  const thumb = clamp01(dist(landmarks[4], landmarks[9]) / (0.6 * handSize));
+  return (finger(8, 5) + finger(12, 9) + finger(16, 13) + finger(20, 17) + thumb) / 5;
+}
+
+/**
  * Mục tiêu di chuyển theo delta lúc chụm (Vòng 26 §2.5): vật bắt đầu từ chỗ
  * nó đang đứng, theo đúng delta tay — không nhảy tâm về tay lúc cầm.
  */
@@ -1243,6 +1247,122 @@ export function calibrateDepthReference(samples: number[]): DepthCalibrationResu
   return { ok: stable, sRef: stable ? median : null, stable, sampleCount: valid.length };
 }
 
+// ---------------------------------------------------------------------------
+// V56-fix (đòn 2) — Hồ sơ tay 3 giây: cỡ nghỉ riêng từng tay để P₀ về ~0.
+// Hồ sơ (cỡ nghỉ ở khoảng cách tự nhiên ~50 cm) và depthCal (2 mốc neo
+// 35/75 cm, V49) là hai thứ ĐỘC LẬP: làm cái này không xóa cái kia. Hồ sơ
+// chỉ áp dụng cho đường P (depthLogRatio); đường Z (sRefMid/depthCal/
+// filterZ/DepthTrust) giữ nguyên — điểm tay Z không đổi hành vi ở V56.
+// ---------------------------------------------------------------------------
+/** Số mẫu tối thiểu mỗi tay để chấp nhận chính (≈ 3 s ở 30 fps). */
+export const HAND_PROFILE_MIN_SAMPLES = 90;
+/** Hệ số biến thiên robust tối đa (σ/trung vị) để chấp nhận chính. */
+export const HAND_PROFILE_MAX_CV = 0.1;
+/** Trôi tứ phân vị tối đa |trung vị Q4 − trung vị Q1|/trung vị (chính). */
+export const HAND_PROFILE_MAX_DRIFT = 0.05;
+/** Chấp nhận dự phòng máy chậm: mẫu tối thiểu mỗi tay sau 10 s thu. */
+export const HAND_PROFILE_FALLBACK_MIN_SAMPLES = 45;
+/** Chấp nhận dự phòng: CV tối đa (chặt hơn chính vì ít mẫu hơn). */
+export const HAND_PROFILE_FALLBACK_MAX_CV = 0.06;
+/** Chấp nhận dự phòng: trôi tối đa. */
+export const HAND_PROFILE_FALLBACK_MAX_DRIFT = 0.03;
+/** Sau khoảng này mới xét chấp nhận dự phòng (ms từ mẫu đầu tiên). */
+export const HAND_PROFILE_FALLBACK_AFTER_MS = 10000;
+/**
+ * Ngưỡng cảnh báo HUD "tay lệch nhiều" — KHÔNG phải cổng áp dụng: hồ sơ
+ * valid thì áp dụng mọi khi (lỗi đo hồ sơ ≤ 0,022 ở σ = 5% nên người tay
+ * cân bằng chỉ bị sửa ~0 ± 0,005).
+ */
+export const HAND_PROFILE_WARN_P0 = 0.05;
+
+export interface HandProfile {
+  /** Cỡ nghỉ tay trái (trung vị sizePx, px; 0 khi chưa có mẫu). */
+  sRefLeft: number;
+  /** Cỡ nghỉ tay phải (trung vị sizePx, px; 0 khi chưa có mẫu). */
+  sRefRight: number;
+  /** Độ lệch robust tay trái σ = 1,4826 × MAD (px). */
+  sigmaLeft: number;
+  /** Độ lệch robust tay phải σ = 1,4826 × MAD (px). */
+  sigmaRight: number;
+  /** Lệch bẩm sinh P₀ = ln(sRefPhải/sRefTrái) (0 khi chưa tính được). */
+  p0: number;
+  /** V56 không áp ngưỡng chụm riêng — để null (ngưỡng chụm 0,3 giữ nguyên). */
+  pinchRatio: null;
+  /** true = hồ sơ đạt cổng chấp nhận, panel được áp dụng cho đường P. */
+  valid: boolean;
+  /** Số mẫu hợp lệ ít hơn của 2 tay (mốc quyết định chấp nhận). */
+  sampleCount: number;
+}
+
+function handProfileSideStats(samples: number[]): {
+  median: number;
+  sigma: number;
+  cv: number;
+  drift: number;
+  count: number;
+} {
+  const valid = samples.filter((v) => Number.isFinite(v) && v > 0);
+  if (valid.length === 0) return { median: 0, sigma: 0, cv: Infinity, drift: Infinity, count: 0 };
+  const median = medianOf(valid);
+  const mad = medianOf(valid.map((v) => Math.abs(v - median)));
+  const sigma = 1.4826 * mad;
+  const cv = median > 0 ? sigma / median : Infinity;
+  // Trôi theo THỜI GIAN: chia dãy mẫu (theo thứ tự thu) thành 4 phần liên
+  // tiếp, so trung vị phần cuối (Q4) với phần đầu (Q1) — tay trôi dần trong
+  // lúc thu (tiến/lùi chậm) bị bắt ở đây, không phải tứ phân vị đã sắp xếp.
+  const q = Math.floor(valid.length / 4);
+  let drift = Infinity;
+  if (q >= 1 && median > 0) {
+    const q1 = medianOf(valid.slice(0, q));
+    const q4 = medianOf(valid.slice(valid.length - q));
+    drift = Math.abs(q4 - q1) / median;
+  }
+  return { median, sigma, cv, drift, count: valid.length };
+}
+
+/**
+ * Tính hồ sơ tay từ mẫu cỡ tay 2 tay (thuần — panel thu mẫu khi cả 2 tay
+ * đều mở, kiểm tra chấp nhận mỗi 15 khung).
+ * - Chấp nhận chính: ≥ 90 mẫu/tay, CV < 10%, trôi < 5% (cả 2 tay).
+ * - Chấp nhận dự phòng: đã thu ≥ 10 s (elapsedMs) và ≥ 45 mẫu/tay,
+ *   CV < 6%, trôi < 3%.
+ * - Không đạt → valid = false, panel giữ hành vi cũ (P₀ = 0 qua sRefMid).
+ */
+export function computeHandProfile(
+  samplesLeft: number[],
+  samplesRight: number[],
+  elapsedMs = 0,
+): HandProfile {
+  const left = handProfileSideStats(samplesLeft);
+  const right = handProfileSideStats(samplesRight);
+  const sampleCount = Math.min(left.count, right.count);
+  const p0 =
+    left.median > 0 && right.median > 0 ? Math.log(right.median / left.median) : 0;
+  const primary =
+    sampleCount >= HAND_PROFILE_MIN_SAMPLES &&
+    left.cv < HAND_PROFILE_MAX_CV &&
+    right.cv < HAND_PROFILE_MAX_CV &&
+    left.drift < HAND_PROFILE_MAX_DRIFT &&
+    right.drift < HAND_PROFILE_MAX_DRIFT;
+  const fallback =
+    elapsedMs >= HAND_PROFILE_FALLBACK_AFTER_MS &&
+    sampleCount >= HAND_PROFILE_FALLBACK_MIN_SAMPLES &&
+    left.cv < HAND_PROFILE_FALLBACK_MAX_CV &&
+    right.cv < HAND_PROFILE_FALLBACK_MAX_CV &&
+    left.drift < HAND_PROFILE_FALLBACK_MAX_DRIFT &&
+    right.drift < HAND_PROFILE_FALLBACK_MAX_DRIFT;
+  return {
+    sRefLeft: left.median,
+    sRefRight: right.median,
+    sigmaLeft: left.sigma,
+    sigmaRight: right.sigma,
+    p0,
+    pinchRatio: null,
+    valid: primary || fallback,
+    sampleCount,
+  };
+}
+
 export type TwoPointCalibrationResult =
   | { ok: true; sNear: number; sFar: number }
   | {
@@ -1635,7 +1755,12 @@ export class TwoHandZoomTracker {
     return this.state;
   }
 
-  update(span: number, bothOpen: boolean, nowMs: number): TwoHandZoomUpdate {
+  update(
+    spanRaw: number,
+    bothOpen: boolean,
+    nowMs: number,
+    depthSpanFactor = 1,
+  ): TwoHandZoomUpdate {
     if (!bothOpen) {
       // Vòng 50 (cửa 2): tư thế mở nhỡ 1 khung (nhiễu phân loại / tay mất
       // dấu thoáng qua) → giữ nguyên trạng thái, không zoom khung này.
@@ -1647,10 +1772,20 @@ export class TwoHandZoomTracker {
       return { state: 'idle', factor: 1, spanRatio: 1, debt: 1 };
     }
     this.poseMissFrames = 0;
-    if (!(span > 0)) {
+    if (!(spanRaw > 0)) {
       this.reset();
       return { state: 'idle', factor: 1, spanRatio: 1, debt: 1 };
     }
+    // V56-fix (đòn 4a-1): bù phối cảnh — span đo gồm dang tay thật + phóng
+    // to do tay tiến/lùi. Chia span cho hệ số chiều sâu (panel tính từ
+    // depthLogRatio) TRƯỚC mọi tính toán: spanAtIntent, lastSpan, tỉ lệ và
+    // nợ spanDebt đều trên thang đã bù, nên đẩy/kéo thuần cho tỉ lệ ≈ 1
+    // (zoom không vào nhầm) còn dang tay thật vẫn > 1,10. Hệ số không hữu
+    // hạn / ≤ 0 → coi như 1 (không bù). depthSpanFactor = 1 → hành vi cũ
+    // từng chữ (caller cũ không truyền tham số thứ 4).
+    const spanFactor =
+      Number.isFinite(depthSpanFactor) && depthSpanFactor > 0 ? depthSpanFactor : 1;
+    const span = spanRaw / spanFactor;
     if (this.state === 'idle') {
       this.state = 'intent';
       this.intentSinceMs = nowMs;
@@ -2237,8 +2372,10 @@ export interface TwoHandRotateUpdate {
  *
  * - idle → rotate-intent khi cả 2 tay cùng chụm (ghi ψ lúc bắt đầu);
  *   rotate-intent → rotating khi giữ đủ 100 ms (HAND_ROTATE_CONFIRM_MS);
+ *   Δψ trong lúc intent tích lũy vào nợ vặn và phát khi vào rotating
+ *   (Vòng 59 A1 — mẫu cũ bỏ Δψ lúc intent, vặn chậm mất góc);
  *   chưa đủ 100 ms mà 1 tay mở/mất → về idle ngay (chưa bắt đầu xoay
- *   nên không cần grace).
+ *   nên không cần grace; nợ intent bị xóa theo reset).
  * - rotating: mỗi khung tính Δψ = ψ − ψ_prev (chuẩn hoá về [−180°, 180°]
  *   để 2 tay vặn qua đường ±π không nhảy góc); phần vặn dưới vùng chết 1°
  *   TÍCH LŨY vào psiDebtDeg (Vòng 51 — trước đây vứt: vặn chậm 0,5°/khung
@@ -2301,19 +2438,30 @@ export class TwoHandRotateTracker {
         return { state: 'rotate-intent', deltaYawDeg: 0 };
       }
       if (this.state === 'rotate-intent') {
+        // Vòng 59 (A1): Δψ trong lúc intent tích lũy vào nợ vặn thay vì
+        // bỏ (mẫu cũ ghi đè prevPsiRad và trả 0 — vặn chậm 0,5°/khung mất
+        // góc ở khung chuyển intent→rotating, V51 §5 mục 4). Nợ mang sang
+        // rotating và phát theo cùng luật vùng chết/kẹp ở dưới ngay khung
+        // chuyển trạng thái; intent bị hủy (mở tay/mất dấu) thì reset()
+        // xóa nợ, không phát góc nào.
+        let dPsiDeg = ((psiRad - this.prevPsiRad) * 180) / Math.PI;
         this.prevPsiRad = psiRad;
-        if (nowMs - this.intentSinceMs >= HAND_ROTATE_CONFIRM_MS) {
-          this.state = 'rotating';
-          return { state: 'rotating', deltaYawDeg: 0 };
+        dPsiDeg = ((dPsiDeg + 540) % 360) - 180;
+        this.psiDebtDeg += dPsiDeg;
+        if (nowMs - this.intentSinceMs < HAND_ROTATE_CONFIRM_MS) {
+          return { state: 'rotate-intent', deltaYawDeg: 0 };
         }
-        return { state: 'rotate-intent', deltaYawDeg: 0 };
+        this.state = 'rotating';
+        // Rơi xuống khối phát nợ ở dưới: nợ đã gồm Δψ của khung này,
+        // không cộng lại.
+      } else {
+        // rotating: Δψ chuẩn hoá về [−180°, 180°], tích lũy phần dưới vùng
+        // chết 1° vào nợ (Vòng 51) thay vì vứt, kẹp ±5°/khung khi phát nợ.
+        let dPsiDeg = ((psiRad - this.prevPsiRad) * 180) / Math.PI;
+        this.prevPsiRad = psiRad;
+        dPsiDeg = ((dPsiDeg + 540) % 360) - 180;
+        this.psiDebtDeg += dPsiDeg;
       }
-      // rotating: Δψ chuẩn hoá về [−180°, 180°], tích lũy phần dưới vùng
-      // chết 1° vào nợ (Vòng 51) thay vì vứt, kẹp ±5°/khung khi phát nợ.
-      let dPsiDeg = ((psiRad - this.prevPsiRad) * 180) / Math.PI;
-      this.prevPsiRad = psiRad;
-      dPsiDeg = ((dPsiDeg + 540) % 360) - 180;
-      this.psiDebtDeg += dPsiDeg;
       if (Math.abs(this.psiDebtDeg) < HAND_ROTATE_DEADZONE_DEG) {
         return { state: 'rotating', deltaYawDeg: 0 };
       }
@@ -2404,9 +2552,25 @@ export const HAND_VIEWPORT_ROTATE_MAX_DEG_PER_S = 60;
  *  Tracker kẹp tích lũy của mình; viewport kẹp lại theo home goal
  *  (xem LabViewport3D handleHandViewportRotate + clampViewportRotateDelta). */
 export const HAND_VIEWPORT_ROTATE_MAX_DEG = 120;
-/** Ngưỡng máy yếu (thiết kế §6.1 E7, G12): median inference > 50 ms trong
- *  lúc xoay → panel dừng xoay + 1 hint (không cố quay bằng tín hiệu thưa). */
+/** Điểm bắt đầu suy giảm tốc độ xoay (V56-fix đòn 1, thay kill-switch G12
+ *  cũ): median inference > 50 ms trong lúc xoay → xoay CHẬM LẠI theo hệ số
+ *  viewportSlowFactor, không dừng phiên; chỉ dừng hẳn khi median vượt cổng
+ *  2 tay (HAND_TWO_HANDS_GATE_MEDIAN_MS = 60 ms). */
 export const HAND_VIEWPORT_ROTATE_SLOW_MEDIAN_MS = 50;
+
+/**
+ * Hệ số tốc độ xoay theo median inference (V56-fix đòn 1, thuần):
+ * k = (60 − median)/(60 − 50) kẹp [0, 1] — median ≤ 50 → 1; 54 → 0,6;
+ * 59 → 0,1; ≥ 60 → 0. Median không hữu hạn (chưa có thống kê) → 1.
+ * Viết theo 2 hằng GATE/SLOW để ngưỡng dừng luôn bằng ngưỡng cổng 2 tay
+ * theo cấu trúc. Tracker nhân k vào ω trước kẹp 60°/s (xem speedScale).
+ */
+export function viewportSlowFactor(medianMs: number): number {
+  if (!Number.isFinite(medianMs)) return 1;
+  const spanMs = HAND_TWO_HANDS_GATE_MEDIAN_MS - HAND_VIEWPORT_ROTATE_SLOW_MEDIAN_MS;
+  if (!(spanMs > 0)) return medianMs >= HAND_TWO_HANDS_GATE_MEDIAN_MS ? 0 : 1;
+  return clamp((HAND_TWO_HANDS_GATE_MEDIAN_MS - medianMs) / spanMs, 0, 1);
+}
 
 export type TwoHandViewportRotateState = 'idle' | 'intent' | 'rotating';
 
@@ -2446,6 +2610,13 @@ export interface TwoHandViewportRotateInput {
    * không giả định 30 fps.
    */
   dtMs: number;
+  /**
+   * V56-fix (đòn 1): hệ số tốc độ 0..1 (panel truyền viewportSlowFactor(
+   * medianMs)) — tracker nhân vào ω trước kẹp 60°/s. Mặc định 1 (mọi
+   * caller cũ không đổi hành vi). Nhân TRONG tracker, không nhân delta ở
+   * panel — nhân ngoài sẽ làm lệch sổ tích lũy ±120° và cờ atEdge.
+   */
+  speedScale?: number;
 }
 
 export interface TwoHandViewportRotateUpdate {
@@ -2517,12 +2688,23 @@ export class TwoHandViewportRotateTracker {
   private state: TwoHandViewportRotateState = 'idle';
   private pFilter = new OneEuroFilter(1.0, 0, 1.0, Infinity);
   private intentSinceMs = 0;
+  // V56-fix (đòn 3): grace intent — intent sống qua 1 khung tụt (tín hiệu
+  // < ENTER hoặc mất pose/trust thoáng qua); khung tụt thứ 2 liên tiếp mới
+  // về idle. intentHeldMs = thời gian đã giữ ≥ ENTER tích lũy (đóng băng
+  // qua khung tụt, không đếm lại từ 0); confirm khi held ≥ 200 ms. Cùng lớp
+  // sửa zoom đã có từ V50 (HAND_ZOOM_POSE_GRACE_FRAMES = 2).
+  private intentMissFrames = 0;
+  private intentHeldMs = 0;
+  private intentLastMs = 0;
   private intentSign: 1 | -1 | 0 = 0;
   private sessionSign: 1 | -1 | 0 = 0;
   private yawAccumDeg = 0;
   private stopSinceMs = 0;
   private endingSinceMs = 0;
   private endingThresholdMs = 0;
+  // V56-fix (P2-02): khóa sau dừng hẳn vì máy chậm — true từ lúc Panel
+  // gọi latchSlowStop() tới khi thấy |P đã lọc| < EXIT (trung tính thật).
+  private slowStopLatched = false;
 
   get current(): TwoHandViewportRotateState {
     return this.state;
@@ -2534,16 +2716,33 @@ export class TwoHandViewportRotateTracker {
   }
 
   update(input: TwoHandViewportRotateInput): TwoHandViewportRotateUpdate {
-    const { p, bothOpen, trusted, handMissing, bothMissing, allowed, nowMs, dtMs } = input;
+    const { p, bothOpen, trusted, handMissing, bothMissing, allowed, nowMs, dtMs, speedScale } =
+      input;
     // E2: cả 2 tay đều mất → dừng ngay, không grace.
     if (bothMissing) {
       this.reset();
+      // E2: không còn tay = không còn tín hiệu — khóa dừng hẳn hết ý
+      // nghĩa (phiên sau vào intent từ đầu như thường).
+      this.slowStopLatched = false;
       return { state: 'idle', deltaYawDeg: 0, dir: null, atEdge: false, signalAbs: 0 };
     }
     // Khóa chéo: zoom đã confirm trước → về idle, không được vào.
     if (!allowed) {
       this.reset();
-      return { state: 'idle', deltaYawDeg: 0, dir: null, atEdge: false, signalAbs: 0 };
+      // V56-fix (đòn 4b): signalAbs phải sống sót qua reset để arbiter xét
+      // thách thức chiếm khóa — P là tín hiệu tức thời nên |P| khung này là
+      // tín hiệu thách thức thật (reset vừa xóa lọc nên lọc trả chính p).
+      // Trạng thái vẫn idle, delta 0 — không vào được khi đang bị khóa.
+      const lockedSignalAbs = Number.isFinite(p)
+        ? Math.abs(this.pFilter.filter(p, nowMs))
+        : 0;
+      return {
+        state: 'idle',
+        deltaYawDeg: 0,
+        dir: null,
+        atEdge: false,
+        signalAbs: lockedSignalAbs,
+      };
     }
     // Lọc P (One Euro trên P đã trừ — G3) mỗi khung có P hữu hạn; P NaN
     // (1 tay mất) thì giữ mốc lọc cũ, tín hiệu coi như không có.
@@ -2558,6 +2757,19 @@ export class TwoHandViewportRotateTracker {
     const signalAbs = Number.isFinite(signal) ? Math.abs(signal) : 0;
 
     if (this.state === 'idle') {
+      // V56-fix (P2-02, master chốt KHÓA 15:36): sau dừng hẳn vì máy
+      // chậm (median > 60), không vào intent lại tới khi tín hiệu về
+      // trung tính |P đã lọc| < EXIT (0,06) — chặn chu kỳ confirm→dừng
+      // ~230 ms khi máy còn chậm (góc luôn 0° nhưng đếm/HUD/event
+      // churn mỗi chu kỳ). P NaN (mất tay) không mở khóa: phải thấy P
+      // trung tính thật mới mở.
+      if (this.slowStopLatched) {
+        if (Number.isFinite(signal) && signalAbs < HAND_VIEWPORT_ROTATE_EXIT) {
+          this.slowStopLatched = false;
+        } else {
+          return { state: 'idle', deltaYawDeg: 0, dir: null, atEdge: false, signalAbs };
+        }
+      }
       if (!bothOpen || !trusted || !Number.isFinite(pF)) {
         return { state: 'idle', deltaYawDeg: 0, dir: null, atEdge: false, signalAbs };
       }
@@ -2568,33 +2780,47 @@ export class TwoHandViewportRotateTracker {
       }
       this.state = 'intent';
       this.intentSinceMs = nowMs;
+      this.intentMissFrames = 0;
+      this.intentHeldMs = 0;
+      this.intentLastMs = nowMs;
       this.intentSign = signal > 0 ? 1 : -1;
       this.stopSinceMs = 0;
       return { state: 'intent', deltaYawDeg: 0, dir: null, atEdge: false, signalAbs };
     }
 
     if (this.state === 'intent') {
-      if (!bothOpen || !trusted || !Number.isFinite(pF)) {
-        // Chưa bắt đầu xoay nên không cần grace — về idle ngay (như twist).
-        this.reset();
-        return { state: 'idle', deltaYawDeg: 0, dir: null, atEdge: false, signalAbs };
-      }
-      if (signalAbs < HAND_VIEWPORT_ROTATE_ENTER) {
-        // Chưa đủ 200 ms mà rớt dưới ngưỡng vào → về idle (thiết kế
-        // §6.1 bảng: "0,12 chưa đủ 200 ms mà rớt → về idle"), không giữ
-        // intent để đếm lại — đồng hồ xác nhận chỉ chạy từ lúc vượt ngưỡng.
-        this.reset();
-        return { state: 'idle', deltaYawDeg: 0, dir: null, atEdge: false, signalAbs };
+      // V56-fix (đòn 3): khung tốt = mở + trust + hữu hạn + |P| ≥ ENTER +
+      // cùng dấu → held += dt (kẹp dt ≤ 100 ms như ω), confirm khi
+      // held ≥ 200 ms. Khung tụt (mất pose/trust thoáng qua hoặc |P| <
+      // ENTER) → miss += 1, held đóng băng; miss ≥ 2 liên tiếp → idle.
+      // Đổi dấu → held = 0, ở lại intent. Đồng hồ 200 ms / ENTER / EXIT
+      // không đổi — chỉ cách tích lũy thời gian giữ thay đổi.
+      const goodFrame =
+        bothOpen && trusted && Number.isFinite(pF) && signalAbs >= HAND_VIEWPORT_ROTATE_ENTER;
+      if (!goodFrame) {
+        this.intentMissFrames += 1;
+        this.intentLastMs = nowMs;
+        if (this.intentMissFrames >= 2) {
+          this.reset();
+          return { state: 'idle', deltaYawDeg: 0, dir: null, atEdge: false, signalAbs };
+        }
+        return { state: 'intent', deltaYawDeg: 0, dir: null, atEdge: false, signalAbs };
       }
       const sgn: 1 | -1 = signal > 0 ? 1 : -1;
       if (sgn !== this.intentSign) {
-        // Đổi dấu trong intent → reset bộ đếm về 0 (không lật chiều giữa
-        // chừng — chiều phiên lấy từ dấu lúc vào lại sau khi reset).
+        // Đổi dấu trong intent → đếm lại từ 0 (không lật chiều giữa
+        // chừng — chiều phiên lấy từ dấu mới, vẫn ở lại intent).
         this.intentSign = sgn;
         this.intentSinceMs = nowMs;
+        this.intentHeldMs = 0;
+        this.intentMissFrames = 0;
+        this.intentLastMs = nowMs;
         return { state: 'intent', deltaYawDeg: 0, dir: null, atEdge: false, signalAbs };
       }
-      if (nowMs - this.intentSinceMs >= HAND_VIEWPORT_ROTATE_CONFIRM_MS) {
+      this.intentMissFrames = 0;
+      this.intentHeldMs += clamp(nowMs - this.intentLastMs, 0, 100);
+      this.intentLastMs = nowMs;
+      if (this.intentHeldMs >= HAND_VIEWPORT_ROTATE_CONFIRM_MS) {
         this.state = 'rotating';
         this.sessionSign = this.intentSign;
         this.yawAccumDeg = 0;
@@ -2666,9 +2892,13 @@ export class TwoHandViewportRotateTracker {
     // Tốc độ tỉ lệ với độ lệch vượt vùng chết, kẹp 60°/s theo dt thực (G12).
     // dt kẹp tối đa 100 ms: sau khoảng mất tay, dt đo được có thể tới 300 ms
     // (hết grace) — không kẹp thì 1 khung phát tới 18°, nhảy góc.
+    // V56-fix (đòn 1): nhân hệ số suy giảm máy chậm vào ω TRƯỚC kẹp
+    // 60°/s — máy median 54 ms (k = 0,6) quay chậm lại thay vì bị giết
+    // phiên như kill-switch G12 cũ.
     const omegaDegPerS = Math.min(
       HAND_VIEWPORT_ROTATE_K_DEG_PER_S *
-        (signalAbs - HAND_VIEWPORT_ROTATE_DEADZONE),
+        (signalAbs - HAND_VIEWPORT_ROTATE_DEADZONE) *
+        clamp(speedScale ?? 1, 0, 1),
       HAND_VIEWPORT_ROTATE_MAX_DEG_PER_S,
     );
     const dtS = Math.min(Math.max(1, dtMs), 100) / 1000;
@@ -2695,12 +2925,29 @@ export class TwoHandViewportRotateTracker {
     this.state = 'idle';
     this.pFilter.reset();
     this.intentSinceMs = 0;
+    this.intentMissFrames = 0;
+    this.intentHeldMs = 0;
+    this.intentLastMs = 0;
     this.intentSign = 0;
     this.sessionSign = 0;
     this.yawAccumDeg = 0;
     this.stopSinceMs = 0;
     this.endingSinceMs = 0;
     this.endingThresholdMs = 0;
+  }
+
+  /**
+   * V56-fix (P2-02): dừng hẳn vì máy chậm (median > 60) — Panel gọi
+   * thay reset() ở nhánh dừng hẳn: reset như thường + khóa intent tới
+   * khi |P đã lọc| < EXIT. reset() thường cố ý KHÔNG xóa khóa này:
+   * nhánh khóa chéo reset mỗi khung khi bị khóa chéo, xóa khóa ở đó
+   * sẽ làm khóa dừng hẳn tan ngay khi zoom giữ khóa. Khóa chỉ mở khi
+   * thấy P trung tính thật (nhánh idle trong update) hoặc cả 2 tay
+   * đều mất (E2).
+   */
+  latchSlowStop(): void {
+    this.reset();
+    this.slowStopLatched = true;
   }
 }
 
@@ -2728,6 +2975,23 @@ export class TwoHandViewportRotateTracker {
 
 export type TwoHandGestureLock = 'zoom' | 'viewport' | null;
 
+/**
+ * V56-fix (đòn 4a): chuẩn hoá độ mạnh lúc lấy khóa — độ mạnh chiều sâu =
+ * |P|/0,20 (0,20 = đẩy/kéo rõ), độ mạnh dang tay = |spanRatio đã bù − 1|/
+ * 0,30 (0,30 = dang chủ đích). So độ mạnh dùng đúng thông tin tại thời
+ * điểm quyết định (lọc P trễ ~150 ms nên ngưỡng cứng |P| ≥ 0,20 thua cử
+ * chỉ hỗn hợp — xem thiết kế V56-fix §5).
+ */
+export const HAND_VIEWPORT_PRIORITY_P = 0.2;
+export const HAND_ZOOM_PRIORITY_SPAN = 0.3;
+/**
+ * V56-fix (đòn 4b — hunk riêng, chỉ áp khi dự trữ chunk còn cho phép sau
+ * đo thật bước 5): thách thức chiếm khóa khi độ mạnh của nó ≥ độ mạnh
+ * người giữ + 0,1, bền 300 ms liên tục.
+ */
+export const HAND_PRIORITY_PREEMPT_MARGIN = 0.1;
+export const HAND_PRIORITY_PREEMPT_MS = 300;
+
 export interface TwoHandGestureArbiterInput {
   zoomState: 'idle' | 'intent' | 'zooming';
   viewportState: 'idle' | 'intent' | 'rotating';
@@ -2741,6 +3005,15 @@ export interface TwoHandGestureArbiterInput {
   viewportSignal: number;
   /** Cả 2 tay còn trong khung hình. */
   handsPresent: boolean;
+  /**
+   * V56-fix (đòn 4a): |P| tối thiểu để chiều sâu được ưu tiên khi so độ
+   * mạnh — panel truyền 0,12 khi hồ sơ tay valid, 0,20 khi chưa có hồ sơ
+   * (P còn lệch bẩm sinh nên ưu tiên chiều sâu phải chặt hơn). Mặc định
+   * HAND_VIEWPORT_ROTATE_ENTER.
+   */
+  depthPriorityMinSignal?: number;
+  /** V56-fix (đòn 4b): mốc thời gian khung này — cần cho bền 300 ms chiếm khóa. Không truyền → không chiếm khóa (caller cũ giữ hành vi cũ). */
+  nowMs?: number;
 }
 
 export interface TwoHandGestureArbiterUpdate {
@@ -2753,6 +3026,9 @@ export interface TwoHandGestureArbiterUpdate {
 
 export class TwoHandGestureArbiter {
   private lock: TwoHandGestureLock = null;
+  // V56-fix (đòn 4b): thách thức chiếm khóa đang chờ bền 300 ms.
+  private preemptChallenger: 'zoom' | 'viewport' | null = null;
+  private preemptSinceMs = 0;
 
   get current(): TwoHandGestureLock {
     return this.lock;
@@ -2767,24 +3043,84 @@ export class TwoHandGestureArbiter {
       zoomSignal,
       viewportSignal,
       handsPresent,
+      depthPriorityMinSignal,
+      nowMs,
     } = input;
     let viewportLockedOut = false;
     let zoomLockedOut = false;
+    // V56-fix (đòn 4a): so độ mạnh lúc lấy khóa. Chiều sâu thắng khi mạnh
+    // hơn dang tay VÀ |P| qua cổng depthPriorityMinSignal; ngược lại zoom
+    // thắng như cũ (hòa độ mạnh → zoom thắng, cử chỉ cũ).
+    const depthMinSignal = Number.isFinite(depthPriorityMinSignal)
+      ? (depthPriorityMinSignal as number)
+      : HAND_VIEWPORT_ROTATE_ENTER;
+    const depthStrength =
+      (Number.isFinite(viewportSignal) && viewportSignal > 0 ? viewportSignal : 0) /
+      HAND_VIEWPORT_PRIORITY_P;
+    const zoomStrength =
+      (Number.isFinite(zoomSignal) && zoomSignal > 0 ? zoomSignal : 0) /
+      HAND_ZOOM_PRIORITY_SPAN;
+    const depthWins =
+      depthStrength > zoomStrength && viewportSignal >= depthMinSignal;
     if (this.lock === null) {
+      this.preemptChallenger = null;
       if (zoomJustConfirmed && viewportJustConfirmed) {
-        // Hòa cùng khung → zoom thắng (cử chỉ cũ, học sinh đã quen).
-        this.lock = 'zoom';
-        viewportLockedOut = true;
+        // Hòa cùng khung: so độ mạnh (trước V56-fix zoom thắng cứng).
+        if (depthWins) {
+          this.lock = 'viewport';
+          zoomLockedOut = true;
+        } else {
+          this.lock = 'zoom';
+          viewportLockedOut = true;
+        }
       } else if (zoomJustConfirmed) {
-        this.lock = 'zoom';
+        // Zoom vừa confirm mà viewport đang intent: chiều sâu mạnh hơn và
+        // qua cổng thì khóa viewport, zoom nhường (trước đây khóa zoom
+        // không xét viewport đang intent).
+        if (viewportState === 'intent' && depthWins) {
+          this.lock = 'viewport';
+          zoomLockedOut = true;
+        } else {
+          this.lock = 'zoom';
+        }
       } else if (viewportJustConfirmed) {
         this.lock = 'viewport';
         zoomLockedOut = true;
       }
-    } else if (this.lock === 'zoom') {
-      if (viewportState !== 'idle') viewportLockedOut = true;
     } else {
-      if (zoomState !== 'idle') zoomLockedOut = true;
+      // V56-fix (đòn 4b): chiếm khóa — thách thức mạnh hơn người giữ ít
+      // nhất HAND_PRIORITY_PREEMPT_MARGIN, bền HAND_PRIORITY_PREEMPT_MS
+      // liên tục → khóa chuyển. Chiều sâu thách thức còn phải qua cổng
+      // depthPriorityMinSignal. Không có nowMs → không chiếm khóa.
+      const holder = this.lock;
+      const challenger: 'zoom' | 'viewport' = holder === 'zoom' ? 'viewport' : 'zoom';
+      const challengerStrength = challenger === 'viewport' ? depthStrength : zoomStrength;
+      const holderStrength = holder === 'viewport' ? depthStrength : zoomStrength;
+      const challengerEligible =
+        challenger === 'viewport' ? viewportSignal >= depthMinSignal : zoomSignal > 0;
+      if (
+        Number.isFinite(nowMs) &&
+        challengerEligible &&
+        challengerStrength >= holderStrength + HAND_PRIORITY_PREEMPT_MARGIN
+      ) {
+        const now = nowMs as number;
+        if (this.preemptChallenger !== challenger) {
+          this.preemptChallenger = challenger;
+          this.preemptSinceMs = now;
+        } else if (now - this.preemptSinceMs >= HAND_PRIORITY_PREEMPT_MS) {
+          this.lock = challenger;
+          this.preemptChallenger = null;
+          if (challenger === 'viewport') zoomLockedOut = true;
+          else viewportLockedOut = true;
+        }
+      } else {
+        this.preemptChallenger = null;
+      }
+      if (this.lock === 'zoom') {
+        if (viewportState !== 'idle') viewportLockedOut = true;
+      } else {
+        if (zoomState !== 'idle') zoomLockedOut = true;
+      }
     }
     // Mở khóa: cử chỉ đang giữ khóa đã kết thúc hẳn (về idle) VÀ cả 2 tín
     // hiệu đã về trung tính (dưới ngưỡng ra), hoặc 1 tay đã rời khung.
@@ -2795,12 +3131,17 @@ export class TwoHandGestureArbiter {
         (zoomSignal <= HAND_ZOOM_SPAN_CHANGE &&
           viewportSignal < HAND_VIEWPORT_ROTATE_EXIT) ||
         !handsPresent;
-      if (lockedIdle && neutral) this.lock = null;
+      if (lockedIdle && neutral) {
+        this.lock = null;
+        this.preemptChallenger = null;
+      }
     }
     return { lock: this.lock, viewportLockedOut, zoomLockedOut };
   }
 
   reset(): void {
     this.lock = null;
+    this.preemptChallenger = null;
+    this.preemptSinceMs = 0;
   }
 }
