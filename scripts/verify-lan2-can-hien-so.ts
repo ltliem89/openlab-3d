@@ -103,5 +103,24 @@ console.log('--- §4: Khóa nguồn đường sửa (cờ settling + vòng rende
   );
 }
 
+
+console.log('--- §5: Ảnh user 21:39 — nút nguồn che LCD + LCD tắt mà sáng như bật ---');
+{
+  const pm = read('src/three-runtime/ProceduralLabModels.ts');
+  const m = pm.match(/powerBtnMesh\.position\.set\(([\-\d.]+), ([\-\d.]+), ([\-\d.]+)\)/);
+  const px = m ? Number(m[1]) : NaN;
+  // Vùng LCD trên mặt phẳng bảng 0,156×0,086: texture lcdX=248..1044/1280
+  // → x −0,048…0,049. Đĩa nút nguồn bán kính 0,0105 phải nằm hẳn ngoài.
+  check(px - 0.0105 > 0.049, `Nút nguồn x=${px} nằm ngoài vùng LCD (không che số/g)`);
+  check(
+    pm.includes("if (textValue === '')") && pm.includes("ctx.fillStyle = '#1E293B'"),
+    'Tắt nguồn → LCD tối hẳn (không bóng 888.88/*/>0</g như đang bật)',
+  );
+  check(
+    pm.includes("ctx.fillStyle = '#020617'") && pm.includes('900 198px'),
+    'Bật nguồn → số vẽ đậm #020617 cỡ 198px trên nền LCD sáng',
+  );
+}
+
 console.log(`\nLàn 2 cân hiện số verify: ${pass} PASS / ${fail} FAIL`);
 process.exit(fail > 0 ? 1 : 0);

@@ -287,44 +287,56 @@ export function createOhausScoutPanelTexture(textValue: string, unit = 'g'): THR
   ctx.lineTo(lcdX + lcdW - 6, lcdY + lcdH - 6);
   ctx.stroke();
 
-  // Ký hiệu ổn định (*) và tâm không (>0<) hoặc cờ trừ bì âm ([-] TARE) bên trái trong màn hình LCD
-  ctx.fillStyle = '#0F172A';
-  ctx.font = '900 44px "JetBrains Mono", monospace';
-  ctx.textAlign = 'left';
-  ctx.fillText('*', lcdX + 26, lcdY + 114);
-
-  if (textValue.startsWith('-')) {
-    ctx.fillStyle = '#DC2626';
-    ctx.font = '900 32px "JetBrains Mono", monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText('[-] TARE', lcdX + 16, lcdY + 218);
+  // 11/12/2026 (user chụp ảnh web live: cân tắt nguồn mà LCD vẫn sáng
+  // trắng + bóng 888.88 + * + >0< + g như đang bật, học sinh không biết
+  // phải bấm nguồn): tắt nguồn (textValue rỗng) thì LCD tối hẳn, không
+  // bóng số/ký hiệu/đơn vị — nhìn là biết cân đang tắt, bấm nút nguồn
+  // xanh ngọc bên phải LCD để bật.
+  if (textValue === '') {
+    ctx.fillStyle = '#1E293B';
+    ctx.beginPath();
+    ctx.roundRect(lcdX + 4, lcdY + 4, lcdW - 8, lcdH - 8, 12);
+    ctx.fill();
   } else {
+    // Ký hiệu ổn định (*) và tâm không (>0<) hoặc cờ trừ bì âm ([-] TARE) bên trái trong màn hình LCD
     ctx.fillStyle = '#0F172A';
-    ctx.font = '900 30px "JetBrains Mono", monospace';
+    ctx.font = '900 44px "JetBrains Mono", monospace';
     ctx.textAlign = 'left';
-    ctx.fillText('>0<', lcdX + 20, lcdY + 218);
+    ctx.fillText('*', lcdX + 26, lcdY + 114);
+
+    if (textValue.startsWith('-')) {
+      ctx.fillStyle = '#DC2626';
+      ctx.font = '900 32px "JetBrains Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('[-] TARE', lcdX + 16, lcdY + 218);
+    } else {
+      ctx.fillStyle = '#0F172A';
+      ctx.font = '900 30px "JetBrains Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('>0<', lcdX + 20, lcdY + 218);
+    }
+
+    // Bóng mờ 7-đoạn phía sau
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.06)';
+    ctx.font = '900 198px "JetBrains Mono", monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText('888.88', lcdX + lcdW - 114, lcdY + 230);
+
+    // Chữ số cân chính SIÊU ĐẬM, SẮC NÉT, CỠ LỚN (198px) kèm viền sáng chống lóa
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 7;
+    ctx.font = '900 198px "JetBrains Mono", monospace';
+    ctx.textAlign = 'right';
+    ctx.strokeText(textValue, lcdX + lcdW - 114, lcdY + 230);
+    ctx.fillStyle = '#020617';
+    ctx.fillText(textValue, lcdX + lcdW - 114, lcdY + 230);
+
+    // Đơn vị (g) cỡ lớn rõ nét
+    ctx.fillStyle = '#020617';
+    ctx.font = '900 74px "Inter", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(unit, lcdX + lcdW - 94, lcdY + 228);
   }
-
-  // Bóng mờ 7-đoạn phía sau
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.06)';
-  ctx.font = '900 198px "JetBrains Mono", monospace';
-  ctx.textAlign = 'right';
-  ctx.fillText('888.88', lcdX + lcdW - 114, lcdY + 230);
-
-  // Chữ số cân chính SIÊU ĐẬM, SẮC NÉT, CỠ LỚN (198px) kèm viền sáng chống lóa
-  ctx.strokeStyle = '#FFFFFF';
-  ctx.lineWidth = 7;
-  ctx.font = '900 198px "JetBrains Mono", monospace';
-  ctx.textAlign = 'right';
-  ctx.strokeText(textValue, lcdX + lcdW - 114, lcdY + 230);
-  ctx.fillStyle = '#020617';
-  ctx.fillText(textValue, lcdX + lcdW - 114, lcdY + 230);
-
-  // Đơn vị (g) cỡ lớn rõ nét
-  ctx.fillStyle = '#020617';
-  ctx.font = '900 74px "Inter", sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText(unit, lcdX + lcdW - 94, lcdY + 228);
 
   // 6. Hàng 4 phím bấm chữ nhật viền đỏ phía dưới màn hình LCD
   const buttons = [
@@ -3565,27 +3577,34 @@ export function buildProceduralEquipmentGroup(
       tareBtnMesh.castShadow = true;
       frontDeckGroup.add(tareBtnMesh);
 
-      // 4C. Vòng 68 (QĐ-17 phương án A): nút nguồn cân thật. Vị trí/màu
-      // chốt ở M0-2 theo ảnh Scout thật của thư viện (nút tròn nhỏ góc
-      // trên-phải mặt điều khiển, phía trên phím Tare): cùng cột phải
-      // x = 0,046 như tare, y = +0,014 (trên hàng phím dưới). Màu slate
-      // đậm 0x334155 theo tông ký hiệu nguồn trên ảnh — không đỏ (tránh
-      // nhầm tare), đủ tương phản trên mặt trắng để học sinh nhìn thấy.
+      // 4C. Vòng 68 (QĐ-17 phương án A): nút nguồn cân thật.
+      // 11/12/2026 (user chụp ảnh web live): vị trí cũ (0,046; 0,014)
+      // cùng cột tare nằm ĐÈ LÊN vùng LCD của texture bảng điều khiển
+      // (LCD chiếm x −0,048…0,049, y −0,004…0,032 trên mặt phẳng
+      // 0,156×0,086) — khối slate che mất chữ số + đơn vị g, học sinh
+      // không thấy nút nguồn nên cân mãi không hiện số. Dời nút sang
+      // khoảng trống BÊN PHẢI LCD, dưới giọt nước thăng bằng
+      // (x = 0,0645, y = 0,003), dạng đĩa tròn xanh ngọc nổi rõ trên
+      // mặt trắng, không che số. Neo tay lấy world position của mesh
+      // nên tự đi theo.
       const powerBtnMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.024, 0.016, 0.005),
+        new THREE.CylinderGeometry(0.0105, 0.0105, 0.006, 28),
         new THREE.MeshStandardMaterial({
-          color: 0x334155,
-          roughness: 0.35,
+          color: 0x0d9488,
+          emissive: 0x0f766e,
+          emissiveIntensity: 0.55,
+          roughness: 0.3,
           metalness: 0.1,
         }),
       );
+      powerBtnMesh.rotation.x = Math.PI / 2;
       powerBtnMesh.name = 'power_button_3d';
       powerBtnMesh.userData = {
         isPowerButton: true,
         interactiveButton: 'balance-power',
         tooltipText: 'Bấm nút nguồn cân điện tử',
       };
-      powerBtnMesh.position.set(0.046, 0.014, 0.004);
+      powerBtnMesh.position.set(0.0645, 0.003, 0.004);
       powerBtnMesh.castShadow = true;
       frontDeckGroup.add(powerBtnMesh);
 

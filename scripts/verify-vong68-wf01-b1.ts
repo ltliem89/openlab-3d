@@ -332,9 +332,13 @@ console.log('--- §3: Nút nguồn (registry + reducer tap + mesh + viewport) --
     pm.includes("powerBtnMesh.name = 'power_button_3d'") && pm.includes('isPowerButton: true') && pm.includes("interactiveButton: 'balance-power'"),
     'Mesh power_button_3d + userData isPowerButton/balance-power tồn tại',
   );
+  // 11/12/2026: khóa cũ "cùng cột tare, trên tare" đặt nút nguồn đè lên
+  // vùng LCD của texture (ảnh user chụp web live: khối slate che chữ số
+  // + g). Khóa mới: nút nguồn nằm NGOÀI vùng LCD (LCD x ≤ 0,049 trên mặt
+  // phẳng bảng), bên phải LCD + trên tare, không che số.
   check(
-    !!tarePos && !!powerPos && powerPos[0] > 0 && powerPos[1] > tarePos[1] && Math.abs(powerPos[0] - tarePos[0]) < 1e-9,
-    'M0-2: nút nguồn cùng cột phải với tare, phía TRÊN tare (ảnh Scout: góc trên-phải, trên phím Tare)',
+    !!tarePos && !!powerPos && powerPos[0] - 0.0105 > 0.049 && powerPos[1] > tarePos[1],
+    'Nút nguồn bên phải LCD (không đè vùng số x≤0,049), phía trên tare',
     `tare=${JSON.stringify(tarePos)} power=${JSON.stringify(powerPos)}`,
   );
   check(pm.includes('frontDeckGroup.add(powerBtnMesh)'), 'Mesh nguồn gắn vào frontDeckGroup (cùng mặt điều khiển với tare)');
