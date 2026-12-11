@@ -4,7 +4,7 @@
  * Chạy: npx tsx scripts/verify-vong13-heater-asset.ts
  */
 import * as THREE from 'three';
-import { MOCK_EQUIPMENT_ASSETS } from '../src/data/mockCatalog';
+import { MOCK_EQUIPMENT_ASSETS } from '../src/data/catalogAssets';
 import { buildProceduralEquipmentGroup } from '../src/three-runtime/ProceduralLabModels';
 
 let passed = 0;
@@ -25,8 +25,8 @@ function checkClose(name: string, actual: number, expected: number, tol = 1e-6) 
 const GRD_ID = 'OL3D-EQP-GRD-0001';
 const DST_ID = 'OL3D-EQP-DST-0001';
 
-console.log('--- Catalog 53 asset + entry GRD-0001 ---');
-check('catalog có 53 asset (Vòng 35 thêm SWT-0001)', MOCK_EQUIPMENT_ASSETS.length, 53);
+console.log('--- Catalog 56 asset + entry GRD-0001 (V75 thêm TRK-0001/PHO-0001/PHO-0002) ---');
+check('catalog có 56 asset (Vòng 35 thêm SWT-0001; V75 thêm 3 photogate)', MOCK_EQUIPMENT_ASSETS.length, 56);
 const grd = MOCK_EQUIPMENT_ASSETS.find((a) => a.assetId === GRD_ID);
 check('catalog có GRD-0001', Boolean(grd), true);
 if (grd) {

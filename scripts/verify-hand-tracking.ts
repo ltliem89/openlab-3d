@@ -7,7 +7,7 @@ import {
   BENCH_LIMIT_Z_M,
   computePinchRatio,
   getLiveGravityMps2,
-  isTap,
+  HandIntentMachine,
   landmarkToBench,
   OneEuroFilter,
   PinchStateMachine,
@@ -103,10 +103,41 @@ check('rơi từ 0.35m chạm bàn trong < 100 frame', y, 0);
 check('chạm bàn: vy = 0', vy, 0);
 check('thời gian rơi ≈ sqrt(2*0.35/9.81) ≈ 0.267s (~17 frame)', steps >= 15 && steps <= 19, true);
 
-console.log('--- Tap vs cầm ---');
-check('chụm 100ms, dịch 2px -> tap', isTap(100, 2), true);
-check('chụm 300ms -> không phải tap', isTap(300, 2), false);
-check('chụm 100ms, dịch 20px -> không phải tap', isTap(100, 20), false);
+console.log('--- Tap vs cầm (HandIntentMachine — API tap hiện tại) ---');
+// Tap hiện tại KHÔNG còn là hàm thuần isTap(durationMs, movePx) — isTap đã
+// bị xóa (0 caller trong code sản phẩm, hội đồng Phiên 18 §ĐC-2 ghi nhận),
+// đơn vị cũ là px màn hình, không phải mm bàn. Cơ chế tap hiện tại là
+// HandIntentMachine (handMath.ts): chụm giữ trong [HAND_TAP_MIN_MS=100,
+// HAND_PINCH_HOLD_MS=150) ms rồi buông khi chưa vào dragging thì phát
+// 'tap'; chụm < 100 ms thì không phát gì (sàn tap V26 7h); chụm đủ 150 ms
+// thì phát 'grab' rồi buông luôn là 'release', không bao giờ là 'tap' (G9).
+// LƯU Ý — nhánh "dịch 20px -> không phải tap" của isTap cũ KHÔNG còn
+// tương đương trong API hiện tại: máy ý định chỉ xét cửa sổ thời gian, không
+// có cổng dịch chuyển cho 'tap' (HandCameraPanel đưa point vào máy mà không
+// chặn theo độ dịch). Không hồi sinh isTap để giữ check đó, vì như vậy script
+// sẽ kiểm một hành vi mà code thật không thực hiện. Nếu cần cổng dịch chuyển
+// cho tap thì đó là quyết thiết kế (code mới), không phải việc của script này.
+function driveTap(frames: { t: number; ratio: number }[]): string[] {
+  const m = new HandIntentMachine();
+  const emits: string[] = [];
+  for (const f of frames) {
+    const out = m.update({
+      hasHand: true,
+      pose: f.ratio < 0.3 ? 'pinch' : 'open',
+      pinchRatio: f.ratio,
+      grabPinch: f.ratio < 0.3,
+      point: { x: 0, z: 0, heightM: 0 },
+      nowMs: f.t,
+    });
+    emits.push(...out.emits.map((e) => e.type));
+  }
+  return emits;
+}
+check('chụm 100ms rồi buông -> tap', driveTap([{ t: 1000, ratio: 0.1 }, { t: 1100, ratio: 0.5 }]).join(','), 'tap');
+check('chụm 50ms rồi buông -> không phát gì (sàn tap)', driveTap([{ t: 1000, ratio: 0.1 }, { t: 1050, ratio: 0.5 }]).join(','), '');
+check('chụm 149ms rồi buông -> tap', driveTap([{ t: 1000, ratio: 0.1 }, { t: 1149, ratio: 0.5 }]).join(','), 'tap');
+check('chụm 150ms -> grab, buông -> release (không tap)', driveTap([{ t: 1000, ratio: 0.1 }, { t: 1150, ratio: 0.1 }, { t: 1250, ratio: 0.5 }, { t: 1350, ratio: 0.5 }]).join(','), 'grab,release');
+check('chụm 300ms -> grab + release (không tap)', driveTap([{ t: 1000, ratio: 0.1 }, { t: 1150, ratio: 0.1 }, { t: 1300, ratio: 0.5 }, { t: 1400, ratio: 0.5 }]).join(','), 'grab,release');
 
 console.log(`\n================================================================`);
 console.log(`🏁 HAND-TRACKING TESTS: ${passed} PASSED, ${failed} FAILED`);

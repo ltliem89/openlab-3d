@@ -14,7 +14,7 @@ import {
   stampWiredCircuitReadings,
 } from '../src/three-runtime/AssemblySystem';
 import { resolveDefaultModuleControls } from '../src/three-runtime/HtmlEquipmentModuleRegistry';
-import { MOCK_EQUIPMENT_ASSETS } from '../src/data/mockCatalog';
+import { MOCK_EQUIPMENT_ASSETS } from '../src/data/catalogAssets';
 import type { SceneInstance, CircuitWire } from '../src/domain/types';
 
 function inst(
@@ -396,8 +396,8 @@ const litNoColor = inst(LIT, { attachedToInstanceId: tubeAcid.instanceId, attach
 check('giấy nhúng nhưng chưa có màu -> fail', guard('WF-15', 2, [tubeAcid, litNoColor]).isPassed, false);
 
 // ---------- Catalog + module defaults ----------
-console.log('--- Catalog 53 asset + defaultValue "chưa đo" ---');
-check('catalog có 53 asset (Vòng 35 thêm SWT-0001)', MOCK_EQUIPMENT_ASSETS.length, 53);
+console.log('--- Catalog 56 asset + defaultValue "chưa đo" (V75 thêm 3 photogate) ---');
+check('catalog có 56 asset (Vòng 35 thêm SWT-0001; V75 thêm 3 photogate)', MOCK_EQUIPMENT_ASSETS.length, 56);
 for (const id of ['OL3D-EQP-STR-0001', 'OL3D-EQP-NAC-0001', 'OL3D-EQP-AMP-0001', 'OL3D-EQP-VOL-0001', 'OL3D-EQP-RES-0001', 'OL3D-EQP-RHE-0001', 'OL3D-EQP-SOC-0001', 'OL3D-EQP-TWG-0001', 'OL3D-EQP-TWG-0002', 'OL3D-EQP-LIT-0001']) {
   check(`catalog có ${id}`, MOCK_EQUIPMENT_ASSETS.some((a) => a.assetId === id), true);
 }

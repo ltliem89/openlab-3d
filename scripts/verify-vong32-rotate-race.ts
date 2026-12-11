@@ -46,6 +46,7 @@ import {
 } from '../src/hand-tracking/handMath';
 import type { BenchPoint } from '../src/hand-tracking/handMath';
 import type { HandEvent } from '../src/components/hand-tracking/HandCameraPanel';
+import { STRINGS_VI } from '../src/i18n/vi';
 import { EXPERIMENT_WORKFLOWS } from '../src/experiments/ExperimentWorkflows';
 import type { AssetDefinition, SceneInstance } from '../src/domain/types';
 
@@ -131,7 +132,16 @@ function mkCtx(
     resolveArchetype: (inst) => ARCHETYPE[inst.assetId],
     resolveFootprint: undefined,
     selectedInstanceId: null,
-    translateFn: (key, params) => `${key}:${JSON.stringify(params ?? {})}`,
+    // translateFn DỊCH THẬT qua STRINGS_VI (như translate() của App) thay
+    // vì trả key thô — các check notify assert câu tiếng Việt thật
+    // ('Mất dấu tay…', 'Tay chưa chạm…'); key lạ thì trả key (fallback).
+    translateFn: (key, params) => {
+      let cur: unknown = STRINGS_VI;
+      for (const p of key.split('.')) cur = (cur as Record<string, unknown> | undefined)?.[p];
+      let s = typeof cur === 'string' ? cur : key;
+      if (params) for (const [k, v] of Object.entries(params)) s = s.replaceAll(`{${k}}`, String(v));
+      return s;
+    },
     displayNameOf: (id) => id ?? '',
     ...extra,
   };
@@ -488,11 +498,22 @@ console.log('--- §7: Khóa tĩnh (đọc source) ---');
   check('handSession.ts không có setScene (module thuần)', !hsSrc.includes('setScene('));
   check('handSession.ts không chạm window/document/localStorage', !/\b(window|document|localStorage)\s*\./.test(hsCode));
   check('App.tsx chỉ còn 2 requestAnimationFrame (đều là tickHandDrop)', (appSrc.match(/requestAnimationFrame\(/g) ?? []).length === 2);
-  // createHandDropSession không khóa yaw lúc tạo session.
+  // createHandDropSession không khóa yaw lúc tạo session: yaw KHÔNG được
+  // lưu vào drop (check 'drop.rotationRad' dưới đây) và vòng rơi đọc yaw
+  // tươi mỗi tick. Lần duy nhất hàm này chạm rotationRad là Vòng 60 —
+  // tính footprint đã xoay của vật để kẹp đích khay chờ (stagingTarget),
+  // không phải khóa yaw: chỉ đúng 1 lần, đúng dạng rotatedHalfExtentM.
   const cdsStart = hsSrc.indexOf('function createHandDropSession(');
   const cdsEnd = hsSrc.indexOf('\n}\n', cdsStart);
   const cdsBody = hsSrc.slice(cdsStart, cdsEnd);
-  check('createHandDropSession không đọc rotationRad (không khóa yaw lúc buông)', !cdsBody.includes('rotationRad'));
+  const cdsRotationUses = (cdsBody.match(/rotationRad/g) ?? []).length;
+  check(
+    'createHandDropSession không khóa yaw lúc buông (rotationRad chỉ để tính footprint khay V60, không lưu vào drop)',
+    cdsRotationUses === 1 &&
+      cdsBody.includes('rotatedHalfExtentM(bbox, inst.transform.rotationRad[1] ?? 0)') &&
+      !cdsBody.includes('rotationRad:'),
+    `rotationRad xuất hiện ${cdsRotationUses} lần`,
+  );
   // stepHandDrop đọc yaw tươi từ ctx mỗi tick (không khóa inst).
   check('stepHandDrop lookup instance tươi từ ctx.instances mỗi tick', hsSrc.includes('const inst = ctx.instances.find((i) => i.instanceId === instanceId);'));
   check('handSession.ts không có drop.rotationRad (drop không giữ yaw)', !hsSrc.includes('drop.rotationRad'));
@@ -512,7 +533,7 @@ console.log('--- §8: Hồi quy — chạy lại các suite liên quan, số cũ
     { file: 'scripts/verify-vong26-hand-depth.ts', expected: 126, name: 'Vòng 26 hand-depth' },
     { file: 'scripts/verify-vong27-hand-two.ts', expected: 114, name: 'Vòng 27 hand-two' },
     { file: 'scripts/verify-vong28-hand-perf.ts', expected: 69, name: 'Vòng 28 hand-perf' },
-    { file: 'scripts/verify-hand-tracking.ts', expected: 31, name: 'hand-tracking' },
+    { file: 'scripts/verify-hand-tracking.ts', expected: 33, name: 'hand-tracking' }, // Lane 1 sửa crash isTap (V80 2.x): script nay 33 check, 33/0 — kỳ vọng cũ 31 lỗi thời
     { file: 'scripts/verify-vong31-hand-gauze-drop.ts', expected: 54, name: 'Vòng 31 hand-gauze-drop' },
     { file: 'scripts/verify-vong29-hand-drop-landing.ts', expected: 92, name: 'Vòng 29 hand-drop-landing' },
     { file: 'scripts/verify-vong16-hand-cylinder-drop.ts', expected: 50, name: 'Vòng 16 cylinder-drop' },

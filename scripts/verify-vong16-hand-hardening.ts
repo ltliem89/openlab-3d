@@ -95,7 +95,11 @@ assert(
   'hạ cấp giảm video xuống 320×240',
 );
 assert(
-  ctrlSrc.includes("Máy yếu — đã giảm chất lượng nhận diện (CPU, 320×240)"),
+  // GĐ4: câu hạ cấp nay nằm trong bảng i18n (vi.ts, key handDegradedCpu)
+  // thay vì literal trong controller — panel dịch theo kind rồi hiện ở
+  // dòng trạng thái. Câu thiết kế không đổi.
+  read('src/i18n/vi.ts').includes("handDegradedCpu: 'Máy yếu — đã giảm chất lượng nhận diện (CPU, 320×240)'") &&
+    read('src/components/hand-tracking/HandCameraPanel.tsx').includes("'layout.handDegradedCpu'"),
   'thông báo hạ cấp đúng câu thiết kế',
 );
 assert(
@@ -108,12 +112,18 @@ assert(
   // GĐ4: signature mở rộng thêm kind ('cpu' | 'ultra') để panel phân biệt
   // nấc CPU cũ với nấc cuối (nấc cuối hiện thêm toast "máy yếu") — vẫn là
   // callback onDegraded riêng, không dùng onError (hành vi không đổi).
-  ctrlSrc.includes("onDegraded?: (messageVi: string, kind?: 'cpu' | 'ultra') => void"),
+  // GĐ4 đổi dạng tham số: messageVi bỏ, panel tự dịch theo kind.
+  ctrlSrc.includes("onDegraded?: (kind: 'cpu' | 'ultra') => void") &&
+    ctrlSrc.includes("onDegraded?.('cpu')") &&
+    ctrlSrc.includes("onDegraded?.('ultra')"),
   'start() nhận callback onDegraded riêng (không dùng onError)',
 );
 const panelSrc = read('src/components/hand-tracking/HandCameraPanel.tsx');
 assert(
-  panelSrc.includes('setStatus(msg)') && panelSrc.includes('Vòng 16 §6'),
+  // GĐ4: callback onDegraded của panel setStatus(text) — text dịch từ
+  // handDegradedCpu/handWeakMachine theo kind, guard lastStatus — hiện
+  // ở dòng trạng thái (không qua onError). Dạng cũ setStatus(msg) đã hết.
+  panelSrc.includes('setStatus(text)') && panelSrc.includes('Vòng 16 §6') && panelSrc.includes("'layout.handDegradedCpu'"),
   'panel hiện thông báo hạ cấp ở dòng trạng thái',
 );
 

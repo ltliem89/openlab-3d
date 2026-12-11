@@ -5,7 +5,14 @@
  * 2 dòng GOAL.md + 1 câu nút kiềm + bảng chủ "chưa đo" 44 mục + 3 sửa trong-câu
  * 0 dòng thêm; ~30 dòng chạm, 12 file).
  *
- * §1 khóa tĩnh: chuỗi WF-04 trong code + mirror i18n.
+ * §1 khóa tĩnh: chuỗi WF-04 trong code + mirror i18n — V76 VIẾT LẠI WF-04
+ * b.1/b.2/b.3 theo cụm photogate (thiết kế THIET_KE_V76_PHOTOGATE_2.md
+ * §2.1–§2.3, land V75–V77) nên §1 nay khóa wording cổng quang: "Thả bi"
+ * là thả bằng NÚT trên máng (không phải thả bằng tay); "thả lại" là thả lại
+ * bi qua cổng khi lượt đo lỗi; Δt đo bằng cổng quang, không bấm tay.
+ * Các khóa bấm tay cũ ("tự quy ước", "Bấm lại đồng hồ", "bấm lại ngay tại
+ * chỗ", "thả viên bi" = 0) ĐÃ HẾT HIỆU LỰC theo thiết kế — không sửa ngược
+ * text sản phẩm về bấm tay.
  * §2 khóa tĩnh: ma trận + tài liệu giáo viên + bảng chủ "chưa đo".
  * §3 khóa tĩnh: doc restatement (:878→:879, mirrorHandedness, rAF, GOAL.md)
  *   + 3 chỗ :878 lịch sử được giữ nguyên có chủ ý.
@@ -70,39 +77,42 @@ const wf04Start = ewSrc.indexOf("'WF-04': {");
 const nextWf = ewSrc.indexOf("\n  'WF-", wf04Start + 10);
 const wf04 = nextWf === -1 ? ewSrc.slice(wf04Start) : ewSrc.slice(wf04Start, nextWf);
 
-console.log('--- §1: Khóa tĩnh — chuỗi WF-04 trong code + mirror i18n ---');
+console.log('--- §1: Khóa tĩnh — chuỗi WF-04 trong code + mirror i18n (wording cổng quang V76) ---');
 {
   const titleVi = wf04.match(/titleVi: 'Bước 3: ([^']*)'/)?.[1] ?? '';
   const titleEn = wf04.match(/titleEn: 'Step 3: ([^']*)'/)?.[1] ?? '';
-  check('title b.3 Vi viết "Δt" Unicode (không còn $…$)', titleVi.includes('khoảng thời gian Δt') && !titleVi.includes('$'), titleVi);
-  check('title b.3 En viết "Δt" Unicode (không còn $…$)', titleEn.includes('Time the interval Δt by hand') && !titleEn.includes('$'), titleEn);
+  check('title b.3 Vi viết "v = s/Δt" Unicode từ số đo cổng quang (không còn $…$)', titleVi.includes('v = s/Δt') && titleVi.includes('số đo cổng quang') && !titleVi.includes('$'), titleVi);
+  check('title b.3 En viết "v = s/Δt" từ photogate (không còn $…$)', titleEn.includes('v = s/Δt') && titleEn.includes('photogate') && !titleEn.includes('$'), titleEn);
   check(
-    'hint s3b: "rồi bấm Dừng ở mốc kết thúc do em tự quy ước" (không còn "thả viên bi")',
-    wf04.includes('rồi bấm Dừng ở mốc kết thúc do em tự quy ước') && !wf04.includes('thả viên bi'),
+    'hint p3a: "Thả viên bi qua cổng A và cổng B ở bước 2" (V76 thay hint s3b bấm tay)',
+    wf04.includes('Thả viên bi qua cổng A và cổng B ở bước 2'),
   );
   check(
-    'hint s3c (×2): "Bấm lại đồng hồ bấm giây" (không còn "thả lại viên bi")',
-    count(wf04, 'Bấm lại đồng hồ bấm giây') >= 2 && !wf04.includes('thả lại viên bi'),
+    '"thả lại" ≥ 4 lần trong khối WF-04 (p2b/p2c/p3b — thả lại bi khi lượt đo lỗi, V76 thay "Bấm lại đồng hồ bấm giây")',
+    count(wf04, 'thả lại') >= 4 && !wf04.includes('Bấm lại đồng hồ bấm giây'),
   );
   check(
-    'reason s3f: "bấm lại ngay tại chỗ: đặt lại đồng hồ rồi bấm giờ lại"',
-    wf04.includes('bấm lại ngay tại chỗ: đặt lại đồng hồ rồi bấm giờ lại'),
+    'reason p3d: "kiểm tra lại lượt thả" (V76 thay "bấm lại ngay tại chỗ: đặt lại đồng hồ rồi bấm giờ lại")',
+    wf04.includes('kiểm tra lại lượt thả') && !wf04.includes('bấm lại ngay tại chỗ'),
   );
   check(
-    '"thả viên bi" / "Thả viên bi" = 0 trong khối WF-04',
-    !wf04.includes('thả viên bi') && !wf04.includes('Thả viên bi'),
+    '"thả viên bi" nay là thả bằng nút trên máng (p2a "thả viên bi để cổng A ghi t_A"), không phải thả bằng tay',
+    wf04.includes('thả viên bi để cổng A ghi t_A') && !wf04.includes('thả viên bi bằng tay') && !wf04.includes('Thả viên bi bằng tay'),
   );
   check('"tới đích" = 0 trong khối WF-04', !wf04.includes('tới đích'));
-  check('"release the ball" = 0 trong khối WF-04', !wf04.includes('release the ball'));
   check(
-    'vi.ts s3f: "rồi bấm giờ lại" (không còn "thả lại viên bi")',
-    viSrc.includes('rồi bấm giờ lại') && !viSrc.includes('thả lại viên bi'),
+    '"release the ball" nay là b.2 (thả bằng nút, ghi Δt bằng cổng quang), không phải thả bằng tay',
+    wf04.includes('Release the ball and record Δt with the photogates') && !wf04.includes('release the ball by hand'),
   );
   check(
-    'en.ts s3f: "reset the stopwatch and time it again" (không còn "release the ball again")',
-    enSrc.includes('reset the stopwatch and time it again') && !enSrc.includes('release the ball again'),
+    'vi.ts p2a/p3b: "thả viên bi để cổng A ghi t_A" + "thả lại viên bi" (V76 thay s3f "rồi bấm giờ lại")',
+    viSrc.includes('thả viên bi để cổng A ghi t_A') && viSrc.includes('thả lại viên bi'),
   );
-  check('"thả viên bi" = 0 trong vi.ts', !viSrc.includes('thả viên bi'));
+  check(
+    'en.ts p2a/p3c: "release the ball so gate A records t_A" + "measured with photogates, not hand-timed" (V76 thay s3f "reset the stopwatch and time it again")',
+    enSrc.includes('release the ball so gate A records t_A') && enSrc.includes('measured with photogates, not hand-timed'),
+  );
+  check('"thả viên bi" trong vi.ts chỉ ở p2a (thả bằng nút), không còn nghĩa thả bằng tay', viSrc.includes('thả viên bi để cổng A ghi t_A') && !viSrc.includes('thả viên bi bằng tay'));
   check('"tới đích" = 0 trong vi.ts và en.ts', !viSrc.includes('tới đích') && !enSrc.includes('tới đích'));
 }
 
@@ -202,7 +212,9 @@ console.log('--- §3: Khóa tĩnh — doc restatement + GOAL.md + :878 lịch s�
   check('doc V37 §2 mục 21 ghi range rAF App.tsx:2767–2781', v37.includes('range rAF thật `App.tsx:2767–2781`'));
   check('doc V37 không còn range rAF :2767–2780', !v37.includes(':2767–2780'));
   // GOAL.md (V41 cập nhật lúc chốt vòng: V40→V41 theo KT-08-S-1).
-  check('GOAL.md tiêu đề "cập nhật tới Vòng 42"', goalMd.includes('cập nhật tới Vòng 42') && !goalMd.includes('cập nhật tới Vòng 41'));
+  // GOAL.md đã cập nhật qua V53+V54+V55 + đẩy V6–V55 (lúc chốt V55) — khóa cũ
+  // "tới Vòng 42" / "Đẩy Vòng 6–41" lỗi thời, cập nhật theo wording hiện hành.
+  check('GOAL.md tiêu đề "cập nhật tới Vòng 53 + V54 + V55"', goalMd.includes('cập nhật tới Vòng 53 + V54 + V55') && !goalMd.includes('cập nhật tới Vòng 42'));
   check('GOAL.md space "Vòng 33–41"', goalMd.includes('Vòng 33–41') && !goalMd.includes('Vòng 33–40'));
   // 3 chỗ :878 lịch sử + comment :434 — giữ nguyên có chủ ý, KHÔNG sửa.
   check('design GĐ5 :50 giữ :878 (bảng snapshot §1.1 — lịch sử)', design.includes('stepHandDrop` (:878; đường rơi tay sau refactor V32'));
@@ -219,15 +231,19 @@ console.log('--- §4: Hồi quy sub-run (quy tắc harness mới: exit 0 + FAILE
     { file: 'scripts/verify-vong37-doc-s18.ts', name: 'Vòng 37 doc-s18' },
   ];
   for (const s of subs) {
+    // V80 2.1b: phán quyết theo FAILED thật parse từ stdout (kể cả exit != 0).
+    let out = '';
+    let exitNote = '';
     try {
-      const out = execSync(`npx tsx ${s.file}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-      // Parse theo dòng tổng kết có neo "N PASSED, N FAILED[, N SKIPPED]" (lấy match cuối).
-      const matches = [...out.matchAll(/(\d+) PASSED, (\d+) FAILED(?:, (\d+) SKIPPED)?/g)];
-      const f = matches.length > 0 ? Number(matches[matches.length - 1][2]) : -1;
-      check(`${s.name}: exit 0 + FAILED == 0`, f === 0, `FAILED=${f}`);
-    } catch {
-      check(`${s.name}: exit 0`, false, 'script exit != 0');
+      out = execSync(`npx tsx ${s.file}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e: any) {
+      out = String(e.stdout ?? '') + String(e.stderr ?? '');
+      exitNote = ' (script exit != 0)';
     }
+    // Parse theo dòng tổng kết có neo "N PASSED, N FAILED[, N SKIPPED]" (lấy match cuối).
+    const matches = [...out.matchAll(/(\d+) PASSED, (\d+) FAILED(?:, (\d+) SKIPPED)?/g)];
+    const f = matches.length > 0 ? Number(matches[matches.length - 1][2]) : -1;
+    check(`${s.name}: FAILED == 0 (parse thật)`, f === 0, f >= 0 ? `FAILED=${f}${exitNote}` : `không parse được tổng kết${exitNote}: ${out.slice(-200)}`);
   }
 }
 

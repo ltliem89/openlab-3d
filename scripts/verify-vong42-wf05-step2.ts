@@ -3,7 +3,7 @@
  * Theo thiết kế docs/implementation/INTL_VONG42_WF05_STEP2_DESIGN.md §9:
  * 29 assert thiết kế (S1–S9 solver, G1–G20 guard) + S1b (nửa builder của
  * terminal K) + harness (§0), công thức (§3), i18n (§4), doc/địa chỉ (§5),
- * hồi quy (§6: V35 93/0, V43 85/0, V13 73/0, V14 77/0, V4 109/0, i18n).
+ * hồi quy (§6: V35 93/0, V43 86/0, V13 73/0, V14 79/0, V4 109/0, i18n).
  * Chạy: npx tsx scripts/verify-vong42-wf05-step2.ts
  */
 import * as fs from 'node:fs';
@@ -17,7 +17,7 @@ import {
   AMMETER_INTERNAL_RESISTANCE_OHMS,
 } from '../src/three-runtime/AssemblySystem';
 import { buildProceduralEquipmentGroup } from '../src/three-runtime/ProceduralLabModels';
-import { MOCK_EQUIPMENT_ASSETS } from '../src/data/mockCatalog';
+import { MOCK_EQUIPMENT_ASSETS } from '../src/data/catalogAssets';
 import { ensureViTableLoaded, ensureEnTableLoaded, translate } from '../src/i18n/LanguageContext';
 import { STRINGS_VI } from '../src/i18n/vi';
 import { STRINGS_EN } from '../src/i18n/en';
@@ -28,6 +28,10 @@ let failed = 0;
 function check(name: string, cond: boolean, detail = '') {
   if (cond) {
     passed++;
+    // In 1 dòng PASS cho mỗi check pass (định dạng '  PASS:' như các script
+    // khác) — V54 §4 đếm dòng 'PASS:' trong log để đối chiếu tổng PASSED.
+    // Trước đây check pass im lặng nên log v42 không bao giờ đủ dòng PASS.
+    console.log(`  PASS: ${name}`);
   } else {
     failed++;
     console.log(`❌ FAIL: ${name} — ${detail}`);
@@ -511,10 +515,10 @@ console.log('--- §5 Doc vòng + địa chỉ chuẩn + khóa ma trận/GOAL ---
   );
   const appLines = fs.readFileSync('src/App.tsx', 'utf-8').split('\n');
   check(
-    'địa chỉ chuẩn App.tsx không dời (:1733 reconcile if, :2709 case commit-slot)',
-    appLines[1732]?.includes("if (inst.instanceState.attachmentSlot === 'shelf')") === true &&
-      appLines[2708]?.includes("case 'commit-slot':") === true,
-    `:1733=${JSON.stringify(appLines[1732])} :2709=${JSON.stringify(appLines[2708])}`,
+    'địa chỉ chuẩn App.tsx không dời (:1797 reconcile if, :2800 case commit-slot)',
+    appLines[1796]?.includes("if (inst.instanceState.attachmentSlot === 'shelf')") === true &&
+      appLines[2799]?.includes("case 'commit-slot':") === true,
+    `:1797=${JSON.stringify(appLines[1796])} :2800=${JSON.stringify(appLines[2799])}`,
   );
   const matrix = fs.readFileSync('docs/implementation/MA_TRAN_WF_TAY.md', 'utf-8');
   check('ma trận WF-05 không còn câu "Bước 2 (V42) còn viết lại theo solver"', !matrix.includes('Bước 2 (V42) còn viết lại theo solver'), '');
@@ -543,9 +547,9 @@ function runScriptExpect(file: string, expectPassed: number, expectFailed = 0, e
   check(`${file}: ${expectPassed}/${expectFailed}${expectSkipped !== undefined ? `/${expectSkipped}` : ''}`, ok, `got ${p}/${f}${s !== undefined ? `/${s}` : ''}`);
 }
 runScriptExpect('scripts/verify-vong35-wf05-step1.ts', 93);
-runScriptExpect('scripts/verify-vong43-solver.ts', 85);
+runScriptExpect('scripts/verify-vong43-solver.ts', 86);
 runScriptExpect('scripts/verify-vong13-wiring.ts', 73);
-runScriptExpect('scripts/verify-vong14-wf13-wiring.ts', 77);
+runScriptExpect('scripts/verify-vong14-wf13-wiring.ts', 79);
 runScriptExpect('scripts/verify-vong4-guards.ts', 109);
 runScriptExpect('scripts/verify-i18n.ts', 260, 0, 1);
 

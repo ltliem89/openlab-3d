@@ -150,7 +150,7 @@ const handLanding = (
 
 console.log('--- §0: số liệu fixture khớp catalog + hằng số lưới không đổi ---');
 {
-  const cat = fs.readFileSync('src/data/mockCatalog.ts', 'utf8');
+  const cat = fs.readFileSync('src/data/catalogAssets.ts', 'utf8');
   const esc = (s: string) => s.replace(/\./g, '\\.');
   const hasBbox = (assetId: string, w: string, h: string, d: string) =>
     new RegExp(
@@ -417,8 +417,8 @@ console.log('--- §3: thứ tự ưu tiên — verdict ống đong/gắn lại t
     `ống đong=${iCyl}, gắn lại=${iRedock}, lưới=${iGauze}, R10=${iR10}`,
   );
   check(
-    'R10 chỉ chạy khi KHÔNG có cả 3 verdict và không đáp kệ (V46): if (!handVerdict && !handRedock && !handGauze && !shelfLanding)',
-    hsSrc.includes('if (!handVerdict && !handRedock && !handGauze && !shelfLanding) {'),
+    'R10 chỉ chạy khi KHÔNG có cả 3 verdict và không đáp kệ (V46): if (!handVerdict && !handRedock && !handGauze && !shelfLanding && !stagingLanding) (V60: đáp khay cũng không chạy R10)',
+    hsSrc.includes('if (!handVerdict && !handRedock && !handGauze && !shelfLanding && !stagingLanding) {'),
   );
   check(
     'verdict lưới chỉ hỏi khi KHÔNG có 2 verdict đầu (2 verdict kia thắng)',
@@ -524,11 +524,18 @@ console.log('--- §5: khóa tĩnh — App nối đúng verdict lưới, không �
     count(hsSrc, 'resolveHandDropLanding(') === 1,
     `${count(hsSrc, 'resolveHandDropLanding(')} lần`,
   );
+  // Vòng 62 (D-4): s1d/s1g/s1h/s1i/s1j dời vào predicate dùng chung
+  // wf11HeatingStack.ts (guard bước 1 gọi lại — key + câu chữ không đổi);
+  // s1k/s1a còn inline trong ExperimentWorkflows.ts. Kiểm tra ý định gốc
+  // ("guard WF-11 không đổi") trên cả 2 file theo vị trí mới.
   check(
-    'guard WF-11 không đổi: key s1k/s1g/s1h/s1i/s1j vẫn trong ExperimentWorkflows',
-    ['guard.wf11.s1k', 'guard.wf11.s1g', 'guard.wf11.s1h', 'guard.wf11.s1i', 'guard.wf11.s1j'].every((k) =>
+    'guard WF-11 không đổi: key s1k/s1a trong ExperimentWorkflows, s1d/s1g/s1h/s1i/s1j trong wf11HeatingStack (V62 D-4)',
+    ['guard.wf11.s1k', 'guard.wf11.s1a'].every((k) =>
       fs.readFileSync('src/experiments/ExperimentWorkflows.ts', 'utf8').includes(k),
-    ),
+    ) &&
+      ['guard.wf11.s1d', 'guard.wf11.s1g', 'guard.wf11.s1h', 'guard.wf11.s1i', 'guard.wf11.s1j'].every((k) =>
+        fs.readFileSync('src/experiments/wf11HeatingStack.ts', 'utf8').includes(k),
+      ),
   );
 }
 

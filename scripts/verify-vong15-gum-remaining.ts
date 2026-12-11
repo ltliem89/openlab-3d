@@ -28,7 +28,7 @@ function approx(a: number, b: number, tol: number) {
 
 const appSrc = fs.readFileSync('src/App.tsx', 'utf-8');
 const dciSrc = fs.readFileSync('src/components/panels/DeviceControlInspector.tsx', 'utf-8');
-const catalogSrc = fs.readFileSync('src/data/mockCatalog.ts', 'utf-8');
+const catalogSrc = fs.readFileSync('src/data/catalogAssets.ts', 'utf-8');
 const gumSrc = fs.readFileSync('src/core-physics/IsoGUMMetrologyEngine.ts', 'utf-8');
 
 function wf04s3(instances: any[]) {
@@ -114,36 +114,47 @@ check(
   'Catalog ghi rõ độ phân giải sim 0,45 s/lần bấm',
 );
 
-// Guard WF-04 s3 đọc đồng hồ bấm tay (fixture = bấm tay: recordedTimeS có sẵn).
-const rPass = wf04s3([stw(1.35), sph()]);
-check(rPass.isPassed, 'WF-04 s3 pass khi đồng hồ đã bấm tay (Δt = 1,35 s)', rPass.reasonVi);
-check(rPass.reasonKey === 'guard.wf04.s3d', 'WF-04 s3 pass dùng reasonKey guard.wf04.s3d', rPass.reasonKey);
+// Guard WF-04 s3/s2 đọc Δt từ CỔNG QUANG (V76 viết lại b.2/b.3 — thiết kế
+// THIET_KE_V76_PHOTOGATE_2.md §2.2/§2.3; đồng hồ bấm tay KHÔNG còn là đường
+// đo của WF-04). Fixture = lượt đo cổng quang trên máng (hợp đồng I-2):
+// photogateBreakTimeS {A, B} — số mẫu Δt = 0,842 s của doc V76 §2.3.
+const trk = (a: number, b: number) => ({
+  instanceId: 'inst-trk',
+  assetId: 'OL3D-EQP-TRK-0001',
+  transform: { positionM: [0, 0, 0] },
+  visible: true,
+  instanceState: { photogateBreakTimeS: { A: a, B: b } },
+});
+const rPass = wf04s3([trk(0.716, 1.558)]);
+check(rPass.isPassed, 'WF-04 s3 pass khi có lượt đo cổng quang (Δt = 0,842 s)', rPass.reasonVi);
+check(rPass.reasonKey === 'guard.wf04.p3c', 'WF-04 s3 pass dùng reasonKey guard.wf04.p3c', rPass.reasonKey);
 check(
-  (rPass.reasonParams as any)?.p0 === '1.350' &&
-    (rPass.reasonParams as any)?.p1 === '0.37' &&
-    (rPass.reasonParams as any)?.p2 === '0.07',
-  'WF-04 s3 params p0=1.350, p1=0.37, p2=0.07',
+  (rPass.reasonParams as any)?.p0 === '0.842' &&
+    (rPass.reasonParams as any)?.p1 === '0.594' &&
+    (rPass.reasonParams as any)?.p2 === '0.001' &&
+    (rPass.reasonParams as any)?.p3 === '0.50',
+  'WF-04 s3 params p0=0.842, p1=0.594, p2=0.001, p3=0.50 (V76 §3)',
   JSON.stringify(rPass.reasonParams),
 );
 check(
-  rPass.reasonVi.includes('\\pm 0.07') && rPass.reasonVi.includes('s = 0,50 m — giả định theo đề bài') && rPass.reasonVi.includes('Δt bấm tay'),
-  'WF-04 s3 reason hiện v ± U(v) + s = 0,50 m giả định theo đề bài + Δt bấm tay (Vòng 34 S1/S2)',
+  rPass.reasonVi.includes('\\pm 0.001') && rPass.reasonVi.includes('s = 0.50 m đo từ khấc cổng') && rPass.reasonVi.includes('đo bằng cổng quang, không phải bấm tay'),
+  'WF-04 s3 reason hiện v ± U(v) + s = 0,50 m đo từ khấc cổng + đo bằng cổng quang (V76 B4)',
   rPass.reasonVi,
 );
-check(!rPass.reasonVi.includes('Cảnh báo'), 'WF-04 s3 Δt = 1,35 s (> 2 tick) không cảnh báo', rPass.reasonVi);
-const rNoTime = wf04s3([stw(undefined), sph()]);
-check(!rNoTime.isPassed && rNoTime.reasonKey === 'guard.wf04.s3b', 'WF-04 s3 fail s3b khi chưa bấm đồng hồ (không có số đo)');
-const rNoTimer = wf04s3([]);
-check(!rNoTimer.isPassed && rNoTimer.reasonKey === 'guard.wf04.s3a', 'WF-04 s3 fail s3a khi không có đồng hồ trên bàn');
-const rZero = wf04s3([stw(0), sph()]);
-check(!rZero.isPassed && rZero.reasonKey === 'guard.wf04.s3c', 'WF-04 s3 fail s3c khi Δt = 0');
-const rNoBall = wf04s3([stw(1.35)]);
-check(!rNoBall.isPassed && rNoBall.reasonKey === 'guard.wf04.s3e', 'WF-04 s3 fail s3e khi đồng hồ có Δt nhưng không có viên bi trên bàn (Vòng 34 S1)');
-const r1Tick = wf04s3([stw(0.45), sph()]);
+check(!rPass.reasonVi.includes('Cảnh báo'), 'WF-04 s3 Δt = 0,842 s (≥ 0,05 s) không cảnh báo', rPass.reasonVi);
+const rNoData = wf04s3([]);
+check(!rNoData.isPassed && rNoData.reasonKey === 'guard.wf04.p3a', 'WF-04 s3 fail p3a khi chưa có lượt đo cổng quang (không có số đo)');
+const rStwOnly = wf04s3([stw(1.35), sph()]);
+check(!rStwOnly.isPassed && rStwOnly.reasonKey === 'guard.wf04.p3a', 'WF-04 s3 fail p3a khi chỉ có đồng hồ bấm tay 1,35 s — bấm tay KHÔNG còn là đường đo (V76)');
+const rZero = wf04s3([trk(0.716, 0.716)]);
+check(!rZero.isPassed && rZero.reasonKey === 'guard.wf04.p3b', 'WF-04 s3 fail p3b khi Δt = 0 (t_B = t_A)');
+const rNoBall = wf04s3([trk(0.716, 1.558)]);
+check(rNoBall.isPassed && rNoBall.reasonKey === 'guard.wf04.p3c', 'WF-04 s3 pass không cần viên bi riêng trong fixture (kiểm tra bi thuộc b.1 p1f — V76 B4)');
+const rShort = wf04s3([trk(0.716, 0.746)]);
 check(
-  r1Tick.isPassed && r1Tick.reasonKey === 'guard.wf04.s3f' && r1Tick.reasonVi.includes('Cảnh báo'),
-  'WF-04 s3 Δt = 0,45 s (1 tick) pass s3f kèm cảnh báo U95 ~58% (Vòng 34 S1)',
-  r1Tick.reasonVi,
+  rShort.isPassed && rShort.reasonKey === 'guard.wf04.p3d' && rShort.reasonVi.includes('Cảnh báo'),
+  'WF-04 s3 Δt = 0,030 s (< 0,05 s) pass p3d kèm cảnh báo (V76)',
+  rShort.reasonVi,
 );
 const rLegacy = wf04s3([
   {
@@ -155,9 +166,9 @@ const rLegacy = wf04s3([
   },
   sph(),
 ]);
-check(rLegacy.isPassed, 'WF-04 s3 vẫn pass với timer TMR cũ (tương thích ngược)');
-const rS2 = wf04s2([stw(0)]);
-check(rS2.isPassed && rS2.reasonKey === 'guard.wf04.s2b', 'WF-04 s2 tìm được đồng hồ STW-0001 (pass s2b)');
+check(!rLegacy.isPassed && rLegacy.reasonKey === 'guard.wf04.p3a', 'WF-04 s3 KHÔNG pass với timer TMR cũ (đồng hồ không còn là đường đo — V76)');
+const rS2 = wf04s2([trk(0.716, 1.558)]);
+check(rS2.isPassed && rS2.reasonKey === 'guard.wf04.p2d', 'WF-04 s2 pass với lượt đo cổng quang (p2d, Δt = 0,842 s)');
 
 // ---------------------------------------------------------------- (a.1)
 console.log('\n--- (a.1) U(v) = s/Δt ---');
@@ -173,18 +184,24 @@ check(
   'Δt = 0,90 s → v = 0,56 ± 0,16 m/s',
   g2 ? `v=${g2.value.toFixed(2)} U=${g2.roundedU95}` : 'null',
 );
-const r09 = wf04s3([stw(0.9), sph()]);
+const r10 = wf04s3([trk(0.5, 1.5)]);
 check(
-  r09.isPassed &&
-    (r09.reasonParams as any)?.p1 === '0.56' &&
-    (r09.reasonParams as any)?.p2 === '0.16',
-  'Guard WF-04 s3 với Δt = 0,90 s: p1=0.56, p2=0.16',
-  JSON.stringify(r09.reasonParams),
+  r10.isPassed &&
+    (r10.reasonParams as any)?.p1 === '0.500' &&
+    (r10.reasonParams as any)?.p2 === '0.001',
+  'Guard WF-04 s3 với Δt = 1,000 s (cổng quang): p1=0.500, p2=0.001',
+  JSON.stringify(r10.reasonParams),
 );
 check(
-  r09.reasonKey === 'guard.wf04.s3f' && r09.reasonVi.includes('Cảnh báo'),
-  'WF-04 s3 Δt = 0,90 s (2 tick) pass s3f kèm cảnh báo U95 ~29% (Vòng 34 S1)',
-  r09.reasonVi,
+  r10.reasonKey === 'guard.wf04.p3c' && !r10.reasonVi.includes('Cảnh báo'),
+  'WF-04 s3 Δt = 1,000 s pass p3c, không cảnh báo (V76)',
+  r10.reasonVi,
+);
+const rS2NoData = wf04s2([stw(0)]);
+check(
+  !rS2NoData.isPassed && rS2NoData.reasonKey === 'guard.wf04.p2a',
+  'WF-04 s2 fail p2a khi chỉ có đồng hồ (chưa có lượt đo cổng quang)',
+  rS2NoData.reasonVi,
 );
 check(IsoGUMMetrologyEngine.propagateVelocityUncertainty(0.5, 0, 0.26) === null, 'Δt = 0 → null (không chia cho 0)');
 check(IsoGUMMetrologyEngine.propagateVelocityUncertainty(null, 1.35, 0.26) === null, 'thiếu s → null');

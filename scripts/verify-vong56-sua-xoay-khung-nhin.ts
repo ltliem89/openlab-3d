@@ -11,8 +11,8 @@
  *   đếm khung chậm TRƯỚC kill-switch; kill-switch vẫn reset ở > 50 ms).
  * §4 fixture tay nhỏ ×0,8 — P không phụ thuộc cỡ tay (chức năng, từ handMath).
  * §5 chunk 2 mức (cứng < 1.048.576 B; cảnh báo ≤ 1.030.000 B) + độ tăng so
- *   với 1.015.417 B. KHÔNG yêu cầu bump khóa chunk/GOAL ở bước 0 — bump ở
- *   cuối vòng V56 (sau bước 2) khi chunk chốt (tiền lệ V53/V54/V55).
+ *   với 1.027.578 B (bump cuối vòng V66 07/12/2026: patch V59 land,
+ *   chunk thật 1.027.578 B — tiền lệ V53/V54/V55).
  *
  * CHƯA LÀM (ghi rõ, không kiểm tra giả): 5 mục harness sửa lỗi ở thiết kế
  * §8.1 mục 1–5 (P = 0,15 + nhiễu σ 0,05 → tỉ lệ confirm; median 54 ms →
@@ -41,6 +41,8 @@ import {
   TwoHandViewportRotateTracker,
 } from '../src/hand-tracking/handMath';
 import type { Landmark } from '../src/hand-tracking/handMath';
+import { STRINGS_VI } from '../src/i18n/vi';
+import { STRINGS_EN } from '../src/i18n/en';
 
 let passed = 0;
 let failed = 0;
@@ -58,6 +60,21 @@ function count(hay: string, needle: string): number {
 }
 function approx(a: number, b: number, eps = 1e-9): boolean {
   return Math.abs(a - b) <= eps;
+}
+// H9 (V69 v2 — 7 check chip theo đường i18n): tra bảng dịch đồng bộ
+// trực tiếp từ STRINGS_VI/STRINGS_EN (không qua LanguageContext async
+// vì script này chạy đồng bộ top-level). Trả về key khi thiếu key.
+function translateV56(lang: 'vi' | 'en', key: string): string {
+  const table = lang === 'vi' ? STRINGS_VI : STRINGS_EN;
+  let cur: unknown = table;
+  for (const part of key.split('.')) {
+    if (cur === null || typeof cur !== 'object') return key;
+    cur = (cur as Record<string, unknown>)[part];
+  }
+  return typeof cur === 'string' ? cur : key;
+}
+function placeholdersV56(text: string): string[] {
+  return [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 }
 
 /**
@@ -140,19 +157,83 @@ console.log('--- §2: HUD hiện đủ 6 trường + bộ đếm chẩn đoán -
   const panel = fs.readFileSync('src/components/hand-tracking/HandCameraPanel.tsx', 'utf8');
   check(panel.includes('rotateDiagRef'), 'Panel có ref chip chẩn đoán rotateDiagRef');
   check(panel.includes('updateRotateDiagHud'), 'Panel có hàm cập nhật HUD updateRotateDiagHud');
-  check(panel.includes('ROTATE_BLOCK_LABELS'), 'Panel có bảng nhãn mã lý do chặn ROTATE_BLOCK_LABELS');
-  // 6 trường HUD (thiết kế §3): P + P_max; trạng thái tracker; cổng + median;
-  // khóa đang giữ; lý do chặn; bộ đếm intent/confirm/kill + khung chậm.
-  check(panel.includes('P: ${pTxt} (max lần này ${pMaxTxt})'), 'Chip hiện trường 1: P hiện tại + P_max lần thử');
-  check(panel.includes('Trạng thái: ${st.rotateState}'), 'Chip hiện trường 2: trạng thái tracker');
+  // 7 check chip V56 theo đường i18n (V69 v2 — thay 7 check chuỗi cứng cũ, H9).
+  // Master áp trên cây master (script V56 gốc chỉ có trên cây master;
+  // A đã viết block này + đo 7/7 trên cây A qua probe độc lập).
+  const viTpl = translateV56('vi', 'perf.handRotateDiagTemplate');
+  const enTpl = translateV56('en', 'perf.handRotateDiagTemplate');
+  // 1 (thay :143 panel.includes('ROTATE_BLOCK_LABELS'))
+  const suffixBlock = panel.match(/BLOCK_KEY_SUFFIX[^=]*=\s*\{([\s\S]*?)\};/)?.[1] ?? '';
+  const suffixes = [...suffixBlock.matchAll(/:\s*'([A-Za-z]+)'/g)].map((m) => m[1]);
   check(
-    panel.includes('Cổng 2 tay: ${gateTxt} · median: ${medianTxt} ms'),
-    'Chip hiện trường 3: cổng 2 tay + median inference',
+    '1. Nhãn chặn qua BLOCK_KEY_SUFFIX + key perf.handRotateBlock.* (15 mã, vi/en đủ, mã lạ hiện mã gốc)',
+    !panel.includes('ROTATE_BLOCK_LABELS') &&
+      panel.includes("'perf.handRotateBlock.' + blockSuffix") &&
+      panel.includes(': st.rotateBlockReason') &&
+      suffixes.length === 15 &&
+      suffixes.every(
+        (s) =>
+          translateV56('vi', `perf.handRotateBlock.${s}`) !== `perf.handRotateBlock.${s}` &&
+          translateV56('en', `perf.handRotateBlock.${s}`) !== `perf.handRotateBlock.${s}`,
+      ),
+    `suffixes=${suffixes.length}`,
   );
-  check(panel.includes('Khóa: ${lockTxt} · Chặn: ${blockTxt}'), 'Chip hiện trường 4+5: khóa đang giữ + lý do chặn');
+  // 2 (thay :146 'P: ${pTxt} (max lần này ${pMaxTxt})')
   check(
-    panel.includes('Intent: ${st.rotateIntentCount} · Confirm: ${st.rotateConfirmCount} · Giết (G12): ${st.rotateKillCount} · Khung chậm >50ms: ${st.rotateSlowFrames}'),
-    'Chip hiện trường 6 + bộ đếm chẩn đoán: intent/confirm/kill/khung-chậm',
+    '2. Chip trường P/max qua template i18n + panel truyền p/pmax',
+    viTpl.includes('P: {p} (max lần này {pmax})') &&
+      enTpl.includes('P: {p} (max this time {pmax})') &&
+      panel.includes("translate(langRef.current, 'perf.handRotateDiagTemplate'") &&
+      panel.includes('p: pTxt') &&
+      panel.includes('pmax: pMaxTxt'),
+  );
+  // 3 (thay :147 'Trạng thái: ${st.rotateState}')
+  check(
+    '3. Chip trường Trạng thái qua template i18n + panel truyền state',
+    viTpl.includes('Trạng thái: {state}') &&
+      enTpl.includes('State: {state}') &&
+      panel.includes('state: st.rotateState'),
+  );
+  // 4 (thay :150 cổng 2 tay + median inference)
+  check(
+    '4. Chip cổng 2 tay + median + chậm ×k qua template i18n + panel truyền gate/median/slowfactor',
+    viTpl.includes('Cổng 2 tay: {gate} · median: {median} ms · chậm ×{slowfactor}') &&
+      enTpl.includes('Two-hand gate: {gate} · median: {median} ms · slow ×{slowfactor}') &&
+      panel.includes('gate: gateTxt') &&
+      panel.includes('median: medianTxt') &&
+      panel.includes('slowfactor: slowTxt') &&
+      translateV56('vi', 'perf.handRotateGateOpen') === 'MỞ' &&
+      translateV56('vi', 'perf.handRotateGateClosed') === 'ĐÓNG' &&
+      translateV56('en', 'perf.handRotateGateOpen') === 'OPEN' &&
+      translateV56('en', 'perf.handRotateGateClosed') === 'CLOSED',
+  );
+  // 5 (thay :152 'Khóa: ${lockTxt} · Chặn: ${blockTxt}')
+  check(
+    '5. Chip Khóa/Chặn qua template i18n + panel truyền lock/block',
+    viTpl.includes('Khóa: {lock} · Chặn: {block}') &&
+      enTpl.includes('Lock: {lock} · Blocked: {block}') &&
+      panel.includes('lock: lockTxt') &&
+      panel.includes('block: blockTxt'),
+  );
+  // 6 (thay :155 chip trường 6 + bộ đếm chẩn đoán)
+  check(
+    '6. Chip thanh P + hồ sơ P₀/valid + bộ đếm Intent/Confirm/Dừng hẳn/Khung chậm qua template i18n (15 placeholder)',
+    viTpl.includes('Thanh P: {pbar} (|P|/0,30)') &&
+      viTpl.includes('Hồ sơ tay P₀: {p0} · valid: {valid}') &&
+      viTpl.includes('Intent: {intent} · Confirm: {confirm} · Dừng hẳn >60ms: {kill} · Khung chậm >50ms: {slow}') &&
+      enTpl.includes('P bar: {pbar} (|P|/0.30)') &&
+      enTpl.includes('Hand profile P₀: {p0} · valid: {valid}') &&
+      enTpl.includes('Intent: {intent} · Confirm: {confirm} · Full stop >60ms: {kill} · Slow frames >50ms: {slow}') &&
+      placeholdersV56(viTpl).length === 15 &&
+      placeholdersV56(enTpl).length === 15 &&
+      panel.includes('pbar: pBar') &&
+      panel.includes('p0: p0Txt') &&
+      panel.includes('valid: profileValidTxt') &&
+      panel.includes('intent: st.rotateIntentCount') &&
+      panel.includes('confirm: st.rotateConfirmCount') &&
+      panel.includes('kill: st.rotateKillCount') &&
+      panel.includes('slow: st.rotateSlowFrames'),
+    `vi=${placeholdersV56(viTpl).length} en=${placeholdersV56(enTpl).length}`,
   );
   for (const code of [
     'holding',
@@ -166,13 +247,17 @@ console.log('--- §2: HUD hiện đủ 6 trường + bộ đếm chẩn đoán -
     'not-open-right',
     'not-open-left',
     'p-low',
-    'slow',
+    'slow-degraded',
+    'slow-stop',
   ]) {
     check(panel.includes(`'${code}'`), `Mã lý do chặn '${code}' có trong panel`);
   }
+  // 7 (thay :176 chip dòng chờ ban đầu)
   check(
-    panel.includes("Xoay khung nhìn 2 tay — đang đo…"),
-    'Chip có dòng chờ ban đầu (trước khung tay đầu tiên)',
+    '7. Chip dòng chờ ban đầu qua key perf.handRotateDiagMeasuring (vi/en đúng chữ cũ)',
+    panel.includes("t('perf.handRotateDiagMeasuring')") &&
+      translateV56('vi', 'perf.handRotateDiagMeasuring') === 'Xoay khung nhìn 2 tay — đang đo…' &&
+      translateV56('en', 'perf.handRotateDiagMeasuring') === 'Two-hand view rotation — measuring…',
   );
   const hud = fs.readFileSync('src/components/panels/PerfHud.tsx', 'utf8');
   check(hud.includes("t('perf.handRotate'"), '?perf=1 dùng key perf.handRotate');
@@ -192,7 +277,7 @@ console.log('--- §2: HUD hiện đủ 6 trường + bộ đếm chẩn đoán -
   };
   const viParams = placeholders(vi);
   const enParams = placeholders(en);
-  check(viParams.length === 11, 'vi.ts: key perf.handRotate có đủ 11 placeholder', viParams.join(','));
+  check(viParams.length === 14, 'vi.ts: key perf.handRotate có đủ 14 placeholder', viParams.join(','));
   check(
     JSON.stringify(viParams) === JSON.stringify(enParams),
     'vi/en: placeholder perf.handRotate khớp nhau',
@@ -209,17 +294,35 @@ console.log('--- §3: Bộ đếm intent/confirm/kill/khung-chậm nối đúng 
   check(panel.includes('rotateConfirmCount += 1'), 'Đếm lần confirm (vào rotating)');
   check(panel.includes('rotateKillCount += 1'), 'Đếm lần kill-switch G12 giết phiên');
   check(panel.includes('rotateSlowFrames += 1'), 'Đếm khung rotating có median > 50 ms');
-  // Thứ tự: đếm khung chậm TRƯỚC nhánh kill-switch (G12) — sau này nâng
-  // ngưỡng thì bộ đếm vẫn đo được "đáng lẽ đã bị giết bao nhiêu lần".
+  // Thứ tự: đếm khung chậm TRƯỚC nhánh slow-switch (thay kill-switch G12
+  // cũ — V56-fix đòn 1) — sau này nâng ngưỡng thì bộ đếm vẫn đo được
+  // "đáng lẽ đã dừng hẳn bao nhiêu lần".
   check(
-    panel.indexOf('rotateSlowFrames += 1') < panel.indexOf('G12: máy yếu'),
-    'Đếm khung chậm đặt TRƯỚC nhánh kill-switch G12',
+    panel.indexOf('rotateSlowFrames += 1') < panel.indexOf('slow-switch thay kill-switch G12'),
+    'Đếm khung chậm đặt TRƯỚC nhánh slow-switch (thay kill-switch G12)',
   );
-  // Bộ đếm kill nằm trong nhánh kill (sau chú thích G12, trước cờ hint chậm).
+  // V80 2.6 (phương án A — siết neo): neo cũ 'G12: máy yếu' đã mất khi đổi
+  // sang slow-switch (indexOf = −1 làm nửa đầu điều kiện thành hằng đúng,
+  // check yếu đi). Neo mới = comment 'slow-switch thay kill-switch G12' →
+  // điều kiện dừng hẳn '> HAND_TWO_HANDS_GATE_MEDIAN_MS' →
+  // 'st.rotateKillCount += 1' → 'st.viewport.latchSlowStop()', đúng thứ tự
+  // và đếm kill nằm trong nhánh dừng hẳn (khoảng cách neo→đếm < 400 ký tự,
+  // đúng 1 điểm đếm).
+  const g12SlowIdx = panel.indexOf('slow-switch thay kill-switch G12');
+  const g12GateIdx = g12SlowIdx >= 0
+    ? panel.indexOf('handPerfStats.inferenceMedianMs > HAND_TWO_HANDS_GATE_MEDIAN_MS', g12SlowIdx)
+    : -1;
+  const g12KillIdx = g12GateIdx >= 0 ? panel.indexOf('st.rotateKillCount += 1', g12GateIdx) : -1;
+  const g12LatchIdx = g12KillIdx >= 0 ? panel.indexOf('st.viewport.latchSlowStop()', g12KillIdx) : -1;
   check(
-    panel.indexOf('rotateKillCount += 1') > panel.indexOf('G12: máy yếu') &&
-      panel.indexOf('rotateKillCount += 1') < panel.indexOf('viewportSlowHintShown = true'),
-    'Đếm kill nằm trong nhánh kill-switch G12',
+    g12SlowIdx >= 0 &&
+      g12GateIdx > g12SlowIdx &&
+      g12KillIdx > g12GateIdx &&
+      g12KillIdx - g12GateIdx < 400 &&
+      g12LatchIdx > g12KillIdx &&
+      panel.split('st.rotateKillCount += 1').length - 1 === 1,
+    'Đếm kill nằm trong nhánh kill-switch G12 (slow-switch: đếm kill nằm trong nhánh dừng hẳn)',
+    `slow=${g12SlowIdx} gate=${g12GateIdx} kill=${g12KillIdx} latch=${g12LatchIdx}`,
   );
   check(panel.includes('st.rotatePMax = vu.signalAbs'), 'P_max bắt đầu ở lần vào intent');
   check(panel.includes('vu.signalAbs > st.rotatePMax'), 'P_max cập nhật trong intent/rotating');
@@ -291,7 +394,7 @@ console.log('--- §4: Fixture tay nhỏ ×0,8 — P không phụ thuộc cỡ ta
   check(state2 === 'idle', 'Tracker: P = 0,05 hằng → vẫn idle (dưới ngưỡng vào)', state2);
 }
 
-console.log('--- §5: Chunk 2 mức (bước 0 — chưa bump khóa/GOAL, bump ở cuối vòng) ---');
+console.log('--- §5: Chunk 2 mức (bump cuối vòng V66: baseline 1.027.578 B post-V66) ---');
 {
   const distFiles = fs.readdirSync('dist/assets').filter((f) => f.startsWith('index-') && f.endsWith('.js'));
   check(distFiles.length === 1, 'dist/assets có đúng 1 chunk index-*.js', distFiles.join(', '));
@@ -299,12 +402,12 @@ console.log('--- §5: Chunk 2 mức (bước 0 — chưa bump khóa/GOAL, bump �
   const chunkStr = chunkBytes.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   check(chunkBytes > 0 && chunkBytes < 1048576, `Chunk chính ${chunkStr} B < 1.048.576 B (trần cứng)`, `${chunkBytes} B`);
   check(chunkBytes <= 1030000, `Chunk chính ${chunkStr} B ≤ 1.030.000 B (ngưỡng cảnh báo)`, `${chunkBytes} B`);
-  const prev = 1015417;
+  const prev = 1027656; // bump cuối vòng V70: chunk thật post-V70 (cây master).
   const delta = chunkBytes - prev;
   const headWarn = 1030000 - chunkBytes;
   const headHard = 1048576 - chunkBytes;
   console.log(
-    `  INFO: chunk ${chunkStr} B (tăng ${delta >= 0 ? '+' : ''}${delta} B so với 1.015.417 B; dư ${headWarn} B tới ngưỡng cảnh báo, ${headHard} B tới trần cứng)`,
+    `  INFO: chunk ${chunkStr} B (tăng ${delta >= 0 ? '+' : ''}${delta} B so với 1.027.578 B; dư ${headWarn} B tới ngưỡng cảnh báo, ${headHard} B tới trần cứng)`,
   );
   check(delta <= 2048, 'Độ tăng chunk bước 0 ≤ 2 KB (ước thiết kế §7)', `${delta} B`);
 }

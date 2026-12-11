@@ -37,7 +37,7 @@
  * §6 khóa HUD + panel: 3 số mới (s/sRef lúc tay ở kệ, span 2 tay lúc zoom,
  * hiệu vi phân độ sâu P lúc xoay khung nhìn) + lý do đóng băng Z; phản hồi
  * ra-khỏi-khung chạy cả khi đang cầm vật; App truyền shelfXs cho panel.
- * §7 hồi quy sub-run (V46 96, V45 81, V44 66, V43 85, V26 126, i18n 260).
+ * §7 hồi quy sub-run (V46 96, V45 81, V44 66, V43 86, V26 126, i18n 260).
  * §8 khóa doc V47 + GOAL/roadmap lên số V47 (battery 84/84, chunk mới).
  *
  * Chạy: npx tsx scripts/verify-vong47-lay-do-ke.ts
@@ -145,10 +145,11 @@ function runScript(cmd: string, passedWant: number): void {
   } catch (e: any) {
     const out = (e.stdout ?? '') + (e.stderr ?? '');
     const s = parseSummary(out);
+    // V80 2.1b: con thoát != 0 vẫn phán quyết theo số thật parse được.
     check(
-      false,
+      !!s && s.passed === passedWant && s.failed === 0,
       `sub-run ${cmd} → ${passedWant}/0`,
-      s ? `${s.passed}/${s.failed} (script exit != 0)` : 'script exit != 0 (không parse được tổng kết)',
+      s ? `${s.passed}/${s.failed} (script exit != 0)` : `không parse được tổng kết (script exit != 0): ${out.slice(-200)}`,
     );
   }
 }
@@ -674,10 +675,11 @@ async function main() {
 
     // T-4 (G10): vật kệ ở vị trí thô cũ, reconcile đổi slotX → findNearest đo
     // theo vị trí HIỂN THỊ (slotX), không đo vị trí thô.
-    // 2 vật kệ, vị trí thô cũ [0,32] và [−0,32] (lúc còn 5 vật); sau khi lấy
-    // 3 vật khỏi kệ, hiển thị còn 2 ô: A → −0,08, B → +0,08 (stepX = 0,16).
-    const shelfA = inst('OL3D-EQP-BKR-0001', 'INST-SHELF-A', [0.32, 0.138, -0.45], { attachmentSlot: 'shelf' }, 'Cốc A');
-    const shelfB = inst('OL3D-EQP-BKR-0001', 'INST-SHELF-B', [-0.32, 0.138, -0.45], { attachmentSlot: 'shelf' }, 'Cốc B');
+    // 2 vật kệ, vị trí thô cũ [0,32] và [−0,32] (lúc còn 5 vật); reconcile
+    // đóng băng slot hiển thị vào shelfSlotX: A → −0,08, B → +0,08
+    // (V73 bỏ công thức căn-giữa stepX = 0,16 — fixture theo ngữ nghĩa đóng băng).
+    const shelfA = inst('OL3D-EQP-BKR-0001', 'INST-SHELF-A', [0.32, 0.138, -0.45], { attachmentSlot: 'shelf', shelfSlotX: -0.08 }, 'Cốc A');
+    const shelfB = inst('OL3D-EQP-BKR-0001', 'INST-SHELF-B', [-0.32, 0.138, -0.45], { attachmentSlot: 'shelf', shelfSlotX: 0.08 }, 'Cốc B');
     const found4 = findNearestHandTarget(
       [shelfA, shelfB],
       0.08, -0.45, 0.138,
@@ -840,7 +842,7 @@ async function main() {
     const shelfXsLine = appLines.findIndex((l) => l.includes('shelfXs='));
     check(shelfXsLine + 1 > 2784, 'App: prop shelfXs truyền SAU dòng :2784 (không dời địa chỉ chuẩn)', `dòng ${shelfXsLine + 1}`);
     const commitSlotLine = appLines.findIndex((l) => l.includes("case 'commit-slot':"));
-    check(commitSlotLine + 1 === 2709, "App: case 'commit-slot' vẫn ở dòng 2709 (net 0)", `dòng ${commitSlotLine + 1}`);
+    check(commitSlotLine + 1 === 2800, "App: case 'commit-slot' vẫn ở dòng 2800 (net 0)", `dòng ${commitSlotLine + 1}`);
     check(app.includes('attachmentSlot') && app.includes("'shelf'"), 'App: tính shelfXs từ scene.instances đã reconcile (filter slot shelf)');
     // benchMath: clampToBench có tùy chọn shelfZ.
     check(benchMath.includes('shelfZ'), 'benchMath: clampToBench có tùy chọn shelfZ (nới giới hạn sau tới mặt phẳng kệ)');
@@ -867,7 +869,7 @@ async function main() {
   runScript('npx tsx scripts/verify-vong46-tay-t1.ts', 96);
   runScript('npx tsx scripts/verify-vong45-rotate-toast.ts', 81);
   runScript('npx tsx scripts/verify-vong44-phm.ts', 66);
-  runScript('npx tsx scripts/verify-vong43-solver.ts', 85);
+  runScript('npx tsx scripts/verify-vong43-solver.ts', 86);
   runScript('npx tsx scripts/verify-vong26-hand-depth.ts', 126);
   runScript('npx tsx scripts/verify-i18n.ts', 260);
 

@@ -9,7 +9,7 @@
  * (giấm pha loãng 0,1 M, pH 2,88, "giả định — cần xác nhận") + không đổi
  * cách tính pH, không đổi guard WF-15, không thêm 'vinegar' vào union TUB
  * ở types.ts:405. Màu giấy quỳ vẫn theo pH thật.
- * §2 khóa doc: bảng tổng giả định lab 33 mục (file riêng) + ma trận D-46 +
+ * §2 khóa doc: bảng tổng giả định lab 35 mục (file riêng) + ma trận D-46 +
  * 46/46 + E1 (dọn cụm số cũ) + E2 (đính chính số dòng doc V41) + E3
  * (tài liệu giáo viên header V41) + doc V38 §2 (assert phủ định) + GOAL.md
  * ("Vòng 1–41 + V43 (V42 đang chờ thiết kế)", backlog V43 → V42 → V44).
@@ -197,8 +197,8 @@ console.log('--- §2: Doc — bảng tổng giả định lab + D-46 + E1–E3 +
   // C. Bảng tổng giả định lab (file riêng).
   const lab = fs.readFileSync('docs/implementation/BANG_TONG_GIA_DINH_LAB.md', 'utf-8');
   const labRows = lab.split('\n').filter((l) => /^\| [0-9]+ \|/.test(l));
-  check(labRows.length === 33, 'Bảng tổng đủ 33 hàng #1–#33 (không phải 34)', `${labRows.length} hàng`);
-  check(lab.includes('33 mục, 0 mục đã xác nhận'), 'Bảng tổng ghi "33 mục, 0 mục đã xác nhận"');
+  check(labRows.length === 35, 'Bảng tổng đủ 35 hàng #1–#35 (33 gốc + #34/#35 V75–V76)', `${labRows.length} hàng`);
+  check(lab.includes('35 mục, 0 mục đã xác nhận'), 'Bảng tổng ghi "35 mục, 0 mục đã xác nhận"');
   check(lab.includes('đếm trùng #32'), 'Bảng tổng ghi rõ đính chính đếm (34 = đếm trùng #32)');
   check(
     lab.includes('phSetting = 2') && lab.includes('acid_strong'),
@@ -214,6 +214,10 @@ console.log('--- §2: Doc — bảng tổng giả định lab + D-46 + E1–E3 +
   );
   check(lab.includes('12,66'), 'Bảng tổng ghi chú limewater 12,00 thấp hơn ~12,66');
   check(lab.includes('| 33 |') && lab.includes('nồng độ mẫu WF-15 0,1 M'), 'Bảng tổng có hàng #33 (nồng độ mẫu WF-15 0,1 M)');
+  check(
+    lab.includes('| 34 |') && lab.includes('Hệ số lăn 5/7') && lab.includes('| 35 |') && lab.includes('Góc máng'),
+    'Bảng tổng có hàng #34 (hệ số lăn 5/7) + #35 (góc máng θ) — V75/V76',
+  );
   // D. Ma trận + D-46.
   const matrix = fs.readFileSync('docs/implementation/MA_TRAN_WF_TAY.md', 'utf-8');
   check(matrix.includes('| D-46 |'), 'Ma trận §4 có hàng D-46');
@@ -265,12 +269,14 @@ console.log('--- §2: Doc — bảng tổng giả định lab + D-46 + E1–E3 +
     '../goals/openlab-3d-v2-5-0-release-and-vercel-deployment/GOAL.md',
     'utf-8',
   );
-  check(goalMd.includes('cập nhật tới Vòng 42 + V43'), 'GOAL.md tiêu đề "cập nhật tới Vòng 42 + V43"');
+  // GOAL.md đã cập nhật qua V53+V54+V55 + đẩy V6–V55 (lúc chốt V55) — khóa cũ
+  // "tới Vòng 42 + V43" / "Đẩy Vòng 6–41 + V42 + V43" lỗi thời, cập nhật theo wording hiện hành.
+  check(goalMd.includes('cập nhật tới Vòng 53 + V54 + V55') && !goalMd.includes('cập nhật tới Vòng 42 + V43'), 'GOAL.md tiêu đề "cập nhật tới Vòng 53 + V54 + V55"');
   check(goalMd.includes('Vòng 1–41 + V42 + V43') && !goalMd.includes('Vòng 1–43'), 'GOAL.md "Vòng 1–41 + V42 + V43" (không viết "Vòng 1–43" trơn)');
   check(goalMd.includes('88/88') && !goalMd.includes('84/84'), 'GOAL.md "88/88"');
-  check(goalMd.includes('Đẩy Vòng 6–41 + V42 + V43'), 'GOAL.md "Đẩy Vòng 6–41 + V42 + V43"');
+  check(goalMd.includes('ĐẨY V6–V55') && !goalMd.includes('Đẩy Vòng 6–41 + V42 + V43'), 'GOAL.md "ĐẨY V6–V55 LÊN MAIN"');
   check(goalMd.includes('V43 vòng solver riêng') && goalMd.includes('V42 WF-05 bước 2'), 'GOAL.md backlog V43 → V42 → V44');
-  check(goalMd.includes('BANG_TONG_GIA_DINH_LAB'), 'GOAL.md ghi bảng tổng giả định lab 33 mục');
+  check(goalMd.includes('BANG_TONG_GIA_DINH_LAB'), 'GOAL.md ghi bảng tổng giả định lab 35 mục');
   check(goalMd.includes('46 mục'), 'GOAL.md bảng "chưa đo" chốt 46 mục');
 }
 
@@ -306,9 +312,10 @@ console.log('--- §3: Harness — script V40/V41/V39 đã cập nhật + hồi q
       const failCount = m ? Number(m[2]) : -1;
       check(failCount === 0, `Sub-run ${s.name}: exit 0 + FAILED == 0`, failCount < 0 ? 'không parse được tổng kết' : `${m![1]} PASSED, ${m![2]} FAILED`);
     } catch (e: any) {
+      // V80 2.1b: con thoát != 0 vẫn phán quyết theo số FAILED thật parse được.
       const out = (e.stdout ?? '') + (e.stderr ?? '');
       const m = [...out.matchAll(/(\d+) PASSED, (\d+) FAILED(?:, (\d+) SKIPPED)?/g)].pop() ?? [...out.matchAll(/(\d+) PASS, (\d+) FAIL/g)].pop() ?? null; // KT-13-S-4 (V44): như trên
-      check(false, `Sub-run ${s.name}: exit 0 + FAILED == 0`, m ? `${m[1]} PASSED, ${m[2]} FAILED` : 'exit != 0');
+      check(!!m && Number(m[2]) === 0, `Sub-run ${s.name}: FAILED == 0 (parse thật)`, m ? `${m[1]} PASSED, ${m[2]} FAILED (script exit != 0)` : `không parse được tổng kết (script exit != 0): ${out.slice(-200)}`);
     }
   }
 }

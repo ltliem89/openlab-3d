@@ -473,7 +473,23 @@ console.log('9. GĐ2: calibrateDepthReference + DepthTrustTracker + freezeZ');
   // Vòng 52: đĩa ma KHÔNG còn đặt từ điểm con trỏ tay (p.x) — đặt từ
   // ĐÍCH VẬT (tx/tz qua heldVisualTarget) lúc cầm, và từ điểm đáp dự
   // đoán (dropGhost.landing) lúc rơi; tay chỉ còn dẫn vật qua neo.
-  check('bóng đáp đặt từ đích vật (tx/tz) lúc cầm + điểm đáp (dropGhost.landing) lúc rơi, không từ điểm tay thô (V52)', viewport2.includes('handAvatar.ghostDisc.position.set(tx, BENCH_SURFACE_Y + 0.003, tz)') && viewport2.includes('handAvatar.ghostDisc.position.set(dropGhost.landing[0], BENCH_SURFACE_Y + 0.003, dropGhost.landing[2])') && !viewport2.includes('handAvatar.ghostDisc.position.set(p.x'));
+  // Vòng 58 đòn 1: cao độ đĩa qua handGhostDiscWorldY(landing[1]) thay
+  // cho mặt bàn cố định (BENCH_SURFACE_Y + 0.003) — check theo dạng code
+  // hiện tại: 2 lần position.set (nhánh cầm tx/tz qua handGhostLandingYM,
+  // nhánh rơi dropGhost.landing), không còn literal mặt bàn cố định.
+  const ghostSets = [...viewport2.matchAll(/handAvatar\.ghostDisc\.position\.set\(/g)].map((m) => viewport2.slice(m.index ?? 0, (m.index ?? 0) + 500));
+  check(
+    'bóng đáp đặt từ đích vật (tx/tz) lúc cầm + điểm đáp (dropGhost.landing) lúc rơi, không từ điểm tay thô (V52)',
+    ghostSets.length === 2 &&
+      ghostSets[0].includes('tx,') &&
+      ghostSets[0].includes('handGhostLandingYM({') &&
+      ghostSets[1].includes('dropGhost.landing[0]') &&
+      ghostSets[1].includes('handGhostDiscWorldY(dropGhost.landing[1], BENCH_SURFACE_Y)') &&
+      ghostSets[1].includes('dropGhost.landing[2]') &&
+      !viewport2.includes('handAvatar.ghostDisc.position.set(p.x') &&
+      !viewport2.includes('ghostDisc.position.set(tx, BENCH_SURFACE_Y + 0.003, tz)') &&
+      !viewport2.includes('ghostDisc.position.set(dropGhost.landing[0], BENCH_SURFACE_Y + 0.003, dropGhost.landing[2])'),
+  );
   const calibKeys = ['handCalibrate', 'handCalibrating', 'handCalibrated', 'handCalibHint', 'handCalibUnstable', 'handCalibLost'];
   for (const k of calibKeys) {
     check(`i18n key layout.${k} có ở cả vi + en`, vi2.includes(`${k}:`) && en2.includes(`${k}:`));

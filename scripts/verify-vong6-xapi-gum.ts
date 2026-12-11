@@ -10,7 +10,7 @@
  * có localStorage thật).
  */
 
-import { MOCK_EQUIPMENT_ASSETS } from '../src/data/mockCatalog';
+import { MOCK_EQUIPMENT_ASSETS } from '../src/data/catalogAssets';
 import { TT38_METROLOGY_CATALOG } from '../src/core-physics/IsoGUMMetrologyEngine';
 import {
   formatWithUncertainty,
@@ -251,8 +251,8 @@ check(
   pilotFormattedReading('OL3D-EQP-BAL-0001', { measuredMassG: 150, tareOffsetG: 25 })?.text,
 );
 
-console.log('\n(C) leastCount audit — catalog 53 asset');
-check('Catalog đủ 53 asset (Vòng 35 thêm SWT-0001)', MOCK_EQUIPMENT_ASSETS.length === 53, `got ${MOCK_EQUIPMENT_ASSETS.length}`);
+console.log('\n(C) leastCount audit — catalog 56 asset (V75 thêm 3 photogate)');
+check('Catalog đủ 56 asset (Vòng 35 thêm SWT-0001; V75 thêm 3 photogate)', MOCK_EQUIPMENT_ASSETS.length === 56, `got ${MOCK_EQUIPMENT_ASSETS.length}`);
 const measuring = MOCK_EQUIPMENT_ASSETS.filter((a) => a.measurementMetadata.isMeasuringInstrument === true);
 const nonMeasuring = MOCK_EQUIPMENT_ASSETS.filter((a) => a.measurementMetadata.isMeasuringInstrument === false);
 check(

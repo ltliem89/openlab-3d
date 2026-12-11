@@ -409,7 +409,23 @@ console.log('8. Dây nối viewport (tay ảo 2, zoom dolly, bóng đáp vẫn 1
   check('viewport chỉ có 1 cặp bóng đáp (ghostDisc ×6, ghostLine ×6 trong source)', viewport.split('ghostDisc').length - 1 === 6 && viewport.split('ghostLine').length - 1 === 6, `ghostDisc=${viewport.split('ghostDisc').length - 1}, ghostLine=${viewport.split('ghostLine').length - 1}`);
   // Vòng 52: đĩa ma đặt từ đích vật (tx/tz) lúc cầm + điểm đáp lúc rơi,
   // không còn đặt từ điểm con trỏ tay thô (p.x).
-  check('bóng đáp đặt từ đích vật (tx/tz) + điểm đáp lúc rơi, không từ điểm tay thô (V52)', viewport.includes('handAvatar.ghostDisc.position.set(tx, BENCH_SURFACE_Y + 0.003, tz)') && viewport.includes('handAvatar.ghostDisc.position.set(dropGhost.landing[0], BENCH_SURFACE_Y + 0.003, dropGhost.landing[2])') && !viewport.includes('handAvatar.ghostDisc.position.set(p.x'));
+  // Vòng 52: đĩa ma KHÔNG còn đặt từ điểm con trỏ tay (p.x) — đặt từ
+  // ĐÍCH VẬT (tx/tz) lúc cầm + điểm đáp (dropGhost.landing) lúc rơi.
+  // Vòng 58 đòn 1: cao độ đĩa qua handGhostDiscWorldY(landing[1]) thay
+  // cho mặt bàn cố định — check theo dạng code hiện tại.
+  const ghostSets = [...viewport.matchAll(/handAvatar\.ghostDisc\.position\.set\(/g)].map((m) => viewport.slice(m.index ?? 0, (m.index ?? 0) + 500));
+  check(
+    'bóng đáp đặt từ đích vật (tx/tz) + điểm đáp lúc rơi, không từ điểm tay thô (V52)',
+    ghostSets.length === 2 &&
+      ghostSets[0].includes('tx,') &&
+      ghostSets[0].includes('handGhostLandingYM({') &&
+      ghostSets[1].includes('dropGhost.landing[0]') &&
+      ghostSets[1].includes('handGhostDiscWorldY(dropGhost.landing[1], BENCH_SURFACE_Y)') &&
+      ghostSets[1].includes('dropGhost.landing[2]') &&
+      !viewport.includes('handAvatar.ghostDisc.position.set(p.x') &&
+      !viewport.includes('ghostDisc.position.set(tx, BENCH_SURFACE_Y + 0.003, tz)') &&
+      !viewport.includes('ghostDisc.position.set(dropGhost.landing[0], BENCH_SURFACE_Y + 0.003, dropGhost.landing[2])'),
+  );
   check('viewport vẫn có tay ảo 21 khớp + bóng đáp khi cao > 5 cm', viewport.includes('handAvatarRef') && viewport.includes('for (let i = 0; i < 21; i++)') && viewport.includes('heightM > 0.05'));
 }
 
@@ -433,7 +449,13 @@ console.log('10. Hồi quy GĐ1/GĐ2 (assert tĩnh)');
   check('panel KHÔNG dùng mapping cũ landmarkToBench', !panel.includes('landmarkToBench'));
   check('panel vẫn phát release kèm vận tốc tay', panel.includes('velocity: st.velocity.velocity()'));
   check("panel vẫn xử lý 'tracking-lost' + dừng controller", panel.includes("'tracking-lost'") && panel.includes('controller.stop()'));
-  check('panel vẫn có callback hạ cấp Vòng 16 (setStatus + comment)', panel.includes('setStatus(msg)') && panel.includes('Vòng 16 §6'));
+  // Callback hạ cấp Vòng 16 GIỮ LẠI CÓ CHỦ ĐÍCH (không phải sót chưa dọn):
+  // controller vẫn gọi onDegraded(kind) khi hạ cấp, panel hiện câu hạ cấp
+  // ở dòng trạng thái (setStatus(text), guard lastStatus) + nấc cuối
+  // ('ultra') hiện thêm toast "máy yếu" — xem HandCameraPanel :2332–2360
+  // (comment 'Vòng 16 §6', GĐ4). Check theo dạng hiện tại (kind-only,
+  // không còn setStatus(msg) dạng cũ).
+  check('panel vẫn có callback hạ cấp Vòng 16 (setStatus + comment)', panel.includes('setStatus(text)') && panel.includes('Vòng 16 §6') && panel.includes("layout.handDegradedCpu")); 
   check('panel vẫn dispatch hand-cursor mỗi khung', panel.includes("openlab:hand-cursor"));
   const ctrl = fs.readFileSync(new URL('../src/hand-tracking/HandTrackingController.ts', import.meta.url), 'utf8');
   check('controller vẫn có decideHandDegradation + inferenceSamples', ctrl.includes('decideHandDegradation(') && ctrl.includes('inferenceSamples.push('));

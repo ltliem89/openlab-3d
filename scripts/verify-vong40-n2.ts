@@ -264,11 +264,13 @@ console.log('--- §6: Dọn drift đánh số (mục D) ---');
     'utf-8',
   );
   // V41 (KT-08-S-1): GOAL.md cập nhật lên Vòng 41 lúc chốt vòng theo tiền lệ.
-  check(goalMd.includes('cập nhật tới Vòng 42') && !goalMd.includes('cập nhật tới Vòng 41'), 'GOAL.md tiêu đề lên Vòng 42 (chốt vòng)');
+  // GOAL.md đã cập nhật qua V53+V54+V55 + đẩy V6–V55 (lúc chốt V55) — khóa cũ
+  // "tới Vòng 42" / "Đẩy Vòng 6–41" lỗi thời, cập nhật theo wording hiện hành.
+  check(goalMd.includes('cập nhật tới Vòng 53 + V54 + V55') && !goalMd.includes('cập nhật tới Vòng 42'), 'GOAL.md tiêu đề lên Vòng 55 (đã đẩy V6–V55)');
   check(goalMd.includes('Vòng 1–41') && !goalMd.includes('Vòng 1–40'), 'GOAL.md "Vòng 1–41"');
   // V50 (KT-08-S-1): battery 88/88 sau khi thêm script verify-vong50-zoom.ts.
   check(goalMd.includes('88/88') && !goalMd.includes('84/84'), 'GOAL.md "88/88"');
-  check(goalMd.includes('Đẩy Vòng 6–41') && !goalMd.includes('Đẩy Vòng 6–40'), 'GOAL.md "Đẩy Vòng 6–41"');
+  check(goalMd.includes('ĐẨY V6–V55') && !goalMd.includes('Đẩy Vòng 6–41'), 'GOAL.md "ĐẨY V6–V55 LÊN MAIN"');
   check(goalMd.includes('Vòng 33–41') && !goalMd.includes('Vòng 33–40'), 'GOAL.md space "Vòng 33–41"');
   const roadmap = fs.readFileSync('docs/implementation/HAND_ROADMAP_IRONMAN.md', 'utf-8');
   check(roadmap.split('\n')[12]?.includes('Vòng 1–41') ?? false, 'Roadmap :13 "Vòng 1–41" (V41 C1)');
@@ -345,21 +347,25 @@ console.log('--- §7: Hồi quy sub-run (quy tắc harness: exit 0 + FAILED == 0
     { file: 'scripts/verify-vong39-wf04-chu.ts', name: 'Vòng 39 wf04-chu' },
   ];
   for (const s of subs) {
+    // V80 2.1b: phán quyết theo FAILED thật parse từ stdout (kể cả exit != 0).
+    let out = '';
+    let exitNote = '';
     try {
-      const out = execSync(`npx tsx ${s.file}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-      // Parse theo dòng tổng kết có neo "N PASSED, N FAILED[, N SKIPPED]"
-      // (lấy match cuối); riêng V15 dùng định dạng cũ "N PASS, N FAIL".
-      const matches = [...out.matchAll(/(\d+) PASSED, (\d+) FAILED(?:, (\d+) SKIPPED)?/g)];
-      let f = -1;
-      if (matches.length > 0) f = Number(matches[matches.length - 1][2]);
-      else {
-        const alt = [...out.matchAll(/(\d+) PASS, (\d+) FAIL/g)];
-        if (alt.length > 0) f = Number(alt[alt.length - 1][2]);
-      }
-      check(f === 0, `${s.name}: exit 0 + FAILED == 0`, `FAILED=${f}`);
-    } catch {
-      check(false, `${s.name}: exit 0`, 'script exit != 0');
+      out = execSync(`npx tsx ${s.file}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e: any) {
+      out = String(e.stdout ?? '') + String(e.stderr ?? '');
+      exitNote = ' (script exit != 0)';
     }
+    // Parse theo dòng tổng kết có neo "N PASSED, N FAILED[, N SKIPPED]"
+    // (lấy match cuối); riêng V15 dùng định dạng cũ "N PASS, N FAIL".
+    const matches = [...out.matchAll(/(\d+) PASSED, (\d+) FAILED(?:, (\d+) SKIPPED)?/g)];
+    let f = -1;
+    if (matches.length > 0) f = Number(matches[matches.length - 1][2]);
+    else {
+      const alt = [...out.matchAll(/(\d+) PASS, (\d+) FAIL/g)];
+      if (alt.length > 0) f = Number(alt[alt.length - 1][2]);
+    }
+    check(f === 0, `${s.name}: FAILED == 0 (parse thật)`, f >= 0 ? `FAILED=${f}${exitNote}` : `không parse được tổng kết${exitNote}: ${out.slice(-200)}`);
   }
 }
 

@@ -166,12 +166,18 @@ const fRes2 = FluidThermalSolver.solve({
   environment: { airTemperatureC: 25.0 },
   topology: { distanceToHeatSourceM: 0.05 },
 });
+// Lane 4 (2026-12-11): 62,88 °C là giá trị đúng theo mô hình tick đã
+// thống nhất ở V66 (QĐ-44, Phiên 22): P_hữu ích = 250·(1−0,05/0,10)²
+// = 62,5 W; T_dừng = 25 + 62,5/1,65 = 62,88 °C. Số 78,5 °C cũ là của
+// bộ hằng số solve() trước V66 (197,95 W / hA 1,85) — code FluidThermalSolver
+// cấm đổi hằng số để "khớp" số cũ, và V74 §1.20 khóa d = 5 cm → ≈62,9 °C
+// qua DeviceControlEngine. Re-baseline kỳ vọng theo thiết kế hiện hành.
 check(
   'INT-08',
   'FluidThermalSolver',
-  'Bát sứ đặt trên ngọn lửa đèn cồn (d = 5cm <= 10cm) -> Nhận nhiệt, T = 78.5°C',
-  fRes2.derived.isHeatingActive === true && fRes2.derived.temperatureC === 78.5,
-  'isHeating=true, T=78.5°C',
+  'Bát sứ đặt trên ngọn lửa đèn cồn (d = 5cm <= 10cm) -> Nhận nhiệt, T = 62.88°C (mô hình tick V66/QĐ-44)',
+  fRes2.derived.isHeatingActive === true && fRes2.derived.temperatureC === 62.88,
+  'isHeating=true, T=62.88°C',
   `isHeating=${fRes2.derived.isHeatingActive}, T=${fRes2.derived.temperatureC}°C`
 );
 
@@ -355,7 +361,10 @@ const mockInstancesWF01: SceneInstance[] = [
     visible: true,
     locked: false,
     labelVisible: true,
-    instanceState: { liquidLevelMl: 50.0 },
+    // Lane 4 (2026-12-11): cốc dock trên đĩa cân (attachmentSlot +
+    // attachedToInstanceId) — guard WF-01 s2 (V68 §2.3) và s3 (V71 H1)
+    // định nghĩa "đã đặt cốc lên đĩa" bằng dock, không chỉ bằng vị trí.
+    instanceState: { liquidLevelMl: 50.0, attachmentSlot: 'balance-pan', attachedToInstanceId: 'bal-1' },
   },
 ];
 

@@ -118,7 +118,7 @@ const cupPos = (r: SceneInstance[]) => r[0].transform.positionM;
 
 console.log('--- §0: số chân đế trong fixture khớp mockCatalog boundingBoxM ---');
 {
-  const cat = fs.readFileSync('src/data/mockCatalog.ts', 'utf8');
+  const cat = fs.readFileSync('src/data/catalogAssets.ts', 'utf8');
   const esc = (s: string) => s.replace(/\./g, '\\.');
   const hasBbox = (assetId: string, w: string, h: string, d: string) =>
     new RegExp(

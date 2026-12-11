@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getDeviceControlProfile } from '../src/device-control/DeviceControlProfilesData';
-import { MOCK_EQUIPMENT_ASSETS } from '../src/data/mockCatalog';
+import { MOCK_EQUIPMENT_ASSETS } from '../src/data/catalogAssets';
 import {
   buildProceduralEquipmentGroup,
   applyInstanceStateToObject3D,

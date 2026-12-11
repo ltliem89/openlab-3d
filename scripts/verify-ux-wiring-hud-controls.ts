@@ -74,17 +74,29 @@ const clickToConnect = labViewportCode.includes('Nhấp chuột vào chốt khi 
 check('UX-06', 'Click-to-Connect chạm vào chốt cắm ngay', 'Wiring', clickToConnect, 'Tự động nối dây khi chạm vào terminal');
 
 // CHECK 7: Bật nguồn là đèn sáng luôn (Lamp lit immediately upon PSU switch on)
-// (Vòng 17) Viết lại theo implementation Vòng 14 (1g): handler toggle-psu-power
-// (LabViewport3D.tsx:8860-8890) bật nguồn thì cắm sẵn cả 2 dây đèn vào scene.circuitWires
-// (plugLampWire('pos') + plugLampWire('neg')) rồi đặt isLampLit: willLight với
-// willLight = nextOn && wiresClosed && psuV >= 2.5. KHÔNG khôi phục
-// wirePosConnected/nextCablesPlugged — code cũ đã xóa có chủ ý ở Vòng 14.
-const psuLightsLamp = labViewportCode.includes('BẬT NGUỒN LÀ ĐÈN SÁNG LUÔN') &&
-  labViewportCode.includes("plugLampWire('pos')") &&
-  labViewportCode.includes("plugLampWire('neg')") &&
-  labViewportCode.includes('isLampLit: willLight') &&
-  labViewportCode.includes('wiresClosed && psuV >= 2.5');
-check('UX-07', 'Bật nguồn đèn sáng ngay tức thì', 'Power Linkage', psuLightsLamp, 'PSU on -> tự cắm 2 dây vào circuitWires -> đèn sáng khi wiresClosed && psuV >= 2.5');
+// (Lane 4, 2026-12-11) Viết lại theo implementation Vòng 66 (C2, QĐ-29):
+// V14 (1g) ghi isLampLit trực tiếp trong handler (isLampLit: willLight,
+// willLight = nextOn && wiresClosed && psuV >= 2.5) đã được thay bằng
+// reconcile quyết sáng/tắt từ solveWiredCircuit — handler không ghi
+// isLampLit nữa (xem comment V66 tại handler + App.tsx:1596). Hành vi
+// giữ nguyên, nay qua 2 chặng: (a) handler toggle-psu-power cắm sẵn cả
+// 2 dây đèn vào scene.circuitWires (plugLampWire pos+neg); (b) reconcile
+// tính isLampLit = lampVoltageV >= 2.5 && công tắc đèn bật rồi ghi lên
+// đèn OLP (App.tsx:1596 + :1945). Ngưỡng 2.5 V khóa tại AssemblySystem.
+const psuHandlerStart = labViewportCode.indexOf("if (tappedOpticalAction === 'toggle-psu-power')");
+const psuHandlerEnd = labViewportCode.indexOf("} else if (tappedOpticalAction === 'cycle-psu-voltage')", psuHandlerStart);
+const psuHandlerBlock = psuHandlerStart >= 0 && psuHandlerEnd > psuHandlerStart
+  ? labViewportCode.slice(psuHandlerStart, psuHandlerEnd)
+  : '';
+const appCode = fs.readFileSync(path.resolve('src/App.tsx'), 'utf-8');
+const assemblyCode = fs.readFileSync(path.resolve('src/three-runtime/AssemblySystem.ts'), 'utf-8');
+const psuLightsLamp =
+  psuHandlerBlock.includes("plugLampWire('pos')") &&
+  psuHandlerBlock.includes("plugLampWire('neg')") &&
+  !psuHandlerBlock.includes('isLampLit:') &&
+  appCode.includes('wiredState.lampVoltageV >= LAMP_IGNITION_THRESHOLD_VOLTAGE_V && isLampSwitchOn') &&
+  assemblyCode.includes('LAMP_IGNITION_THRESHOLD_VOLTAGE_V = 2.5');
+check('UX-07', 'Bật nguồn đèn sáng ngay tức thì', 'Power Linkage', psuLightsLamp, 'PSU on -> tự cắm 2 dây vào circuitWires -> reconcile sáng đèn khi lampVoltageV >= 2.5 (V66 C2)');
 
 // CHECK 8: Lamp knob hitbox separated from terminals (radius <= 0.025m)
 const knobHitboxSeparated = labModelsCode.includes('SphereGeometry(0.024, 12, 12)') &&

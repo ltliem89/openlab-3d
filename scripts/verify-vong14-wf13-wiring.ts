@@ -1,7 +1,11 @@
 /**
  * Vòng 14 (1a–1f) — Kiểm định mạch 2 bóng qua solveWiredCircuit:
  * bảng terminal SOC/OLP + branches/wiredTopology + guard WF-13 mới
- * + khóa tĩnh (không còn toggle circuitTopology / solver cũ trong src/).
+ * + khóa tĩnh (không còn solver cũ trong src/).
+ * Vòng 66 (C2, QĐ-29) dùng lại tên 'circuitTopology' CÓ CHỦ Ý: BIẾN CỤC BỘ
+ * trong DeviceControlInspector giữ object topology nạp trạng thái dây thật
+ * (circuit* từ reconcile) rồi truyền vào deviceControlEngine.evaluateOutputs
+ * — không phải toggle cũ của V14. Khóa dưới đây khóa đúng 1 điểm dùng đó.
  * Chạy: npx tsx scripts/verify-vong14-wf13-wiring.ts
  *
  * Lưu ý: isCircuitClosed/currentA là dòng backbone WF-12 (PSU+→RHE→RES→PSU−)
@@ -306,8 +310,15 @@ function srcFiles(dir: string): string[] {
   return out;
 }
 const allSrc = srcFiles('src');
-const hasTopologyToggle = allSrc.some((f) => fs.readFileSync(f, 'utf8').includes('circuitTopology'));
-check("chuỗi 'circuitTopology' không còn trong src/", hasTopologyToggle, false);
+const topoFiles = allSrc.filter((f) => fs.readFileSync(f, 'utf8').includes('circuitTopology'));
+check("V66: chuỗi 'circuitTopology' chỉ còn ở đúng 1 file (DeviceControlInspector.tsx — biến cục bộ, không phải toggle)",
+  topoFiles.length === 1 && topoFiles[0] === 'src/components/panels/DeviceControlInspector.tsx', true, topoFiles.join(', '));
+const dciSrc = fs.readFileSync('src/components/panels/DeviceControlInspector.tsx', 'utf8');
+check("V66: inspector xây 'circuitTopology' từ circuitIsClosed/circuitLampConnected (trạng thái dây thật)",
+  dciSrc.includes('const circuitTopology = hasCircuitState') &&
+    dciSrc.includes('isCablesConnected: currentState.circuitLampConnected === true'), true);
+check("V66: 'circuitTopology' được truyền vào deviceControlEngine.evaluateOutputs",
+  dciSrc.includes('deviceControlEngine.evaluateOutputs(') && dciSrc.includes('topology,'), true);
 const stripComments = (t: string): string =>
   t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
 const hasOldSolverCall = allSrc.some((f) => {

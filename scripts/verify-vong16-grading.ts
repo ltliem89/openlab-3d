@@ -101,7 +101,15 @@ assert(modalSrc.includes("t('grade.referenceNote')"), 'modal ghi "điểm tham k
 assert(modalSrc.includes("t('grade.rubricApproved')"), 'modal gắn cờ "rubric đã duyệt ngày 27/11/2026"');
 assert(!modalSrc.includes("t('grade.rubricPending')"), 'modal KHÔNG còn cờ "rubric chờ duyệt" (Vòng 24)');
 assert(modalSrc.includes('window.print()'), 'nút in dùng window.print()');
-assert(modalSrc.includes('gradeWorkflowFromLogs'), 'modal chấm bằng gradeWorkflowFromLogs');
+assert(modalSrc.includes('gradeAttemptFromAccumulator'), 'modal chấm bằng gradeAttemptFromAccumulator (V70 D2/D3 — chấm theo lần thử từ gradeAccumulator, không còn cửa sổ log 50 mục)');
+assert(
+  modalSrc.includes('attempts: AttemptAcc[]') && modalSrc.includes("attempts.find((a) => a.attemptIndex === selectedAttemptIndex)"),
+  'modal nhận attempts (lịch sử lần thử) thay vì đọc log trực tiếp (V70)',
+);
+assert(
+  read('src/packaging/autoGrader.ts').includes('export function gradeWorkflowFromLogs'),
+  'gradeWorkflowFromLogs vẫn giữ nguyên chữ ký cho hồi quy + đường xAPI (V70 giữ lại, không xóa)',
+);
 assert(
   !modalSrc.includes("from 'jspdf'") && !modalSrc.includes('new jsPDF') && !modalSrc.includes("import('jspdf')"),
   'modal KHÔNG import/dùng jsPDF (chỉ nhắc tên trong comment thiết kế)',

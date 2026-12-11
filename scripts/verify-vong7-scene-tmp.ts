@@ -396,32 +396,42 @@ console.log('\n(B6) Câu hint ρ (getARNeuralRecommendation)');
 {
   const RHO_SENTENCE =
     'Ống đong đang quyết định sai số của em: ±1 ml trên 24,5 ml (≈5,8%) áp đảo cân ±0,03 g trên 66,25 g (≈0,05%) — muốn ρ chính xác hơn, hãy đọc mực nước thật ngang tầm mắt, mắt ngang đáy mặt cong.';
+  // Lane 4 (2026-12-11): fixture "passing" mô hình đúng trạng thái đã
+  // trừ bì + đã rót theo hợp đồng guard hiện hành (V68 §2.3 dock đĩa,
+  // V71 H1 s3 cần cốc trên đĩa, V71 §2.2 s4 cần stamp tare + delta rót):
+  // cốc dock trên đĩa, tareLiquidLevelMl = 30 ml lúc trừ bì,
+  // baseLiquidLevelMl = 50 ml sau rót (delta 20 ml ≥ 15), tịnh
+  // 100 − 85 = 15 g ≥ 15 g. Fixture cũ (không dock, không stamp) kẹt ở
+  // bước 2 từ khi guard đổi sang dock — không phải lỗi máy bước.
   const passing = [
     mkInst({
       instanceId: 't-bal',
       assetId: 'OL3D-EQP-BAL-0001',
       parentZone: 'bench-scale',
-      instanceState: { isPoweredOn: true, measuredMassG: 100, tareOffsetG: 85 },
+      instanceState: { isPoweredOn: true, measuredMassG: 100, tareOffsetG: 85, tareLiquidLevelMl: 30 },
     }),
     mkInst({
       instanceId: 't-bkr',
       assetId: 'OL3D-EQP-BKR-0001',
       parentZone: 'bench-main',
-      instanceState: { liquidLevelMl: 50 },
+      instanceState: { liquidLevelMl: 50, baseLiquidLevelMl: 50, attachmentSlot: 'balance-pan', attachedToInstanceId: 't-bal' },
     }),
   ];
+  // Kẹt ở bước 4 vì chưa rót sau khi trừ bì: cốc đã dock, đã tare ở
+  // mực 50 ml, mực hiện tại vẫn 50 ml (delta 0 < 15) → guard s4b, hint
+  // gốc "Cầm bình nước rót vào cốc đang trên cân" + câu ρ.
   const failingStep4 = [
     mkInst({
       instanceId: 't-bal',
       assetId: 'OL3D-EQP-BAL-0001',
       parentZone: 'bench-scale',
-      instanceState: { isPoweredOn: true, measuredMassG: 0, tareOffsetG: 0 },
+      instanceState: { isPoweredOn: true, measuredMassG: 96, tareOffsetG: 96, tareLiquidLevelMl: 50 },
     }),
     mkInst({
       instanceId: 't-bkr',
       assetId: 'OL3D-EQP-BKR-0001',
       parentZone: 'bench-main',
-      instanceState: { liquidLevelMl: 0 },
+      instanceState: { liquidLevelMl: 50, baseLiquidLevelMl: 50, attachmentSlot: 'balance-pan', attachedToInstanceId: 't-bal' },
     }),
   ];
   const engine = experimentWorkflowEngine;

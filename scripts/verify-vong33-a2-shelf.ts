@@ -58,6 +58,7 @@ import type {
   HandSessionEffect,
   HandSessionState,
 } from '../src/hand-tracking/handSession';
+import { STRINGS_VI } from '../src/i18n/vi';
 import type { BenchPoint } from '../src/hand-tracking/handMath';
 import type { HandEvent } from '../src/components/hand-tracking/HandCameraPanel';
 import type { AssetDefinition, SceneInstance } from '../src/domain/types';
@@ -144,7 +145,16 @@ function mkCtx(
     resolveArchetype: (inst) => ARCHETYPE[inst.assetId],
     resolveFootprint: undefined,
     selectedInstanceId: null,
-    translateFn: (key, params) => `${key}:${JSON.stringify(params ?? {})}`,
+    // translateFn DỊCH THẬT qua STRINGS_VI (như translate() của App) thay
+    // vì trả key thô — check notify assert câu tiếng Việt thật
+    // ('Tay chưa chạm thiết bị nào…'); key lạ thì trả key (fallback).
+    translateFn: (key, params) => {
+      let cur: unknown = STRINGS_VI;
+      for (const p of key.split('.')) cur = (cur as Record<string, unknown> | undefined)?.[p];
+      let s = typeof cur === 'string' ? cur : key;
+      if (params) for (const [k, v] of Object.entries(params)) s = s.replaceAll(`{${k}}`, String(v));
+      return s;
+    },
     displayNameOf: (id) => id ?? '',
     ...extra,
   };
@@ -548,7 +558,7 @@ console.log('--- §8: Hồi quy — chạy lại các suite liên quan, số cũ
     { file: 'scripts/verify-vong27-hand-two.ts', expected: 114, name: 'Vòng 27 hand-two' },
     { file: 'scripts/verify-vong28-hand-perf.ts', expected: 69, name: 'Vòng 28 hand-perf' },
     { file: 'scripts/verify-vong29-hand-drop-landing.ts', expected: 92, name: 'Vòng 29 hand-drop-landing' },
-    { file: 'scripts/verify-hand-tracking.ts', expected: 31, name: 'hand-tracking' },
+    { file: 'scripts/verify-hand-tracking.ts', expected: 33, name: 'hand-tracking' }, // Lane 1 sửa crash isTap: script nay 33 check, 33/0 — kỳ vọng cũ 31 lỗi thời
     { file: 'scripts/verify-vong16-hand-cylinder-drop.ts', expected: 50, name: 'Vòng 16 cylinder-drop' },
     { file: 'scripts/verify-vong16-hand-hardening.ts', expected: 30, name: 'Vòng 16 hand-hardening' },
   ];

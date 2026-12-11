@@ -73,7 +73,7 @@ import {
   buildProceduralEquipmentGroup,
   applyInstanceStateToObject3D,
 } from '../src/three-runtime/ProceduralLabModels';
-import { MOCK_EQUIPMENT_ASSETS } from '../src/data/mockCatalog';
+import { MOCK_EQUIPMENT_ASSETS } from '../src/data/catalogAssets';
 
 interface ScenarioResult {
   code: string;

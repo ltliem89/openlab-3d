@@ -59,7 +59,7 @@
 import * as fs from 'node:fs';
 import { execSync } from 'node:child_process';
 import { EXPERIMENT_WORKFLOWS } from '../src/experiments';
-import { MOCK_EQUIPMENT_ASSETS } from '../src/data/mockCatalog';
+import { MOCK_EQUIPMENT_ASSETS } from '../src/data/catalogAssets';
 import { translate, ensureViTableLoaded, ensureEnTableLoaded } from '../src/i18n/LanguageContext';
 import { STRINGS_VI } from '../src/i18n/vi';
 import { STRINGS_EN } from '../src/i18n/en';
@@ -80,9 +80,13 @@ function check(name: string, ok: boolean, extra = ''): void {
 }
 
 const wfSrc = fs.readFileSync('src/experiments/ExperimentWorkflows.ts', 'utf-8');
+// V62: guard bước 1 WF-11 dời các điều kiện stack (kèm === 'OL3D-EQP-GRD-0001')
+// sang predicate dùng chung src/experiments/wf11HeatingStack.ts — quét dead-asset
+// phải đếm hợp cả 2 file, nếu không GRD-0001 biến mất khỏi quét (V35 FAIL giả).
+const wf11StackSrc = fs.readFileSync('src/experiments/wf11HeatingStack.ts', 'utf-8');
 const viSrc = fs.readFileSync('src/i18n/vi.ts', 'utf-8');
 const enSrc = fs.readFileSync('src/i18n/en.ts', 'utf-8');
-const catalogSrc = fs.readFileSync('src/data/mockCatalog.ts', 'utf-8');
+const catalogSrc = fs.readFileSync('src/data/catalogAssets.ts', 'utf-8');
 const appSrc = fs.readFileSync('src/App.tsx', 'utf-8');
 const vpSrc = fs.readFileSync('src/three-runtime/LabViewport3D.tsx', 'utf-8');
 const modelsSrc = fs.readFileSync('src/three-runtime/ProceduralLabModels.ts', 'utf-8');
@@ -123,21 +127,21 @@ const wf05Block = wfSrc.slice(wf05Start, wf05End);
 // ---------------------------------------------------------------- §0 quét dead-asset
 console.log('--- §0 Quét dead-asset toàn bộ guard (tái dùng V34) ---');
 const catalogIds = new Set(MOCK_EQUIPMENT_ASSETS.map((a) => a.assetId));
-check('catalog có 53 assetId riêng biệt (52 trước V35 + SWT-0001 mới)', catalogIds.size === 53, `got ${catalogIds.size}`);
+check('catalog có 56 assetId riêng biệt (53 trước V75 + TRK-0001/PHO-0001/PHO-0002 mới của Vòng 75)', catalogIds.size === 56, `got ${catalogIds.size}`);
 const includesPatterns = [...new Set([...wfSrc.matchAll(/includes\('([^']+)'\)/g)].map((m) => m[1]))].sort();
-check('ExperimentWorkflows.ts có 18 mẫu includes() riêng biệt (27 trước V35 − 8 mẫu WF-05 chuyển sang ===)', includesPatterns.length === 18, `got ${includesPatterns.length}: ${includesPatterns.join(',')}`);
+check('ExperimentWorkflows.ts có 16 mẫu includes() riêng biệt (18 trước V76 − TMR/TIM của guard STW cũ đã gỡ ở V76)', includesPatterns.length === 16, `got ${includesPatterns.length}: ${includesPatterns.join(',')}`);
 const deadPatterns = includesPatterns.filter((p) => ![...catalogIds].some((id) => id.includes(p)));
-const EXPECTED_DEAD = ['GAT', 'OVR', 'PHO', 'RAL', 'SPG', 'TIM', 'TMR', 'TRK'];
+const EXPECTED_DEAD = ['GAT', 'OVR', 'RAL', 'SPG']; // V76: TMR/TIM hết dùng khi guard STW cũ bị gỡ — cùng phương án A như V34
 check(
-  '8 mẫu includes() chết — đúng tập đã biết, không thêm không bớt',
-  deadPatterns.length === 8 && EXPECTED_DEAD.every((d) => deadPatterns.includes(d)),
+  '4 mẫu includes() chết — đúng tập đã biết, không thêm không bớt (Vòng 76: TMR/TIM hết dùng khi guard STW cũ bị gỡ)',
+  deadPatterns.length === 4 && EXPECTED_DEAD.every((d) => deadPatterns.includes(d)),
   `got ${deadPatterns.length}: ${deadPatterns.join(',')}`,
 );
 check('SWT/KEY/AMM/MET/BAT/LMP/VMT/SOC/VOL hết chết sau V35', !['SWT', 'KEY', 'AMM', 'MET', 'BAT', 'LMP', 'VMT', 'SOC', 'VOL'].some((d) => deadPatterns.includes(d)), deadPatterns.join(','));
 const ovrLines = wfSrc.split('\n').filter((l) => l.includes('OVR'));
 check("mẫu 'OVR' chỉ xuất hiện trong 1 dòng comment (tripwire theo thiết kế)", ovrLines.length === 1 && ovrLines[0].trim().startsWith('//'), ovrLines.join(' | '));
-const eqChecks = [...new Set([...wfSrc.matchAll(/=== '(OL3D-[^']+)'/g)].map((m) => m[1]))].sort();
-check("30 check === 'OL3D-…' riêng biệt (29 trước V35 + 1 check SWT-0001 mới)", eqChecks.length === 30, `got ${eqChecks.length}`);
+const eqChecks = [...new Set([...(wfSrc + wf11StackSrc).matchAll(/=== '(OL3D-[^']+)'/g)].map((m) => m[1]))].sort();
+check("30 check === 'OL3D-…' riêng biệt (29 trong ExperimentWorkflows.ts + GRD-0001 trong wf11HeatingStack.ts từ V62; 29 trước V35 + 1 check SWT-0001 mới)", eqChecks.length === 30, `got ${eqChecks.length}`);
 check("mọi check === 'OL3D-…' đều tồn tại trong catalog", eqChecks.every((id) => catalogIds.has(id)), eqChecks.filter((id) => !catalogIds.has(id)).join(',') || 'ok');
 check("WF-05 dùng === 'OL3D-EQP-SWT-0001' (không còn includes SWT/KEY)", wfSrc.includes("i.assetId === 'OL3D-EQP-SWT-0001'") && !wf05Block.includes("includes('SWT')") && !wf05Block.includes("includes('KEY')"), '');
 check("WF-05 dùng === cho AMP/VOL/SOC/PSU", ["i.assetId === 'OL3D-EQP-AMP-0001'", "i.assetId === 'OL3D-EQP-VOL-0001'", "i.assetId === 'OL3D-EQP-SOC-0001'", "i.assetId === 'OL3D-EQP-PSU-0001'"].every((s) => wfSrc.includes(s)), '');
@@ -268,28 +272,46 @@ check("nút công tắc dùng t('vp.u.switchClose')/t('vp.u.switchOpen')", vpSrc
 // ---------------------------------------------------------------- §8 hồi quy
 console.log('\n--- §8 Hồi quy: V34 / V15 / V32 / V33 / i18n ---');
 for (const s of [
-  { name: 'verify-vong34-wf04-honest', file: 'scripts/verify-vong34-wf04-honest.ts', expected: 89 },
-  { name: 'verify-vong15-gum-remaining', file: 'scripts/verify-vong15-gum-remaining.ts', expected: 82 },
+  { name: 'verify-vong34-wf04-honest', file: 'scripts/verify-vong34-wf04-honest.ts', expected: 83 },
+  { name: 'verify-vong15-gum-remaining', file: 'scripts/verify-vong15-gum-remaining.ts', expected: 83 },
   { name: 'verify-vong32-rotate-race', file: 'scripts/verify-vong32-rotate-race.ts', expected: 89 },
   { name: 'verify-vong33-a2-shelf', file: 'scripts/verify-vong33-a2-shelf.ts', expected: 77 },
 ] as const) {
+  // V80 2.1b: phán quyết theo số PASS/FAIL thật parse từ stdout của script con
+  // (kể cả khi con thoát != 0) — con tự PASS (0 FAILED) thì cha không FAIL
+  // vì exit-code; không parse được tổng kết (crash/thiếu file) mới FAIL kèm đuôi output.
+  let out = '';
+  let exitNote = '';
   try {
-    const out = execSync(`npx tsx ${s.file}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    const matches = [...out.matchAll(/(\d+) PASSED, (\d+) FAILED/g)];
-    const m = matches.length > 0 ? matches[matches.length - 1] : null;
-    const n = m ? Number(m[1]) : -1;
-    const f = m ? Number(m[2]) : -1;
-    check(`${s.name}: ${s.expected} PASSED, 0 FAILED`, n === s.expected && f === 0, `được ${n} PASSED, ${f} FAILED`);
-  } catch {
-    check(`${s.name}: exit 0 + ${s.expected} PASSED`, false, 'script exit != 0');
+    out = execSync(`npx tsx ${s.file}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (e: any) {
+    out = String(e.stdout ?? '') + String(e.stderr ?? '');
+    exitNote = ' (script exit != 0)';
   }
+  const matches = [...out.matchAll(/(\d+) PASSED, (\d+) FAILED/g)];
+  const altMatches = [...out.matchAll(/(\d+) PASS, (\d+) FAIL/g)];
+  const m = matches.length > 0 ? matches[matches.length - 1] : altMatches.length > 0 ? altMatches[altMatches.length - 1] : null;
+  const n = m ? Number(m[1]) : -1;
+  const f = m ? Number(m[2]) : -1;
+  check(
+    `${s.name}: ${s.expected} PASSED, 0 FAILED`,
+    n === s.expected && f === 0,
+    m ? `được ${n} PASSED, ${f} FAILED${exitNote}` : `không parse được tổng kết${exitNote}: ${out.slice(-200)}`,
+  );
 }
+let i18nOut = '';
+let i18nExitNote = '';
 try {
-  const out = execSync('npx tsx scripts/verify-i18n.ts', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  const m = out.match(/(\d+) PASSED, (\d+) FAILED, (\d+) SKIPPED/);
-  check('verify-i18n: 260 PASSED / 0 FAILED / 1 SKIP', !!m && Number(m[1]) === 260 && Number(m[2]) === 0 && Number(m[3]) === 1, m ? m[0] : 'không parse được tổng kết');
-} catch {
-  check('verify-i18n: exit 0 + 260 PASSED', false, 'script exit != 0');
+  i18nOut = execSync('npx tsx scripts/verify-i18n.ts', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+} catch (e: any) {
+  i18nOut = String(e.stdout ?? '') + String(e.stderr ?? '');
+  i18nExitNote = ' (script exit != 0)';
+}
+{
+  const m = i18nOut.match(/(\d+) PASSED, (\d+) FAILED, (\d+) SKIPPED/);
+  // i18n nay 260/0/1 (lane 5 sửa xong 2 FAIL (I)+(N6) ngày 2026-12-11;
+  // kỳ vọng cũ 258/2/1 lỗi thời — xem verify-i18n.ts).
+  check('verify-i18n: 260 PASSED / 0 FAILED / 1 SKIP', !!m && Number(m[1]) === 260 && Number(m[2]) === 0 && Number(m[3]) === 1, m ? `${m[0]}${i18nExitNote}` : `không parse được tổng kết${i18nExitNote}: ${i18nOut.slice(-200)}`);
 }
 
 // ---------------------------------------------------------------- §9 doc bắt buộc

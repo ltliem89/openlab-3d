@@ -370,8 +370,8 @@ async function main() {
     'utf-8',
   );
   check(
-    goal.includes('script verify V43 85 PASSED'),
-    'GOAL.md khóa "script verify V43 85 PASSED" (KT-13-S-2)',
+    goal.includes('script verify V43 86 PASSED'),
+    'GOAL.md khóa "script verify V43 86 PASSED" (KT-13-S-2)',
   );
 
   // ── §3: Harness — V43 script đã sửa (KT-13-S-1, KT-13-S-4) + sub-run ────
@@ -420,10 +420,11 @@ async function main() {
     } catch (e: any) {
       const out = (e.stdout ?? '') + (e.stderr ?? '');
       const sum = parseSummary(out);
+      // V80 2.1b: con thoát != 0 vẫn phán quyết theo số FAILED thật parse được.
       check(
-        false,
-        `Sub-run ${s.name}: exit 0 + FAILED == 0`,
-        sum ? `${sum.passed} PASSED, ${sum.failed} FAILED` : 'exit != 0',
+        sum !== null && sum.failed === 0,
+        `Sub-run ${s.name}: FAILED == 0 (parse thật)`,
+        sum ? `${sum.passed} PASSED, ${sum.failed} FAILED (script exit != 0)` : `không parse được tổng kết (script exit != 0): ${out.slice(-200)}`,
       );
     }
   }
@@ -462,9 +463,9 @@ async function main() {
   const roadmap = fs.readFileSync('docs/implementation/HAND_ROADMAP_IRONMAN.md', 'utf-8');
   check(
     roadmap.includes('88/88') &&
-      roadmap.includes('1.015.417 B') &&
+      roadmap.includes('792.532 B') &&
       roadmap.includes('(v2.5.0 + Vòng 1–41 + V42 + V43 + V44 + V45 + V46 + V47 + V48 + V49 + V50 + V51 + V52 + GĐ1–GĐ5'),
-    'V42: roadmap battery 88/88 + chunk 1.015.417 B + V42 trong ngoặc :4',
+    'V42: roadmap battery 88/88 + chunk 792.532 B + V42 trong ngoặc :4',
   );
   check(
     doc43.includes(':192–194') && !doc43.includes(':193–195'),

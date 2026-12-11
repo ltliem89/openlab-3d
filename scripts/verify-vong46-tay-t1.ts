@@ -117,10 +117,11 @@ function runScript(cmd: string, passedWant: number): void {
     // con fail thật sẽ chỉ hiện "exit != 0" và mất dấu vết chẩn đoán.
     const out = (e.stdout ?? '') + (e.stderr ?? '');
     const s = parseSummary(out);
+    // V80 2.1b: con thoát != 0 vẫn phán quyết theo số thật parse được.
     check(
-      false,
+      !!s && s.passed === passedWant && s.failed === 0,
       `sub-run ${cmd} → ${passedWant}/0`,
-      s ? `${s.passed}/${s.failed} (script exit != 0)` : 'script exit != 0 (không parse được tổng kết)',
+      s ? `${s.passed}/${s.failed} (script exit != 0)` : `không parse được tổng kết (script exit != 0): ${out.slice(-200)}`,
     );
   }
 }
@@ -564,7 +565,7 @@ async function main() {
   console.log('--- §6: Hồi quy sub-run ---');
   runScript('npx tsx scripts/verify-vong45-rotate-toast.ts', 81);
   runScript('npx tsx scripts/verify-vong44-phm.ts', 66);
-  runScript('npx tsx scripts/verify-vong43-solver.ts', 85);
+  runScript('npx tsx scripts/verify-vong43-solver.ts', 86);
   runScript('npx tsx scripts/verify-i18n.ts', 260);
 
   // ── §7: Doc V46 + GOAL/roadmap + ma trận ────────────────────────────────
@@ -587,10 +588,10 @@ async function main() {
       'GOAL.md có tiêu đề trạng thái V47',
     );
     check(goal.includes('88/88'), 'GOAL.md battery 88/88');
-    check(goal.includes('1.015.417 B'), 'GOAL.md chunk 1.015.417 B');
+    check(goal.includes('792.532 B'), 'GOAL.md chunk 792.532 B');
     const roadmap = fs.readFileSync('docs/implementation/HAND_ROADMAP_IRONMAN.md', 'utf-8');
     check(roadmap.includes('88/88'), 'Roadmap battery 88/88');
-    check(roadmap.includes('1.015.417 B'), 'Roadmap chunk 1.015.417 B');
+    check(roadmap.includes('792.532 B'), 'Roadmap chunk 792.532 B');
     check(
       roadmap.includes('đang chụm hoặc đang cầm'),
       'Roadmap :37 luật màu mới (cam = đang chụm hoặc đang cầm)',

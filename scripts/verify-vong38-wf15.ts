@@ -93,21 +93,26 @@ console.log('--- §2: Probe chạy thật — guard b.1/b.3 + solver pH + reason
   check('b.1: thiếu trung tính → fail s1c', b1NoNeutral.isPassed === false && b1NoNeutral.reasonKey === 'guard.wf15.s1c');
 
   // Guard b.3 — preset 2,90, nhãn đã là CH₃COOH.
+  // Vòng 71 §2.6 (Q2 KÝ (b) đk (2)): s3 kiểm tra lại bước 1 — fixture phải
+  // đủ 3 ống mẫu trước khi tới s3b/s3c/s3d/s3e; thiếu ống → fail s3g.
+  const threeTubes = [tube(2.9), tube(7.0), tube(11.5)];
   const b3NoPhm = s3.validationGuard([]);
   check('b.3: thiếu PHM → fail s3a', b3NoPhm.isPassed === false && b3NoPhm.reasonKey === 'guard.wf15.s3a');
-  const b3WrongMode = s3.validationGuard([phm('voltage', 2.9)]);
+  const b3NoTubes = s3.validationGuard([phm('pH', 2.9)]);
+  check('b.3: PHM pH 2.9 nhưng thiếu 3 ống mẫu → fail s3g (V71 §2.6)', b3NoTubes.isPassed === false && b3NoTubes.reasonKey === 'guard.wf15.s3g');
+  const b3WrongMode = s3.validationGuard([phm('voltage', 2.9), ...threeTubes]);
   check("b.3: mode khác 'pH' → fail s3b", b3WrongMode.isPassed === false && b3WrongMode.reasonKey === 'guard.wf15.s3b');
-  const b3NoValue = s3.validationGuard([phm('pH')]);
+  const b3NoValue = s3.validationGuard([phm('pH'), ...threeTubes]);
   check('b.3: chưa có số đọc → fail s3c', b3NoValue.isPassed === false && b3NoValue.reasonKey === 'guard.wf15.s3c');
-  const b3Ok = s3.validationGuard([phm('pH', 2.9)]);
+  const b3Ok = s3.validationGuard([phm('pH', 2.9), ...threeTubes]);
   check(
     "b.3: PHM pH 2.9 → pass s3e, nhãn 'Axit CH₃COOH'",
     b3Ok.isPassed === true && b3Ok.reasonKey === 'guard.wf15.s3e' && b3Ok.reasonVi.includes('Axit CH₃COOH'),
     b3Ok.reasonVi,
   );
-  const b3Near = s3.validationGuard([phm('pH', 2.88)]);
+  const b3Near = s3.validationGuard([phm('pH', 2.88), ...threeTubes]);
   check('b.3: PHM pH 2.88 → pass (trong ±0,05)', b3Near.isPassed === true);
-  const b3Far = s3.validationGuard([phm('pH', 3.5)]);
+  const b3Far = s3.validationGuard([phm('pH', 3.5), ...threeTubes]);
   check('b.3: PHM pH 3.5 → fail s3d', b3Far.isPassed === false && b3Far.reasonKey === 'guard.wf15.s3d');
 
   // Solver — pH CH₃COOH 0,1 M ≈ 2,88, trong dung sai ±0,05 của preset 2,90.

@@ -165,7 +165,7 @@ const handLanding = (
 
 console.log('--- §0: số chân đế trong fixture khớp mockCatalog boundingBoxM + hằng số Vòng 25 ---');
 {
-  const cat = fs.readFileSync('src/data/mockCatalog.ts', 'utf8');
+  const cat = fs.readFileSync('src/data/catalogAssets.ts', 'utf8');
   const esc = (s: string) => s.replace(/\./g, '\\.');
   const hasBbox = (assetId: string, w: string, h: string, d: string) =>
     new RegExp(
@@ -524,15 +524,23 @@ console.log('--- §5: khóa tĩnh — App nối đúng đường R10, dùng chun
     'import + 1 lần gọi',
   );
   check(
-    'verdict dock thắng R10: khối tìm chỗ trống chỉ chạy khi KHÔNG có verdict (V46: + shelfLanding — buông trong vùng kệ không chạy R10)',
-    hsSrc.includes('if (!handVerdict && !handRedock && !handGauze && !shelfLanding) {'),
+    'verdict dock thắng R10: khối tìm chỗ trống chỉ chạy khi KHÔNG có verdict (V46: + shelfLanding — buông trong vùng kệ không chạy R10; V60: + stagingLanding — đáp khay cũng không chạy R10)',
+    hsSrc.includes('if (!handVerdict && !handRedock && !handGauze && !shelfLanding && !stagingLanding) {'),
   );
   check(
     'App lái dần về chỗ đáp bằng fallTimeToGroundS (thời gian rơi còn lại)',
     hsSrc.includes('fallTimeToGroundS,') && count(hsSrc, 'fallTimeToGroundS(') >= 1,
     'import + 1 lần gọi',
   );
-  check('lúc chạm đất, vị trí chốt đúng tại chỗ đáp trống', hsSrc.includes('curX = drop.handFreeLanding[0]') && hsSrc.includes('curZ = drop.handFreeLanding[1]'));
+  // Vòng 60: R10 và đáp khay lái chung qua steerTarget
+  // (handFreeLanding ?? stagingTarget) nên lúc chạm đất chốt theo
+  // steerTarget, không theo handFreeLanding trực tiếp.
+  check(
+    'lúc chạm đất, vị trí chốt đúng tại chỗ đáp trống',
+    hsSrc.includes('const steerTarget = drop.handFreeLanding ?? drop.stagingTarget;') &&
+      hsSrc.includes('curX = steerTarget[0]') &&
+      hsSrc.includes('curZ = steerTarget[1]'),
+  );
   check(
     'handFreeLanding khai báo nullable, null = giữ hành vi cũ',
     hsSrc.includes('handFreeLanding: [number, number] | null;'),
@@ -550,10 +558,13 @@ console.log('--- §5: khóa tĩnh — App nối đúng đường R10, dùng chun
   // Vòng 30a: thêm 'lang' vào deps handleHandEvent (toast kéo rời) nên
   // deps giờ là 'resolveCatalogFootprint, lang' — dấu phẩy thứ 3 là deps,
   // không phải chỗ truyền mới. Resolver vẫn chỉ TRUYỀN ở 2 chỗ.
+  // Vòng 61: thêm 'handButtonAnchors' vào cuối deps buildCtx (neo nút tay)
+  // nên chuỗi deps kết thúc bằng 'lang, handButtonAnchors]' — cập nhật
+  // chuỗi kỳ vọng (V62: sửa check lỗi thời, không đổi luật đếm).
   check(
     'resolver TRUYỀN ở 2 chỗ (reconcile + buildCtx); dấu phẩy thứ 3 là deps buildCtx (Vòng 32)',
     count(appSrc, 'resolveCatalogFootprint,') === 3 &&
-      appSrc.includes('resolveCatalogFootprint, selectedInstanceId, lang]'),
+      appSrc.includes('resolveCatalogFootprint, selectedInstanceId, lang, handButtonAnchors]'),
     `${count(appSrc, 'resolveCatalogFootprint,')} lần`,
   );
   check(

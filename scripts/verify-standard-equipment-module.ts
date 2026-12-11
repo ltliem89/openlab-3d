@@ -99,7 +99,7 @@ if (typeof (globalThis as any).DOMParser === 'undefined') {
 
 import * as THREE from 'three';
 import { htmlEquipmentModuleRegistry } from '../src/three-runtime/HtmlEquipmentModuleRegistry';
-import { MOCK_EQUIPMENT_ASSETS } from '../src/data/mockCatalog';
+import { MOCK_EQUIPMENT_ASSETS } from '../src/data/catalogAssets';
 import {
   MULTI_SOURCE_EQUIPMENT_DOSSIERS,
   EQUIPMENT_FUNCTIONAL_AND_ENV_AUDITS,

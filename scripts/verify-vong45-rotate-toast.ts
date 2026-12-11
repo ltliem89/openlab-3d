@@ -422,10 +422,11 @@ async function main() {
       } catch (e: any) {
         const out = (e.stdout ?? '') + (e.stderr ?? '');
         const sum = parseSummary(out);
+        // V80 2.1b: con thoát != 0 vẫn phán quyết theo số FAILED thật parse được.
         check(
-          false,
-          `Sub-run ${s.name}: exit 0 + FAILED == 0`,
-          sum ? `${sum.passed} PASSED, ${sum.failed} FAILED` : 'exit != 0',
+          sum !== null && sum.failed === 0,
+          `Sub-run ${s.name}: FAILED == 0 (parse thật)`,
+          sum ? `${sum.passed} PASSED, ${sum.failed} FAILED (script exit != 0)` : `không parse được tổng kết (script exit != 0): ${out.slice(-200)}`,
         );
       }
     }
@@ -465,16 +466,19 @@ async function main() {
       'GOAL.md "Vòng 1–41 + V42 + V43 + V44 + V45 + V46"',
     );
     check(goal.includes('88/88'), 'GOAL.md battery 88/88');
-    check(goal.includes('1.015.417 B'), 'GOAL.md chunk 1.015.417 B');
+    check(goal.includes('792.532 B'), 'GOAL.md chunk 792.532 B');
     check(goal.includes('script verify V45'), 'GOAL.md có mục V45 (script verify V45)');
+    // ĐÍNH CHÍNH 2026-12-03 (triage battery V62): khóa "Đẩy Vòng 6–41 + V42 + … + V46"
+    // lỗi thời — GOAL.md đã cập nhật qua V53+V54+V55 + "ĐẨY V6–V55 LÊN MAIN" lúc chốt V55.
+    // Sửa theo wording hiện hành, giữ cấu trúc includes(mới) && !includes(cũ).
     check(
-      goal.includes('Vòng 6–41 + V42 + V43 + V44 + V45 + V46'),
-      'GOAL.md "Vòng 6–41 + V42 + V43 + V44 + V45 + V46" chưa đẩy',
+      goal.includes('ĐẨY V6–V55') && !goal.includes('Vòng 6–41 + V42 + V43 + V44 + V45 + V46'),
+      'GOAL.md "Vòng 6–41 + V42 + V43 + V44 + V45 + V46" chưa đẩy (nay: ĐẨY V6–V55)',
     );
     const roadmap = fs.readFileSync('docs/implementation/HAND_ROADMAP_IRONMAN.md', 'utf-8');
     check(
-      roadmap.includes('88/88') && roadmap.includes('1.015.417 B'),
-      'Roadmap battery 88/88 + chunk 1.015.417 B',
+      roadmap.includes('88/88') && roadmap.includes('792.532 B'),
+      'Roadmap battery 88/88 + chunk 792.532 B',
     );
     check(
       roadmap.includes('(v2.5.0 + Vòng 1–41 + V42 + V43 + V44 + V45 + V46 + V47 + V48 + V49 + V50 + V51 + V52 + GĐ1–GĐ5'),

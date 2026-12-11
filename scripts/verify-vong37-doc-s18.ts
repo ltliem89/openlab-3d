@@ -14,11 +14,14 @@
  * dây card → RichMathText, kiểm tay trên browser thật khi merge.
  * §3 khóa trạng thái chữ WF-04 đã kiểm bằng grep (đính chính S-3 của
  * parent 2026-11-27): "tới đích" / "quãng đường dài hơn" = 0 trúng trong
- * src/; s3d/s3f ghi "(chưa kể sai số phản ứng bấm tay)"; cảnh báo s3f đứng
- * trước số liệu + hướng dẫn bấm lại ngay tại chỗ; tiêu đề b.1 đưa phủ định
- * lên đầu; tiêu đề b.3 + suggestedAction b.3 không còn "Thả viên bi".
- * Các check "không còn ..." dưới đây khóa trạng thái hiện tại, không tính
- * là sửa mới của V37.
+ * src/; V76 VIẾT LẠI WF-04 b.1/b.2/b.3 theo cụm photogate (thiết kế
+ * THIET_KE_V76_PHOTOGATE_2.md §2.1–§2.3, land V75–V77) nên các khóa chữ
+ * bấm tay của V37 §3 (tự quy ước / "(chưa có trong app)" / "Bỏ qua bước này" /
+ * "bấm lại ngay tại chỗ" / "(chưa kể sai số phản ứng bấm tay)") ĐÃ HẾT HIỆU
+ * LỰC theo thiết kế — §3 nay khóa wording cổng quang thay thế (p1a–p3d),
+ * không sửa ngược text sản phẩm về bấm tay. Các key s1/s2/s3 cũ trong
+ * vi.ts/en.ts chỉ còn là key chết (không code nào đọc — guard dùng p-key);
+ * check en "not hand-timed" + p3d dưới đây khóa text SỐNG, không khóa key chết.
  * §4 khóa doc V37 (bảng địa chỉ chuẩn + chữ trigger mới + nội dung space).
  * §5 nhãn ảnh chụp header script V33 (lịch sử giữ nguyên, chỉ thêm nhãn).
  * §6 6 comment startHandDrop đã chết đã trỏ sang stepHandDrop.
@@ -218,20 +221,24 @@ console.log('--- §2b: S-18 probe render card đầy đủ (SKIP khi tsx vướn
   }
 }
 
-console.log('--- §3: Khóa chữ WF-04 (CM-S4 / CM-S6 / UD-S-14 / UD-S-15) ---');
+console.log('--- §3: Khóa chữ WF-04 (CM-S4 / CM-S6 / UD-S-14 / UD-S-15) — wording cổng quang V76 ---');
 check('CM-S4: không còn "tới đích" trong ExperimentWorkflows.ts', !ewSrc.includes('tới đích'));
 check(
-  'CM-S4: concept b.2 + instruction b.3 + hint s3b ghi "tự quy ước"',
-  ewSrc.includes('tự quy ước mốc bắt đầu/kết thúc') && ewSrc.includes('mốc kết thúc do em tự quy ước'),
+  'CM-S4: concept b.2 ghi "không phụ thuộc phản ứng bấm tay" + instruction b.2 "Nhấn nút Thả bi trên máng" + không còn "tự quy ước" (V76 thay bấm tay bằng cổng quang)',
+  ewSrc.includes('không phụ thuộc phản ứng bấm tay') &&
+    ewSrc.includes('Nhấn nút Thả bi trên máng') &&
+    !ewSrc.includes('tự quy ước'),
 );
 check(
-  'UD-S-15: tiêu đề b.1 đưa phủ định lên đầu "(chưa có trong app)" (viết thường để lock V34 kiểm "chưa" phân biệt hoa/thường vẫn xanh)',
-  ewSrc.includes("titleVi: 'Bước 1: (chưa có trong app) Máng nghiêng và cổng quang điện'") &&
-    ewSrc.includes("titleEn: 'Step 1: (Not in the app yet) Inclined track and photogates'"),
+  'UD-S-15: tiêu đề b.1 nay là bố trí máng + 2 cổng quang (máng/cổng ĐÃ có trong app từ V75 — không còn "(chưa có trong app)")',
+  ewSrc.includes("titleVi: 'Bước 1: Bố trí máng nghiêng và 2 cổng quang điện'") &&
+    ewSrc.includes("titleEn: 'Step 1: Set up the inclined track and 2 photogates'") &&
+    !ewSrc.includes("titleVi: 'Bước 1: (chưa có trong app)"),
 );
 check(
-  'UD-S-15: suggestedAction b.1 thành hành động "Bỏ qua bước này — sang bước 2"',
-  ewSrc.includes("suggestedActionVi: 'Bỏ qua bước này — sang bước 2'"),
+  'UD-S-15: suggestedAction b.1 thành hành động bố trí máng/cổng (không còn "Bỏ qua bước này — sang bước 2")',
+  ewSrc.includes("suggestedActionVi: 'Đặt máng nghiêng lên bàn, kẹp 2 cổng vào khấc A/B, đặt bi vào điểm thả'") &&
+    !ewSrc.includes("suggestedActionVi: 'Bỏ qua bước này — sang bước 2'"),
 );
 check(
   'UD-S-14: không còn "quãng đường dài hơn" ở cả 3 file (inline + vi + en)',
@@ -240,33 +247,34 @@ check(
     !enSrc.includes('longer distance'),
 );
 check(
-  'UD-S-14: cảnh báo s3f đứng trước số liệu + hướng dẫn bấm lại ngay tại chỗ',
-  ewSrc.includes('reasonVi: `Cảnh báo: Δt chỉ 1–2 tick') &&
-    ewSrc.includes('bấm lại ngay tại chỗ: đặt lại đồng hồ rồi bấm giờ lại') &&
-    viSrc.includes('s3f: `Cảnh báo: Δt chỉ 1–2 tick'),
+  'UD-S-14: cảnh báo p3d đứng trước số liệu + hướng dẫn kiểm tra lại lượt thả (V76 thay "bấm lại ngay tại chỗ" bằng thả lại bi)',
+  ewSrc.includes('reasonVi: `Cảnh báo: Δt = ${dtText} s quá ngắn (< 0,05 s)') &&
+    ewSrc.includes('kiểm tra lại lượt thả') &&
+    viSrc.includes('p3d: `Cảnh báo: Δt = {p0} s quá ngắn'),
 );
 check(
-  'CM-S6: s3d + s3f ghi "(chưa kể sai số phản ứng bấm tay)" (inline + vi)',
-  ewSrc.split('chưa kể sai số phản ứng bấm tay').length - 1 >= 2 &&
-    viSrc.split('chưa kể sai số phản ứng bấm tay').length - 1 >= 2,
+  'CM-S6: p2d/p3c/p3d ghi "(không phải bấm tay)" — đo bằng cổng quang (inline + vi, V76 thay "(chưa kể sai số phản ứng bấm tay)")',
+  ewSrc.split('không phải bấm tay').length - 1 >= 2 &&
+    viSrc.split('không phải bấm tay').length - 1 >= 2,
 );
 check(
-  'CM-S6: en s3d + s3f ghi "(not counting hand-timing reaction error)"',
-  enSrc.split('not counting hand-timing reaction error').length - 1 >= 2,
+  'CM-S6: en p2d/p3c/p3d ghi "not hand-timed" (V76 thay "not counting hand-timing reaction error" ở text sống)',
+  enSrc.split('not hand-timed').length - 1 >= 2,
 );
 check(
-  'UD-S-14 en: s3f bắt đầu bằng Warning + hướng dẫn re-time on the spot',
-  enSrc.includes("s3f: 'Warning: Δt is only 1–2 ticks") &&
-    enSrc.includes('re-time on the spot: reset the stopwatch'),
+  'UD-S-14 en: p3d bắt đầu bằng Warning + hướng dẫn check the release again (V76 thay re-time on the spot)',
+  enSrc.includes('p3d: `Warning: Δt = {p0} s is too short (< 0.05 s)') &&
+    enSrc.includes('check the release again'),
 );
 check(
-  'CM-S4 (bổ sung đính chính S-3): tiêu đề b.3 không còn "Thả viên bi"',
-  ewSrc.includes("titleVi: 'Bước 3: Bấm giờ bằng tay và ghi nhận khoảng thời gian") &&
-    ewSrc.includes("titleEn: 'Step 3: Time the interval"),
+  'CM-S4 (bổ sung đính chính S-3): tiêu đề b.3 nay tính v = s/Δt từ số đo cổng quang (không còn "Thả viên bi" trong tiêu đề)',
+  ewSrc.includes("titleVi: 'Bước 3: Tính tốc độ v = s/Δt từ số đo cổng quang'") &&
+    ewSrc.includes("titleEn: 'Step 3: Compute the speed v = s/Δt from the photogate measurement'"),
 );
 check(
-  'CM-S4 (bổ sung đính chính S-3): suggestedAction b.3 thành hành động bỏ qua việc thả bi',
-  ewSrc.includes("suggestedActionVi: 'Bỏ qua việc thả bi — chỉ bấm giờ bằng tay trên đồng hồ bấm giây'"),
+  'CM-S4 (bổ sung đính chính S-3): suggestedAction b.3 thành hành động thả bi qua hai cổng quang (không còn "Bỏ qua việc thả bi — chỉ bấm giờ bằng tay")',
+  ewSrc.includes("suggestedActionVi: 'Thả bi qua hai cổng quang rồi đọc tốc độ v kèm độ không đảm bảo'") &&
+    !ewSrc.includes("suggestedActionVi: 'Bỏ qua việc thả bi — chỉ bấm giờ bằng tay trên đồng hồ bấm giây'"),
 );
 
 console.log('--- §4: Doc V37 có bảng địa chỉ chuẩn + chữ trigger mới + nội dung space ---');

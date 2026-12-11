@@ -73,7 +73,7 @@ check(
   JSON.stringify(PILOT_WORKFLOWS[2].triggerAssetIds) === JSON.stringify([PSU, RES]),
   'WF-12 trigger [PSU-0001, RES-0001] (nguồn + điện trở mẫu)',
 );
-const catalogSrc = fs.readFileSync('src/data/mockCatalog.ts', 'utf-8');
+const catalogSrc = fs.readFileSync('src/data/catalogAssets.ts', 'utf-8');
 for (const id of [LEV, BAL, BKR, PSU, RES]) {
   check(catalogSrc.includes(`assetId: '${id}'`), `Trigger asset ${id} có trong mockCatalog`);
 }

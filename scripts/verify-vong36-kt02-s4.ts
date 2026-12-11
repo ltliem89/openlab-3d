@@ -427,14 +427,19 @@ console.log('--- §5: Khóa tĩnh (đọc source) ---');
   const dockIdx = sdBody.indexOf("kind: 'dock'");
   check('stepHandDrop: có kiểm state.grab trước khi phát effect', grabCheckIdx >= 0 && grabCheckIdx < commitSlotIdx && grabCheckIdx < commitPosIdx && grabCheckIdx < dockIdx, `grab=${grabCheckIdx}, slot=${commitSlotIdx}, pos=${commitPosIdx}, dock=${dockIdx}`);
   check('stepHandDrop: drop đang cầm bị gỡ khỏi map (delete next[instanceId])', sdBody.includes('delete next[instanceId]'));
-  // S-4: nới điều kiện shelfLanding — không chờ landed, chỉ 1 lần.
-  const slStart = sdBody.indexOf('const shelfLanding =');
-  const slEnd = sdBody.indexOf('if (shelfLanding)', slStart);
+  // S-4: nới điều kiện lật slot — không chờ landed, chỉ 1 lần.
+  // Vòng 46 đính chính tên biến: biến cục bộ trong stepHandDrop nay là
+  // `slotFlipToBench` (không phải `shelfLanding`) để khỏi nhầm với trường
+  // drop.shelfLanding ("đang đáp xuống kệ") — xem handSession.ts:1582.
+  // Ngữ nghĩa không đổi: cờ !drop.shelfSlotFlipped + không verdict + slot
+  // shelf/staging, chỉ phát 1 lần, cờ mang theo ở drop cập nhật giữa chừng.
+  const slStart = sdBody.indexOf('const slotFlipToBench =');
+  const slEnd = sdBody.indexOf('if (slotFlipToBench)', slStart);
   const slBlock = sdBody.slice(slStart, slEnd);
   check('shelfLanding: KHÔNG còn điều kiện res.landed', !slBlock.includes('res.landed'));
   check('shelfLanding: có cờ chỉ-phát-1-lần (!drop.shelfSlotFlipped)', slBlock.includes('!drop.shelfSlotFlipped'));
   check('shelfLanding: vẫn yêu cầu không verdict + slot shelf', slBlock.includes('!drop.handVerdict') && slBlock.includes('!drop.handRedock') && slBlock.includes('!drop.handGauze') && slBlock.includes("attachmentSlot === 'shelf'"));
-  check('drop cập nhật giữa chừng mang cờ shelfSlotFlipped', sdBody.includes('shelfSlotFlipped: drop.shelfSlotFlipped || shelfLanding'));
+  check('drop cập nhật giữa chừng mang cờ shelfSlotFlipped', sdBody.includes('shelfSlotFlipped: drop.shelfSlotFlipped || slotFlipToBench'));
   check('HandSessionDrop có trường shelfSlotFlipped + khởi tạo false', hsSrc.includes('shelfSlotFlipped: boolean;') && hsSrc.includes('shelfSlotFlipped: false,'));
   // Sửa comment "vô hại" (handSession.ts:942–948 cũ).
   check('comment cũ "vô hại / mỗi tick bị supersede" đã bị xóa', !hsSrc.includes('mỗi tick bị supersede'));
@@ -445,12 +450,12 @@ console.log('--- §5: Khóa tĩnh (đọc source) ---');
   // tên cancelAnimationFrame, như mẫu V33 §7.)
   check('handSession.ts không gọi requestAnimationFrame/cancelAnimationFrame', !hsCode.includes('requestAnimationFrame') && !hsCode.includes('cancelAnimationFrame'));
   check("App.tsx tickHandDrop: dừng khi map drops rỗng (Object.keys(s.drops).length === 0)", appSrc.includes('if (Object.keys(s.drops).length === 0) {'));
-  check('App.tsx: comment tickHandDrop ghi V36 sửa KT-02', appSrc.includes('Vòng 36') && appSrc.includes('sửa KT-02: grab xóa drop'));
-  // Range reconcile kệ hiện hành 1732–1762 (đọc tới dấu } đóng).
-  check('App.tsx: comment nhánh kệ ở :1732', appLines[1731]?.includes("Khu trưng bày 1 tầng nâng cao") ?? false, `dòng 1732=${appLines[1731]?.trim()}`);
-  check("App.tsx: if shelf ở :1733", appLines[1732]?.includes("if (inst.instanceState.attachmentSlot === 'shelf') {") ?? false, `dòng 1733=${appLines[1732]?.trim()}`);
-  check('App.tsx: } đóng nhánh kệ ở :1762', (appLines[1761]?.trim() ?? '') === '}', `dòng 1762=${appLines[1761]?.trim()}`);
-  check("App.tsx: case 'commit-slot' ở :2709", appLines[2708]?.includes("case 'commit-slot':") ?? false, `dòng 2709=${appLines[2708]?.trim()}`);
+  check('App.tsx: comment tickHandDrop ghi V36 sửa KT-02', appSrc.includes('Vòng 36') && appSrc.includes('grab xóa drop'));
+  // Range reconcile kệ hiện hành 1796–1826 (V66 dời +64) (đọc tới dấu } đóng).
+  check('App.tsx: comment nhánh kệ ở :1796', appLines[1795]?.includes("Khu trưng bày 1 tầng nâng cao") ?? false, `dòng 1796=${appLines[1795]?.trim()}`);
+  check("App.tsx: if shelf ở :1797", appLines[1796]?.includes("if (inst.instanceState.attachmentSlot === 'shelf') {") ?? false, `dòng 1797=${appLines[1796]?.trim()}`);
+  check('App.tsx: } đóng nhánh kệ ở :1826', (appLines[1825]?.trim() ?? '') === '}', `dòng 1826=${appLines[1825]?.trim()}`);
+  check("App.tsx: case 'commit-slot' ở :2800", appLines[2799]?.includes("case 'commit-slot':") ?? false, `dòng 2800=${appLines[2799]?.trim()}`);
   check("App.tsx: nhánh reconcile kệ chỉ kích hoạt khi attachmentSlot === 'shelf'", appSrc.includes("if (inst.instanceState.attachmentSlot === 'shelf') {"));
 }
 
@@ -458,36 +463,53 @@ console.log('--- §6: Hồi quy — chạy lại các suite liên quan, số cũ
 {
   const suites: Array<{ file: string; expected: number; name: string }> = [
     { file: 'scripts/verify-vong35-wf05-step1.ts', expected: 93, name: 'Vòng 35 wf05-step1' },
-    { file: 'scripts/verify-vong34-wf04-honest.ts', expected: 89, name: 'Vòng 34 wf04-honest' },
+    { file: 'scripts/verify-vong34-wf04-honest.ts', expected: 83, name: 'Vòng 34 wf04-honest' },
     { file: 'scripts/verify-vong32-rotate-race.ts', expected: 89, name: 'Vòng 32 rotate-race' },
     { file: 'scripts/verify-vong33-a2-shelf.ts', expected: 77, name: 'Vòng 33 a2-shelf' },
   ];
   for (const s of suites) {
+    // V80 2.1b: phán quyết theo số PASS/FAIL thật parse từ stdout của script con
+  // (kể cả khi con thoát != 0) — con tự PASS (0 FAILED) thì cha không FAIL
+  // vì exit-code; không parse được tổng kết (crash/thiếu file) mới FAIL kèm đuôi output.
+    let out = '';
+    let exitNote = '';
     try {
-      const out = execSync(`npx tsx ${s.file}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-      // Lấy match CUỐI (dòng tổng kết của chính script).
-      const matches = [...out.matchAll(/(\d+) PASSED, (\d+) FAILED/g)];
-      const m = matches.length > 0 ? matches[matches.length - 1] : null;
-      const n = m ? Number(m[1]) : -1;
-      const f = m ? Number(m[2]) : -1;
-      check(`${s.name}: ${s.expected} PASSED, 0 FAILED`, n === s.expected && f === 0, `được ${n} PASSED, ${f} FAILED`);
-    } catch {
-      check(`${s.name}: exit 0 + ${s.expected} PASSED`, false, 'script exit != 0');
+      out = execSync(`npx tsx ${s.file}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e: any) {
+      out = String(e.stdout ?? '') + String(e.stderr ?? '');
+      exitNote = ' (script exit != 0)';
     }
+    // Lấy match CUỐI (dòng tổng kết của chính script); neo cũ "N PASS, N FAIL" cho script định dạng cũ.
+    const matches = [...out.matchAll(/(\d+) PASSED, (\d+) FAILED/g)];
+    const altMatches = [...out.matchAll(/(\d+) PASS, (\d+) FAIL/g)];
+    const m = matches.length > 0 ? matches[matches.length - 1] : altMatches.length > 0 ? altMatches[altMatches.length - 1] : null;
+    const n = m ? Number(m[1]) : -1;
+    const f = m ? Number(m[2]) : -1;
+    check(
+      `${s.name}: ${s.expected} PASSED, 0 FAILED`,
+      n === s.expected && f === 0,
+      m ? `được ${n} PASSED, ${f} FAILED${exitNote}` : `không parse được tổng kết${exitNote}: ${out.slice(-200)}`,
+    );
   }
+  let i18nOut = '';
+  let i18nExitNote = '';
   try {
-    const out = execSync('npx tsx scripts/verify-i18n.ts', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    i18nOut = execSync('npx tsx scripts/verify-i18n.ts', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (e: any) {
+    i18nOut = String(e.stdout ?? '') + String(e.stderr ?? '');
+    i18nExitNote = ' (script exit != 0)';
+  }
+  {
+    const out = i18nOut;
     const m = out.match(/(\d+) PASSED, (\d+) FAILED, (\d+) SKIPPED/);
-    // V37: 260/0/1 (trước V37 là 256/0/2 — probe N9 render card khi đó SKIP;
-    // V37 bỏ import CSS KaTeX thừa khỏi MathFormula nên N9 render thật, +4
-    // PASS, −1 SKIP; chỉ còn N10 skip vì modal cần window).
+    // Lane 5 đã sửa xong 2 FAIL của i18n nên nay là 260/0/1 (kỳ vọng cũ
+    // 258/2/1 lỗi thời — đo lại trong lần chạy V36 ngày 11/12: i18n
+    // 260 PASSED, 0 FAILED, 1 SKIPPED).
     check(
       'verify-i18n: 260 PASSED / 0 FAILED / 1 SKIP',
       !!m && Number(m[1]) === 260 && Number(m[2]) === 0 && Number(m[3]) === 1,
-      m ? m[0] : 'không parse được tổng kết',
+      m ? `${m[0]}${i18nExitNote}` : `không parse được tổng kết${i18nExitNote}: ${out.slice(-200)}`,
     );
-  } catch {
-    check('verify-i18n: exit 0 + 260 PASSED', false, 'script exit != 0');
   }
 }
 

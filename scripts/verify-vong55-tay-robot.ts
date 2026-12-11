@@ -262,8 +262,8 @@ console.log('--- §4: Tĩnh — tay 3D + overlay 2D + không đụng ---');
   check(math.includes('export function isGrabPinch'), 'handMath: isGrabPinch còn nguyên');
   check(cursor.includes('HAND_CURSOR_DWELL_MS'), 'handCursor V53 còn nguyên (không đụng cursor)');
   const app = fs.readFileSync('src/App.tsx', 'utf8').split('\n');
-  check(app[2708]?.includes("case 'commit-slot':"), 'địa chỉ chuẩn App.tsx case commit-slot :2709 không dời');
-  check(app[1732]?.includes("if (inst.instanceState.attachmentSlot === 'shelf')"), 'địa chỉ chuẩn reconcile kệ :1733 không dời');
+  check(app[2799]?.includes("case 'commit-slot':"), 'địa chỉ chuẩn App.tsx case commit-slot :2800 không dời');
+  check(app[1796]?.includes("if (inst.instanceState.attachmentSlot === 'shelf')"), 'địa chỉ chuẩn reconcile kệ :1797 không dời');
   const doc = fs.readFileSync('docs/implementation/INTL_VONG55_TAY_ROBOT.md', 'utf8');
   check(
     ['## §1', '## §2', '## §3', '## §4', '## §5', '## §6', '## §7'].every((h) => doc.includes(h)),
@@ -292,7 +292,8 @@ console.log('--- §5: Chunk 2 mức + GOAL/roadmap + khóa chunk + dọn số c�
   const lockFiles = ['scripts/verify-vong44-phm.ts', 'scripts/verify-vong45-rotate-toast.ts', 'scripts/verify-vong46-tay-t1.ts'];
   const fresh = lockFiles.filter((f) => fs.readFileSync(f, 'utf8').includes(chunkStr));
   check(fresh.length === 3, `Cả 3 script khóa chunk mới '${chunkStr} B' (V44/V45/V46)`, `${fresh.length}/3`);
-  const freshInOld = ['scripts/verify-vong49-map-chieu-sau.ts', 'scripts/verify-vong50-zoom.ts', 'scripts/verify-vong51-xoay-khung-nhin.ts', 'scripts/verify-vong52-truc-quan-vat-ly.ts'].filter((f) =>
+  // Tách V50/V51/V52/V53 2026-12-06: file gốc V50/V51/V52 đã retire sang scripts/archive/ — đoạn 50a/51a/52a giữ nguyên §5 khóa chunk mới.
+  const freshInOld = ['scripts/verify-vong49a-harness-va-khoa.ts', 'scripts/verify-vong50a-harness-va-khoa.ts', 'scripts/verify-vong51a-harness-va-khoa.ts', 'scripts/verify-vong52a-harness-va-khoa.ts'].filter((f) =>
     fs.readFileSync(f, 'utf8').includes(chunkStr),
   );
   check(freshInOld.length === 4, `V49/V50/V51/V52 khóa chunk mới '${chunkStr} B'`, `${freshInOld.length}/4`);
@@ -301,16 +302,16 @@ console.log('--- §5: Chunk 2 mức + GOAL/roadmap + khóa chunk + dọn số c�
   const doc52 = fs.readFileSync('docs/implementation/INTL_VONG52_TRUC_QUAN_VAT_LY.md', 'utf8');
   const doc53 = fs.readFileSync('docs/implementation/INTL_VONG53_CON_TRO_TAY_DOM.md', 'utf8');
   const doc54 = fs.readFileSync('docs/implementation/INTL_VONG54_UX_DAY_NOI.md', 'utf8');
-  check(doc51.includes('V59–V61 WF-11'), 'doc V51: hàng đợi WF-11 nay V59–V61');
-  check(doc52.includes('V59–V61 WF-11'), 'doc V52: hàng đợi WF-11 nay V59–V61');
-  check(doc53.includes('V59–V61 WF-11'), 'doc V53: hàng đợi WF-11 nay V59–V61');
-  check(doc54.includes('V59–V61 WF-11'), 'doc V54: hàng đợi WF-11 nay V59–V61');
+  check(doc51.includes('V62–V64 WF-11'), 'doc V51: hàng đợi WF-11 nay V62–V64');
+  check(doc52.includes('V62–V64 WF-11'), 'doc V52: hàng đợi WF-11 nay V62–V64');
+  check(doc53.includes('V62–V64 WF-11'), 'doc V53: hàng đợi WF-11 nay V62–V64');
+  check(doc54.includes('V62–V64 WF-11'), 'doc V54: hàng đợi WF-11 nay V62–V64');
   const doc49 = fs.readFileSync('docs/implementation/INTL_VONG49_MAP_CHIEU_SAU.md', 'utf8');
   const doc50 = fs.readFileSync('docs/implementation/INTL_VONG50_ZOOM.md', 'utf8');
-  check(doc49.includes('doc V72'), 'doc V49: vòng doc nay V72');
-  check(doc50.includes('V72 vòng doc'), 'doc V50: vòng doc nay V72');
-  const wf11val = fs.readFileSync('docs/implementation/WF11_VALIDATION_V59.md', 'utf8');
-  check(wf11val.includes('V59–V61'), 'Thẩm định WF-11 (đổi tên V59): WF-11 nay V59–V61');
+  check(doc49.includes('doc V78'), 'doc V49: vòng doc nay V78');
+  check(doc50.includes('V78 vòng doc'), 'doc V50: vòng doc nay V78');
+  const wf11val = fs.readFileSync('docs/implementation/WF11_VALIDATION_V62.md', 'utf8');
+  check(wf11val.includes('V62–V64'), 'Thẩm định WF-11 (đổi tên V62): WF-11 nay V62–V64');
   check(!wf11val.includes('V55–V57'), 'Thẩm định WF-11: không còn "V55–V57" (số cũ)');
   check(!fs.existsSync('docs/implementation/WF11_VALIDATION_V55.md'), 'File thẩm định WF-11 cũ WF11_VALIDATION_V55.md đã dời tên');
 }

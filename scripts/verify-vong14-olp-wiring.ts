@@ -3,7 +3,12 @@
  * terminal đèn trong bảng + lampVoltageV/lampConnected từ solveWiredCircuit
  * (đèn là tải áp, KHÔNG đưa vào resistorEdges) + guard WF-06 s2 và
  * detectLampNoPower qua fixture đã reconcile + khóa tĩnh (không còn
- * solveElectricalCircuit / boolean đèn cũ trong src/).
+ * solveElectricalCircuit trong src/).
+ * Vòng 66 (C2, QĐ-29) ĐƯA LẠI 3 boolean dây CÓ CHỦ Ý làm cầu topology→solver
+ * (inspector nạp từ circuitLampConnected, engine ánh xạ vào state,
+ * CircuitSolver đọc để fail-closed) — khóa dưới đây khóa ĐƯỜNG DÂY SỐNG đó,
+ * không còn khóa "không còn boolean" như V14 (boolean cũ V14 xóa đã khác
+ * với boolean cầu nối V66 đưa lại).
  * Chạy: npx tsx scripts/verify-vong14-olp-wiring.ts
  *
  * Lưu ý: isLampLit tính theo đúng luật App reconcile — có PSU trên bàn thì
@@ -197,14 +202,21 @@ const noSolverCalls = srcFiles.every((f) => {
 });
 check('không còn lời gọi solveElectricalCircuit trong src/ (trừ comment)',
   noSolverCalls, srcFiles.filter((f) => stripComments(fs.readFileSync(f, 'utf8')).includes('solveElectricalCircuit')).join(', '));
-const noBooleans = srcFiles
-  .filter((f) => !f.includes('src/scientific-solvers/CircuitSolver.ts'))
-  .every((f) => {
-    const code = stripComments(fs.readFileSync(f, 'utf8'));
-    return !code.includes('wirePosConnected') && !code.includes('wireNegConnected') && !code.includes('isCablesConnected');
-  });
-check('không còn boolean đèn cũ trong src/ (trừ CircuitSolver.ts — module riêng, ngoài phạm vi Vòng 14)',
-  noBooleans);
+const dciCode = stripComments(fs.readFileSync('src/components/panels/DeviceControlInspector.tsx', 'utf8'));
+const engineCode = stripComments(fs.readFileSync('src/device-control/DeviceControlEngine.ts', 'utf8'));
+const solverTypesCode = stripComments(fs.readFileSync('src/scientific-solvers/types.ts', 'utf8'));
+check('V66 (C2, QĐ-29): inspector nạp đủ 3 boolean dây từ circuitLampConnected vào topology',
+  dciCode.includes('isCablesConnected: currentState.circuitLampConnected === true') &&
+    dciCode.includes('wirePosConnected: currentState.circuitLampConnected === true') &&
+    dciCode.includes('wireNegConnected: currentState.circuitLampConnected === true'));
+check('V66 (C2, QĐ-29): engine ánh xạ đủ 3 boolean từ topology vào solver state (buildSolverState)',
+  engineCode.includes('topology.isCablesConnected') &&
+    engineCode.includes('topology.wirePosConnected') &&
+    engineCode.includes('topology.wireNegConnected'));
+check('V66 (C2, QĐ-29): types.ts khai đủ 3 boolean trong hợp đồng topology (thiếu = mạch hở, fail-closed)',
+  solverTypesCode.includes('isCablesConnected?: boolean') &&
+    solverTypesCode.includes('wirePosConnected?: boolean') &&
+    solverTypesCode.includes('wireNegConnected?: boolean'));
 check('CircuitSolver.ts vẫn giữ boolean riêng (không đụng tới)',
   fs.readFileSync('src/scientific-solvers/CircuitSolver.ts', 'utf8').includes('isCablesConnected'));
 

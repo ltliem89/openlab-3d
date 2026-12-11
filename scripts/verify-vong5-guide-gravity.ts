@@ -27,6 +27,7 @@ import {
   updateEnvironmentVariable,
 } from '../src/three-runtime/environmentStore';
 import { getLiveGravityMps2 } from '../src/hand-tracking/handMath';
+import { PHOTOGATE_DEFAULT_GRAVITY_MPS2 } from '../src/three-runtime/photogateRun';
 import {
   createGuidePilotTracker,
   guideLogKey,
@@ -162,13 +163,20 @@ check('WF-08 b.2 vẫn pass (không tải, θ=0)', guard('WF-08', 2, [inst(LEV, 
 const levUnbalanced = inst(LEV, { leftMassG: 100, leftHoleIndex: 5, rightMassG: 50, rightHoleIndex: 9, incidentAngleDeg: 0 });
 check('WF-08 b.3 vẫn fail khi lệch 10%', guard('WF-08', 3, [levUnbalanced]).isPassed, false);
 
-// Grep: chỉ 1 định nghĩa hằng g, còn lại là chú thích/văn bản.
+// Grep: chỉ 1 định nghĩa hằng g, còn lại là chú thích/văn bản — NGOẠI LỆ
+// DUY NHẤT (V75): PHOTOGATE_DEFAULT_GRAVITY_MPS2 là hằng default CÓ TÊN,
+// cùng giá trị 9.80665, chỉ làm fallback khi không có env (đường live
+// LabViewport3D photogateGravity() truyền g từ envVars.gravityMps2 vào
+// photogateBallXMAt — module photogateRun thuần, không import
+// LabEnvironmentEngine để khỏi kéo cả engine vào harness/chunk, tiền lệ V62).
+// Bất biến khóa: default PHẢI bằng STANDARD (check runtime dưới đây).
 const grepOut = execSync('grep -rn "9\\.80665\\|9\\.81\\|0\\.00980665" src/ --include="*.ts" --include="*.tsx"', {
   cwd: ROOT,
   encoding: 'utf8',
 });
 const grepLines = grepOut.trim().split('\n').filter(Boolean);
 let defCount = 0;
+let defaultCount = 0;
 const badLines: string[] = [];
 for (const line of grepLines) {
   const firstColon = line.indexOf(':');
@@ -176,6 +184,10 @@ for (const line of grepLines) {
   const text = line.slice(secondColon + 1);
   if (/export const STANDARD_GRAVITY_MPS2 = 9\.80665/.test(text)) {
     defCount++;
+    continue;
+  }
+  if (/export const PHOTOGATE_DEFAULT_GRAVITY_MPS2 = 9\.80665/.test(text)) {
+    defaultCount++;
     continue;
   }
   const idx = text.search(/9\.80665|9\.81|0\.00980665/);
@@ -186,6 +198,8 @@ for (const line of grepLines) {
   badLines.push(line);
 }
 check('grep: chỉ 1 định nghĩa hằng g', defCount, 1);
+check('grep: đúng 1 hằng default g có tên (PHOTOGATE_DEFAULT_GRAVITY_MPS2)', defaultCount, 1);
+check('PHOTOGATE_DEFAULT_GRAVITY_MPS2 === STANDARD_GRAVITY_MPS2 (default fallback cùng giá trị chuẩn)', PHOTOGATE_DEFAULT_GRAVITY_MPS2, STANDARD_GRAVITY_MPS2);
 check('grep: không còn literal g trong code tính toán', badLines.length, 0, badLines.join(' | '));
 
 // ================= (A) Mạng chỉ dẫn thí điểm WF-08 =================

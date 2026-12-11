@@ -274,7 +274,7 @@ check('dich vi tai hien chinh xac reasonVi goc', viParityFail.length === 0,
   viParityFail.length ? viParityFail.slice(0, 2).join(' | ') : `${exercised.size} key duoc kiem chung qua danh gia guard`);
 check('ban en khong rong / khong roi ve key', enEmpty.length === 0, enEmpty.join(',') || 'ok');
 console.log(`    guard: ${guardReturns} return, ${exercised.size}/${guardKeys.length} key duoc kiem chung truc tiep, ${evalThrow} danh gia bi throw (bo qua)`);
-check('so key guard trong bang = 209 (195 truoc V42 + 14 key moi cua WF-05 Vong 42)', guardKeys.length === 209, `${guardKeys.length}`);
+check('so key guard trong bang = 242 (209 thoi V42 + 33 key moi cac vong sau, do that V80 2.2; vi=en=1.831 la, 0 key lech)', guardKeys.length === 242, `${guardKeys.length}`);
 
 // ---------------------------------------------------------------- (E) provider + fallback
 console.log('--- (E) LanguageProvider / translate() ---');
@@ -679,8 +679,10 @@ try {
 
 // ---------------------------------------------------------------- (M) Vong 8 (B): tim kiem theo tags tieng Anh/Viet
 console.log('--- (M) Tim kiem ammeter / ampe kế / salt / muối tra dung asset ---');
-import { equipmentRepository } from '../src/repositories/CatalogRepository';
+import { equipmentRepository, loadCatalogAssets } from '../src/repositories/CatalogRepository';
 {
+  // Vòng (b): catalog đã lazy — phải nạp xong mới tìm được (trước (b) list() đọc catalog đồng bộ).
+  await loadCatalogAssets();
   const bySearch = (q: string) => equipmentRepository.list({ search: q }).map((a) => a.assetId);
   check("tim 'ammeter' tra OL3D-EQP-AMP-0001", bySearch('ammeter').includes('OL3D-EQP-AMP-0001'), bySearch('ammeter').join(','));
   check("tim 'ampe kế' tra OL3D-EQP-AMP-0001", bySearch('ampe kế').includes('OL3D-EQP-AMP-0001'), bySearch('ampe kế').join(','));
@@ -709,7 +711,7 @@ check("(N1) lti.prereq.* du 6 muc x 2 (label/note)",
 // (N2) Du lieu thi nghiem/kit/moi truong song ngu {vi, en} — khong chuoi rong.
 {
   const { MOCK_EXPERIMENTS, MOCK_EQUIPMENT_KITS } = await import('../src/data/catalogMeta');
-  const { MOCK_LAB_ENVIRONMENTS } = await import('../src/data/mockCatalog');
+  const { MOCK_LAB_ENVIRONMENTS } = await import('../src/data/catalogAssets');
   const isBilingual = (v: unknown): boolean =>
     !!v && typeof v === 'object' &&
     typeof (v as { vi?: unknown }).vi === 'string' && ((v as { vi: string }).vi.trim().length > 0) &&
@@ -805,8 +807,8 @@ check("(N1) lti.prereq.* du 6 muc x 2 (label/note)",
 {
   const emitterSrc = fs.readFileSync('src/packaging/xapiEmitter.ts', 'utf-8');
   check("(N6) statement name ghi ca 'vi-VN' va 'en-US'", emitterSrc.includes("name: { 'vi-VN': objectNameVi, 'en-US': objectNameEn }"));
-  check('(N6) objectNameEn co o ca 5 nhanh (pass/fail/hint/session/env)',
-    (emitterSrc.match(/objectNameEn = /g) ?? []).length === 5);
+  check('(N6) objectNameEn co o ca 7 nhanh (pass/fail/hint/session/feedback/started/env)',
+    (emitterSrc.match(/objectNameEn = /g) ?? []).length === 7);
   check('(N6) hint extension dung hintKey theo mau reasonKey (+ hint-vi phu)',
     emitterSrc.includes('XAPI_HINT_VI_EXTENSION') && emitterSrc.includes("payload.hintKey"));
   const panelX = fs.readFileSync('src/packaging/XapiPanel.tsx', 'utf-8');

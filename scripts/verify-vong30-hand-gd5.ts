@@ -216,13 +216,14 @@ console.log('--- §2: WF-11 — bảng trạng thái 7 bước (thiết kế GĐ
 {
   // Fixture stack WF-11 chuẩn (Vòng 13 2b): kiềng+lưới tại gốc, cốc trên
   // lưới (đáy y = 0,093 m), đèn dưới vòng kiềng, nhiệt kế cắm trong cốc,
-  // T = 100 °C, stopwatch 20 s (đủ s3: T ≥ 99,5 + ≥ 18 s).
+  // T = 100 °C, stopwatch 22 s (đủ s3: T ≥ 99,5 + ≥ 22 s — V63 nâng từ
+  // 18 s lên 22 s tạm, ExperimentWorkflows.ts guard WF-11 s3d).
   const mkWf11 = () => [
     mkInst('test-' + GRD, GRD, [0, 0, 0], 'bench'),
     mkInst('test-' + BKR, BKR, [0, 0.093, 0], 'on-gauze', 'test-' + GRD),
     mkInst('test-' + ALC, ALC, [0, 0, 0], 'bench', null, true, { isFlameLit: true }),
     mkInst('test-' + THM, THM, [0, 0.035, 0], 'inside-vessel', 'test-' + BKR, true, { temperatureC: 100 }),
-    mkInst('test-' + STW, STW, [0.3, 0, 0], 'bench', null, true, { recordedTimeS: 20 }),
+    mkInst('test-' + STW, STW, [0.3, 0, 0], 'bench', null, true, { recordedTimeS: 22 }),
   ];
   const thmOf = (xs: SceneInstance[]) => xs.find((i) => i.assetId === THM)!;
   const detachThm = (xs: SceneInstance[]) => {
@@ -281,7 +282,7 @@ console.log('--- §2: WF-11 — bảng trạng thái 7 bước (thiết kế GĐ
   // Bước 6: nhiệt kế đã tách, tiếp tục đun → s3 KHÔNG THỂ pass (thiếu attachment).
   detachThm(xs0);
   const s3b6 = guard('WF-11', 3, xs0);
-  check('B6: đã tách + đèn vẫn cháy + T = 100 °C + 20 s → s3 vẫn fail s1c (không đo được thì không kết luận sôi)', s3b6.isPassed === false && s3b6.reasonKey === 'guard.wf11.s1c', s3b6.reasonKey);
+  check('B6: đã tách + đèn vẫn cháy + T = 100 °C + 22 s → s3 vẫn fail s1c (không đo được thì không kết luận sôi)', s3b6.isPassed === false && s3b6.reasonKey === 'guard.wf11.s1c', s3b6.reasonKey);
   // Giới hạn thiết kế §3.3: ở 3 cm bầu nhiệt kế có thể vẫn ngập trong nước
   // (cốc cao ~9,5 cm) — guard theo trạng thái gắn (ý định lấy ra), không
   // theo vị trí bầu. Ghi nhận: guard lật đúng lúc tách, không chờ bầu vượt miệng.
@@ -358,7 +359,11 @@ console.log('--- §4: WF-01 / WF-02 (phụ) + WF-09 (R4) — xác minh cơ chế
   bkr01.instanceState.attachedToInstanceId = null;
   bkr01.instanceState.attachmentSlot = 'bench';
   bal01.instanceState.measuredMassG = 0; // reconcile: hết vật trên đĩa → 0
-  check('WF-01: tách cốc khỏi cân (mass → 0) → s2 fail s2b', guard('WF-01', 2, xs01).reasonKey === 'guard.wf01.s2b');
+  // Re-baseline 2026-12-11 (QĐ-39): V68 (§2.3) viết lại guard WF-01 s2 —
+  // key s2b cũ không còn được trả; tách cốc khỏi đĩa nay fail s2e (lý do
+  // riêng, kèm vị trí + khoảng cách tới tâm đĩa). Hành vi vẫn đúng: tách
+  // là fail; chỉ đổi key kỳ vọng theo thiết kế V68, không nới ngưỡng.
+  check('WF-01: tách cốc khỏi cân (mass → 0) → s2 fail s2e (V68)', guard('WF-01', 2, xs01).reasonKey === 'guard.wf01.s2e');
   // Cơ chế reconcile cân (nguồn App.tsx): panItemsByBalance CHỈ xây từ
   // attachment (attachedToInstanceId + slot balance-pan) — tách là mất mass ngay.
   const appSrc = fs.readFileSync('src/App.tsx', 'utf8');
@@ -373,9 +378,13 @@ console.log('--- §4: WF-01 / WF-02 (phụ) + WF-09 (R4) — xác minh cơ chế
   );
   // WF-02: không có vật con gắn vào đâu để kéo rời (bước 2 đọc thể tích
   // trong ống đong, không đọc attachment) — ghi nhận, không có guard lật.
+  // Re-baseline 2026-12-11 (QĐ-39): V71 (§2.3) viết lại guard WF-02 s2 —
+  // đọc baseLiquidLevelMl, đích ~70 ml băng [65, 80] (pass mới s2d);
+  // fixture cũ đặt liquidLevelMl: 90 (sai trường + ngoài băng) nên fail.
+  // Đặt baseLiquidLevelMl: 70 để kiểm đúng ý gốc: s2 pass mà không đọc attachment.
   check(
     'WF-02: s2 không đọc attachment (không có vật con để kéo rời) — phụ, ghi nhận',
-    guard('WF-02', 2, [mkInst('test-' + CYL, CYL, [0, 0, 0], 'bench', null, true, { liquidLevelMl: 90 })]).isPassed === true,
+    guard('WF-02', 2, [mkInst('test-' + CYL, CYL, [0, 0, 0], 'bench', null, true, { baseLiquidLevelMl: 70 })]).isPassed === true,
   );
   // WF-09 (R4): tách vật mẫu khỏi bình tràn — guard s3 kiểm attachment
   // TRƯỚC khi đọc thể tích tràn (s3a), nên tách là fail s3a ngay cả khi
@@ -527,7 +536,7 @@ console.log('--- §6: nối dây App + viewport + i18n (kiểm tĩnh) ---');
   check("App: 'move' đánh giá kéo rời mỗi commit (không commit vị trí khi còn gắn) (Vòng 32: reducer)", hsSrc.includes('evaluatePull(nextGrab, event.point, distM, ctx)'));
   check("App: 'release' đánh giá kéo rời tại điểm tay cuối (Vòng 32: reducer)", hsSrc.includes('đánh giá kéo rời tại điểm tay cuối'));
   check("App: startHandDrop hỏi verdict gắn lại khi không có verdict ống đong (Vòng 32: queryDropVerdicts)", appSrc.includes('const redock = cylinder') && appSrc.includes('requestHandRedockVerdict(instanceId, point.x, point.z, Math.max(0, point.heightM))'));
-  check("App: R10 bị bỏ qua khi có verdict gắn lại (Vòng 32: createHandDropSession; V46: + shelfLanding)", hsSrc.includes('if (!handVerdict && !handRedock && !handGauze && !shelfLanding) {'));
+  check("App: R10 bị bỏ qua khi có verdict gắn lại (Vòng 32: createHandDropSession; V46: + shelfLanding; V60: + stagingLanding — khay chờ cũng là đích có chủ ý, không chạy R10)", hsSrc.includes('if (!handVerdict && !handRedock && !handGauze && !shelfLanding && !stagingLanding) {'));
   check("App: vòng lặp rơi đáp đúng cao độ dock (redockDockY) (Vòng 32: createHandDropSession)", hsSrc.includes('const redockDockY = handRedock'));
   check("App: nhánh landed dock theo verdict gắn lại (Vòng 32: stepHandDrop)", hsSrc.includes('} else if (drop.handRedock) {'));
   check("App: listener 'openlab:hand-redock-verdict'", appSrc.includes("window.addEventListener('openlab:hand-redock-verdict'"));
@@ -682,28 +691,30 @@ console.log('--- §8d: TwoHandRotateTracker — xác nhận / vùng chết / k�
 {
   const upd = (tr: TwoHandRotateTracker, psiDeg: number, nowMs: number, bothPinching = true, handMissing = false) =>
     tr.update({ bothPinching, psiRad: (psiDeg * Math.PI) / 180, nowMs, handMissing });
-  // Xác nhận 100 ms + kẹp ±3°/khung: 10 khung × +3°/16 ms. Góc vặn trong
-  // cửa sổ xác nhận (0° → 21°) KHÔNG tính — neo lại ψ lúc xác nhận xong
-  // (tránh xoay nhảy vì cử chỉ chuẩn bị); chỉ tính từ khung rotating.
+  // Xác nhận 100 ms + kẹp ±5°/khung (V51 nới từ 3°): 10 khung × +3°/16 ms.
+  // Re-baseline 2026-12-11 (QĐ-39): V59 A1 — Δψ trong cửa sổ xác nhận
+  // KHÔNG còn bị bỏ: tích lũy vào psiDebtDeg và phát ngay khung xác nhận
+  // (kẹp ±5°); V51 — phần vặn dưới vùng chết 1° tích lũy vào nợ thay vì
+  // vứt. Số kỳ vọng dưới đây đo lại bằng probe chạy tracker thật
+  // (không đoán): khung xác nhận 112 ms phát 5° (nợ 21° kẹp 5°), accum 5°.
   const rot = new TwoHandRotateTracker();
   check('chụm 2 tay khung đầu → rotate-intent (chưa xoay)', upd(rot, 0, 0).state === 'rotate-intent');
   check('giữ chụm 96 ms → vẫn intent (chưa đủ 100 ms)', upd(rot, 18, 96).state === 'rotate-intent' && rot.yawAccumulatedDeg === 0);
   const u112 = upd(rot, 21, 112);
-  check('đủ 112 ms → rotating, delta 0 (góc trong cửa sổ xác nhận bỏ, neo lại ψ)', u112.state === 'rotating' && u112.deltaYawDeg === 0 && rot.yawAccumulatedDeg === 0);
-  check('khung tiếp +3° → delta 3°, accum 3°', close(upd(rot, 24, 128).deltaYawDeg, 3, 1e-9) && close(rot.yawAccumulatedDeg, 3, 1e-9));
-  check('10 khung × +3° → accum 6° (3 khung rotating × 3°)', close(upd(rot, 27, 144).deltaYawDeg, 3, 1e-9) && close(rot.yawAccumulatedDeg, 6, 0.5));
-  // Vùng chết 1°: +0,5° → delta 0, accum giữ nguyên.
-  check('vặn thêm 0,5° → delta 0 (vùng chết 1°)', upd(rot, 27.5, 160).deltaYawDeg === 0 && close(rot.yawAccumulatedDeg, 6, 1e-9));
-  // Kẹp: nhảy +10° trong 1 khung → delta 5° (V51: kẹp nới 3→5°), phần thừa bỏ (không bù khung sau).
-  // Nợ 0,5° từ khung trước cộng vào (10,5° → phát 5°, nợ về 0); accum 6° + 5° = 11°.
-  check('nhảy +10° trong 1 khung → delta kẹp 5°, accum 11° (V51)', close(upd(rot, 37.5, 176).deltaYawDeg, 5, 1e-9) && close(rot.yawAccumulatedDeg, 11, 1e-9));
-  check('khung sau giữ nguyên ψ → delta 0 (phần thừa không bù)', upd(rot, 37.5, 192).deltaYawDeg === 0 && close(rot.yawAccumulatedDeg, 11, 1e-9));
+  check('đủ 112 ms → rotating, delta 5° (V59 A1: nợ ψ 21° lúc intent phát ngay, kẹp 5°), accum 5°', u112.state === 'rotating' && u112.deltaYawDeg === 5 && rot.yawAccumulatedDeg === 5);
+  check('khung tiếp +3° → delta 3°, accum 8°', close(upd(rot, 24, 128).deltaYawDeg, 3, 1e-9) && close(rot.yawAccumulatedDeg, 8, 1e-9));
+  check('10 khung × +3° → accum 11° (5° lúc xác nhận + 3° + 3°)', close(upd(rot, 27, 144).deltaYawDeg, 3, 1e-9) && close(rot.yawAccumulatedDeg, 11, 0.5));
+  // Vùng chết 1°: +0,5° → delta 0, nợ 0,5° tích lũy (V51), accum giữ nguyên.
+  check('vặn thêm 0,5° → delta 0 (vùng chết 1°, nợ 0,5°)', upd(rot, 27.5, 160).deltaYawDeg === 0 && close(rot.yawAccumulatedDeg, 11, 1e-9));
+  // Kẹp: nhảy +10° trong 1 khung → nợ 10,5° phát kẹp 5°, phần thừa vứt (không bù khung sau); accum 11° + 5° = 16°.
+  check('nhảy +10° trong 1 khung → delta kẹp 5°, accum 16° (V51)', close(upd(rot, 37.5, 176).deltaYawDeg, 5, 1e-9) && close(rot.yawAccumulatedDeg, 16, 1e-9));
+  check('khung sau giữ nguyên ψ → delta 0 (phần thừa không bù)', upd(rot, 37.5, 192).deltaYawDeg === 0 && close(rot.yawAccumulatedDeg, 16, 1e-9));
   // Mối nối ±π: ψ 179° → −179° = +2° thật, không nhảy −358°.
   const rot2 = new TwoHandRotateTracker();
   upd(rot2, 170, 0); upd(rot2, 171, 16); upd(rot2, 172, 32); upd(rot2, 173, 48);
   upd(rot2, 174, 64); upd(rot2, 175, 80); upd(rot2, 176, 96);
   const u2 = upd(rot2, 177, 112);
-  check('rot2: đủ 100 ms → rotating (delta 0 ở khung xác nhận)', u2.state === 'rotating' && u2.deltaYawDeg === 0);
+  check('rot2: đủ 100 ms → rotating (V59 A1: nợ ψ 7° lúc intent phát kẹp 5°, delta 5°)', u2.state === 'rotating' && u2.deltaYawDeg === 5);
   check('rot2: 177° → 179° = +2°', close(upd(rot2, 179, 128).deltaYawDeg, 2, 1e-9));
   check('rot2: 179° → −179° = +2° (qua mối nối ±π, không nhảy −358°)', close(upd(rot2, -179, 144).deltaYawDeg, 2, 1e-9));
   // Buông 1 tay chủ động: cửa sổ kết thúc 100 ms, góc giữ nguyên.
@@ -711,12 +722,12 @@ console.log('--- §8d: TwoHandRotateTracker — xác nhận / vùng chết / k�
   upd(rot3, 0, 0); upd(rot3, 3, 16); upd(rot3, 6, 32); upd(rot3, 9, 48);
   upd(rot3, 12, 64); upd(rot3, 15, 80); upd(rot3, 18, 96); upd(rot3, 21, 112);
   upd(rot3, 24, 128);
-  check('rot3: đang rotating, accum 3°', rot3.current === 'rotating' && close(rot3.yawAccumulatedDeg, 3, 1e-9));
+  check('rot3: đang rotating, accum 8° (5° lúc xác nhận + 3°)', rot3.current === 'rotating' && close(rot3.yawAccumulatedDeg, 8, 1e-9));
   check('rot3: buông 1 tay → vẫn rotating trong cửa sổ 100 ms', upd(rot3, 24, 144, false).state === 'rotating');
-  check('rot3: 99 ms sau buông → vẫn rotating, accum vẫn 3°', upd(rot3, 24, 243, false).state === 'rotating' && close(rot3.yawAccumulatedDeg, 3, 1e-9));
+  check('rot3: 99 ms sau buông → vẫn rotating, accum vẫn 8°', upd(rot3, 24, 243, false).state === 'rotating' && close(rot3.yawAccumulatedDeg, 8, 1e-9));
   const accumBeforeEnd = rot3.yawAccumulatedDeg;
   const end3 = upd(rot3, 24, 244, false);
-  check('rot3: 100 ms sau buông → idle; góc đã tích 3° trước khi kết thúc (không snap về — App commit góc cuối ở rotate-end, tracker reset accum cho phiên mới)', end3.state === 'idle' && close(accumBeforeEnd, 3, 1e-9));
+  check('rot3: 100 ms sau buông → idle; góc đã tích 8° trước khi kết thúc (không snap về — App commit góc cuối ở rotate-end, tracker reset accum cho phiên mới)', end3.state === 'idle' && close(accumBeforeEnd, 8, 1e-9));
   // Mất tay: grace 300 ms; chụm lại trong grace → tiếp tục không nhảy góc.
   const rot4 = new TwoHandRotateTracker();
   upd(rot4, 0, 0); upd(rot4, 3, 16); upd(rot4, 6, 32); upd(rot4, 9, 48);
@@ -731,7 +742,7 @@ console.log('--- §8d: TwoHandRotateTracker — xác nhận / vùng chết / k�
   upd(rot5, 24, 128);
   upd(rot5, 24, 144, false, true);
   check('rot5: chụm lại trong grace (ψ 29°) → tiếp tục, delta 0 (neo lại, không nhảy)', upd(rot5, 29, 200).deltaYawDeg === 0 && rot5.current === 'rotating');
-  check('rot5: khung sau +3° → delta 3°, accum 6° (5° lệch lúc mất tay đã bỏ)', close(upd(rot5, 32, 216).deltaYawDeg, 3, 1e-9) && close(rot5.yawAccumulatedDeg, 6, 1e-9));
+  check('rot5: khung sau +3° → delta 3°, accum 11° (8° trước mất tay + 3°; 5° lệch lúc mất tay đã bỏ)', close(upd(rot5, 32, 216).deltaYawDeg, 3, 1e-9) && close(rot5.yawAccumulatedDeg, 11, 1e-9));
   // Chưa bắt đầu xoay + mở tay → idle ngay, không grace.
   const rot6 = new TwoHandRotateTracker();
   upd(rot6, 0, 0); upd(rot6, 3, 16);
@@ -863,7 +874,11 @@ console.log('--- §8g: nối dây panel + App + viewport + i18n (kiểm tĩnh) -
   check("Panel: tắt camera giữa lúc xoay → 'rotate-end' TRƯỚC khi buông nhẹ", panelSrc.indexOf("if (stateRef.current.rotate.current !== 'idle')") < panelSrc.indexOf("GĐ1 (§2.7): tắt camera / unmount giữa lúc cầm"));
   check("Panel: đang xoay thì chặn 'grab' mới (2 tay chụm = xoay, không cầm)", panelSrc.includes("if (em.type === 'grab' && st.rotate.current !== 'idle') return;"));
   check("Panel: trạng thái 'Đang xoay' trong chuỗi ưu tiên (sau cầm 2 tay, trước zoom)", panelSrc.includes("'layout.handRotating'") && panelSrc.indexOf("'layout.handRotating'") > panelSrc.indexOf("'layout.handAnchor'") && panelSrc.indexOf("'layout.handRotating'") < panelSrc.indexOf("'layout.handZooming'"));
-  check("Panel: hướng dẫn thêm câu vặn 2 tay như vô-lăng", panelSrc.includes('Chụm 2 tay rồi vặn như vô-lăng để xoay vật.'));
+  // Re-baseline 2026-12-11 (QĐ-39): câu hướng dẫn không còn là chuỗi cứng
+  // trong panel — V69 gom vào i18n layout.handGuideLong (vi.ts:385), panel
+  // render qua t('layout.handGuideLong') (:2743). Kiểm đúng ý gốc: panel
+  // hiện câu hướng dẫn đó (qua key) + chuỗi tiếng Việt còn nguyên trong vi.ts.
+  check("Panel: hướng dẫn thêm câu vặn 2 tay như vô-lăng (qua i18n layout.handGuideLong, V69)", panelSrc.includes("t('layout.handGuideLong')") && viSrc.includes('Chụm 2 tay rồi vặn như vô-lăng để xoay vật.'));
   check("App: handRotateRef lưu phiên xoay (startYaw/accum/startAngle/giới hạn) (Vòng 32: HandSessionRotate)", hsSrc.includes('export interface HandSessionRotate') && hsSrc.includes('startYawRad: number;') && hsSrc.includes('accumYawRad: number;') && hsSrc.includes('startAngleDeg: number | null;'));
   check("App: helper commitHandRotation tồn tại (Vòng 32: commitRotationEffects trong handSession.ts)", hsSrc.includes('function commitRotationEffects('));
   check("App: nhánh 'rotate' quyết đích qua decideRotateTarget (Vòng 32: reducer)", hsSrc.includes("if (event.type === 'rotate') {") && hsSrc.includes('decideRotateTarget('));
@@ -887,7 +902,9 @@ console.log('--- §8h: không xung đột zoom G7 / cầm 2 tay G9 (pose loại 
   // 2 tay chụm → xoay; 1 nắm + 1 chụm → cầm 2 tay. Không có pose nào
   // thuộc 2 tracker cùng lúc, nên không cần cơ chế ưu tiên riêng.
   const panelSrc = fs.readFileSync('src/components/hand-tracking/HandCameraPanel.tsx', 'utf8');
-  check("Panel: zoom chỉ khi 2 tay XÒE (bothOpen inline vào zoom tracker — V50: isZoomOpenPose ≥ 4/5 ngón)", panelSrc.includes("st.zoom.update(span, isZoomOpenPose(lmA) && isZoomOpenPose(lmB), nowMs)"));
+  // V80 2.1: khóa theo dạng lệnh mới nhiều dòng + tham số 4 depthSpanFactor
+  // (V56-fix đòn 4a-1) — khóa chuỗi 1 dòng cũ không còn khớp code thật.
+  check("Panel: zoom chỉ khi 2 tay XÒE (bothOpen inline vào zoom tracker — V50: isZoomOpenPose ≥ 4/5 ngón) + depthSpanFactor (V56-fix)", /st\.zoom\.update\(\s*span,\s*isZoomOpenPose\(lmA\) && isZoomOpenPose\(lmB\),\s*nowMs,\s*depthSpanFactor,?\s*\)/.test(panelSrc));
   check("Panel: xoay chỉ khi 2 tay CHỤM (bothPinching = isGrabPinch — V51 nới từ pose 'pinch')", panelSrc.includes('isGrabPinch(lmA)') && panelSrc.includes('isGrabPinch(lmB)') && panelSrc.includes('const bothPinching ='));
   check("Panel: cầm 2 tay cần 1 tay NẮM làm neo (anchorFisted) — không trùng xoay (2 chụm)", panelSrc.includes("anchorFisted: anchorPose === 'fist'") && panelSrc.includes("poseA === 'fist'"));
   // Tracker xoay không khởi động với 2 tay xòe (pose zoom).

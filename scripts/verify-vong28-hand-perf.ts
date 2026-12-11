@@ -251,8 +251,14 @@ console.log('4. Dây nối controller (nấc cuối + kho số đo)');
     ctrl.includes('degradeToUltra') &&
     ctrl.includes('this.numHands = 1') &&
     ctrl.includes('this.gate.reset()'));
+  // GĐ4: onDegraded nhận kind ('cpu' | 'ultra') — panel tự dịch câu theo
+  // kind (handDegradedCpu / handWeakMachine) và nấc cuối hiện thêm toast
+  // "máy yếu" qua 'openlab:toast' (phía panel). Check theo chữ ký hiện
+  // tại của controller + dây nối toast ở panel (gộp 1 check, giữ tổng 69).
+  const panel28 = fs.readFileSync(new URL('../src/components/hand-tracking/HandCameraPanel.tsx', import.meta.url), 'utf8');
   check('nấc cuối: báo panel với kind ultra (để hiện toast)',
-    ctrl.includes("kind?: 'cpu' | 'ultra'") && ctrl.includes("'ultra'"));
+    ctrl.includes("onDegraded?: (kind: 'cpu' | 'ultra') => void") && ctrl.includes("onDegraded?.('ultra')") &&
+      panel28.includes("kind === 'ultra'") && panel28.includes("'openlab:toast'"));
   check('controller ghi kho số đo tay cho HUD (updateHandPerfStats)',
     ctrl.includes('updateHandPerfStats'));
   check('controller đếm khung bỏ (droppedFrames)',

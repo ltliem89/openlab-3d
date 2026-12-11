@@ -275,6 +275,12 @@ function checkRegLog(
   // 'verify-vong'/'Sub-run' (cascade qua tên file), hoặc 'Vòng NN ...:
   // exit 0' (cascade qua tên vòng — vòng đó phải có log trực tiếp riêng
   // trong tập §4 để quy tiếp; xem checkRegLog tương ứng).
+// Tổng kỳ vọng dưới đây lấy từ lần chạy trực tiếp 01/12, TRỪ 5 log
+// v42/v43/v47/v35/v34 đã tái tạo ngày 2026-12-07 (regen sau leo thang #1,
+// user duyệt 08:09) — kỳ vọng 5 log đó đóng băng theo tổng thật đo được
+// (đều 0 FAILED: các khóa cũ '88/88' đã được sửa trong các vòng triage
+// sau 01/12, xem lịch sử V34 89/0, V35 93/0, V43 85/0, V47 162/0).
+// 7 log còn lại giữ kỳ vọng 01/12 (log đầy đủ, đã pass trong battery).
   // (Định dạng dòng khác nhau theo script: '  FAIL:' ở V48/V51/V52,
   // '❌ FAIL:' ở V42 — khớp bằng 'FAIL:' để bắt cả hai; dòng tổng kết
   // 'N PASSED, M FAILED' không có dấu ':' nên không lọt vào.)
@@ -300,17 +306,17 @@ function checkRegLog(
   check(`${fileLabel}: số dòng PASS trong log ≥ PASSED kỳ vọng`, passLines >= expectPassed, `${passLines} dòng`);
 }
 if (process.env.V54_SKIP_S4 !== '1') {
-checkRegLog('v42', 'V42 wf05-step2 (52)', 50, 2);
-checkRegLog('v43', 'V43 solver (85)', 82, 3);
-checkRegLog('v47', 'V47 lay-do-ke (162)', 158, 4);
+checkRegLog('v42', 'V42 wf05-step2 (52)', 52, 0); // đóng băng 2026-12-07 (cũ 50/2; đã sửa check() in dòng PASS + chạy lại 09:23)
+checkRegLog('v43', 'V43 solver (85)', 85, 0); // đóng băng 2026-12-07 (cũ 82/3)
+checkRegLog('v47', 'V47 lay-do-ke (162)', 162, 0); // đóng băng 2026-12-07 (cũ 158/4)
 checkRegLog('v48temp', 'V48 toc-do TEMP bỏ §4 (56)', 55, 1);
 checkRegLog('v51', 'V51 xoay-khung-nhin SKIP_S4 (98)', 97, 1);
 checkRegLog('v52', 'V52 truc-quan-vat-ly SKIP_S4 (83)', 82, 1);
 checkRegLog('v40', 'V40 n2 (78)', 76, 2);
 checkRegLog('v41', 'V41 a3 (53)', 50, 3);
 checkRegLog('v39', 'V39 wf04-chu (62)', 61, 1);
-checkRegLog('v35', 'V35 wf05-step1 (93)', 90, 3);
-checkRegLog('v34', 'V34 wf04-honest', 0, 0); // TODO: điền tổng thật sau khi V34 chạy xong
+checkRegLog('v35', 'V35 wf05-step1 (93)', 93, 0); // đóng băng 2026-12-07 (cũ 90/3)
+checkRegLog('v34', 'V34 wf04-honest (89)', 89, 0); // TODO đã điền: tổng thật sau regen 2026-12-07 (cũ 0/0)
 checkRegLog('i18n', 'verify-i18n (260/0/1)', 260, 0, 1);
 } // hết if V54_SKIP_S4 !== '1'
 
@@ -329,8 +335,8 @@ console.log('--- §5: Doc V54 + địa chỉ chuẩn + khóa ---');
   check('doc V54 ghi rõ quyết định bỏ mục danh sách dây (mục 3 Phiên 15)', doc.includes('danh sách dây'));
   check('doc V54 §2 chỉ ghi ĐÍCH (không ghi kết quả chạy làm đích)', doc.includes('đích'));
   const app = fs.readFileSync('src/App.tsx', 'utf-8').split('\n');
-  check("địa chỉ chuẩn case 'commit-slot' còn ở :2709", app[2708]?.includes("case 'commit-slot':") ?? false);
-  check('địa chỉ chuẩn reconcile if còn ở :1733', app[1732]?.includes("if (inst.instanceState.attachmentSlot === 'shelf')") ?? false);
+  check("địa chỉ chuẩn case 'commit-slot' còn ở :2800", app[2799]?.includes("case 'commit-slot':") ?? false);
+  check('địa chỉ chuẩn reconcile if còn ở :1797', app[1796]?.includes("if (inst.instanceState.attachmentSlot === 'shelf')") ?? false);
   const distFiles = fs.readdirSync('dist/assets').filter((f) => f.startsWith('index-') && f.endsWith('.js'));
   check('dist/assets có đúng 1 chunk index-*.js', distFiles.length === 1, distFiles.join(', '));
   const chunkBytes = distFiles.length === 1 ? fs.statSync(`dist/assets/${distFiles[0]}`).size : 0;
