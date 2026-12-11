@@ -396,6 +396,20 @@ export const HAND_RELEASE_DECAY_TAU_S = 0.15;
  *  thành các substep ≤ 0,05 s nên thời gian mô phỏng = dt thật (không rơi
  *  chậm ~2× ở 10 fps như kẹp cũ) mà mỗi bước vẫn ≤ 0,05 s (không xuyên bàn). */
 export const HAND_DROP_MAX_SUBSTEP_S = 0.05;
+/** 12/12/2026 (user báo lỗi nặng buông vật lơ lửng): sàn trọng lực cho
+ *  vòng rơi buông tay — môi trường g rất thấp/0 vẫn phải rơi nhẹ xuống
+ *  mặt đỡ/khớp bên dưới, không lơ lửng vĩnh viễn. g thật cao hơn sàn
+ *  (Trái Đất 9,80665) giữ nguyên; sàn chỉ chặn trường hợp g→0. */
+export const HAND_DROP_MIN_GRAVITY_MPS2 = 2.0;
+/** Trần thời gian một vòng rơi buông tay (ms) — quá trần thì đáp ngay
+ *  tại mặt đỡ/khớp đã chốt (lưới an toàn chống lơ lửng mọi nguyên nhân). */
+export const HAND_DROP_MAX_MS = 3000;
+/** Trọng lực hiệu dụng cho rơi buông tay: g môi trường, sàn rơi nhẹ. */
+export function handDropGravityMps2(gravityMps2: number): number {
+  return Number.isFinite(gravityMps2)
+    ? Math.max(gravityMps2, HAND_DROP_MIN_GRAVITY_MPS2)
+    : HAND_DROP_MIN_GRAVITY_MPS2;
+}
 /** Vòng 52: đĩa ma hiện ở điểm đáp dự đoán sau khi buông (ms) — học sinh
  *  thấy vật sẽ rơi xuống đâu; tự ẩn khi hết hạn hoặc khi cầm vật mới. */
 export const HAND_DROP_GHOST_MS = 1500;

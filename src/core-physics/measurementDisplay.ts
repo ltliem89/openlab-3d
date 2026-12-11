@@ -33,6 +33,8 @@ import {
 } from './IsoGUMMetrologyEngine';
 // Vong 7 (C) i18n — dinh dang so theo locale thay vi hard-code dau phay vi-VN.
 import { formatLocalizedNumber, translate, type Lang } from '../i18n/LanguageContext';
+// 12/12/2026: số đọc thí điểm hiển thị mang sai số dụng cụ 0,01–0,2%.
+import { applyInstrumentError } from './instrumentError';
 
 /** Hệ số phủ chuẩn cho U95 (độ tin cậy 95,45%). */
 export const MEASUREMENT_COVERAGE_FACTOR_K = 2;
@@ -280,9 +282,14 @@ export function pilotFormattedReading(
   assetId: string,
   instanceState: Record<string, unknown>,
   lang: Lang = 'vi',
+  instanceId?: string,
 ): { text: string; sourceVi: string; roundedU95: number; unit: string } | null {
-  const value = pilotReadingValue(assetId, instanceState);
-  if (value === null) return null;
+  const trueValue = pilotReadingValue(assetId, instanceState);
+  if (trueValue === null) return null;
+  const value =
+    instanceId !== undefined
+      ? applyInstrumentError(assetId, instanceId, trueValue)
+      : trueValue;
   const unc = pilotUncertainty(assetId, value);
   if (!unc) return null;
   const q: QuantityValue = {

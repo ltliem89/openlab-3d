@@ -1399,6 +1399,14 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               exitCursorModeUI();
             }
             if (cursorModeRef.current.mode === 'cursor') {
+              // 12/12/2026 (user: buông ra vật lơ lửng): chế độ con trỏ bỏ
+              // qua máy ý định — nếu đang cầm vật mà lọt vào đây thì buông
+              // nhẹ ngay để vật rơi xuống, không treo vật giữa không.
+              if (st.holding) {
+                const releasePoint = pointA ?? pointB ?? { x: 0, z: 0, heightM: 0 };
+                emitHandEvent({ type: 'release', point: releasePoint, velocity: { x: 0, y: 0, z: 0 } });
+                endHold();
+              }
               const raw = screenPointFromHand(cursorLm9, window.innerWidth, window.innerHeight);
               const cursorPinching = lmA ? isGrabPinch(lmA) : lmB ? isGrabPinch(lmB) : false;
               if (raw) {
@@ -2507,18 +2515,28 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       }
       // GĐ1 (§2.7): tắt camera / unmount giữa lúc cầm → buông nhẹ trước
       // khi dừng track (không để vật lơ lửng). GĐ3: kiểm cả 2 máy trạng thái.
+      // 12/12/2026 (rà đường buông): 'lost' (mất tay < grace 300 ms rồi tắt
+      // camera) và anchor-hold (tay dẫn đã buông → intent 'hover', tay neo
+      // nắm giữ vật, holding vẫn true) trước đây không phát tracking-lost
+      // → App giữ grab + viewport giữ handHeld, vật treo vĩnh viễn. Điều
+      // kiện đúng là holding, intent chỉ là dự phòng khi holding lệch.
       const intentStateA = stateRef.current.slotA.intent.current;
       const intentStateB = stateRef.current.slotB.intent.current;
       if (
+        stateRef.current.holding ||
         intentStateA === 'dragging' ||
         intentStateA === 'grab-intent' ||
+        intentStateA === 'lost' ||
         intentStateB === 'dragging' ||
-        intentStateB === 'grab-intent'
+        intentStateB === 'grab-intent' ||
+        intentStateB === 'lost'
       ) {
         const p =
           (stateRef.current.guideSlot === 'B'
             ? stateRef.current.slotB.lastPoint
-            : stateRef.current.slotA.lastPoint) ?? { x: 0, z: 0, heightM: 0 };
+            : stateRef.current.slotA.lastPoint) ??
+          stateRef.current.slotA.lastPoint ??
+          stateRef.current.slotB.lastPoint ?? { x: 0, z: 0, heightM: 0 };
         onHandEventRef.current({ type: 'tracking-lost', point: p });
         window.dispatchEvent(
           new CustomEvent<HandCursorDetail>('openlab:hand-cursor', {

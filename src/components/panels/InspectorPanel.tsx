@@ -186,6 +186,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           selectedAsset.assetId,
           selectedInstance.instanceState as unknown as Record<string, unknown>,
           lang,
+          selectedInstance.instanceId,
         )
       : null;
 

@@ -156,7 +156,7 @@ if (existsSync(assetsDir)) {
 check('§6.1 dist tồn tại, đo được chunk', mainChunk > 0, `main=${mainChunk}`);
 check('§6.2 chunk chính ≤ trần cứng 1.048.576 B', mainChunk > 0 && mainChunk <= 1048576, `${mainChunk} B`);
 check('§6.3 chunk chính sau V79 ≤ 1.038.040 B (M0-1 master, land V79)', mainChunk > 0 && mainChunk <= 1038040, `${mainChunk} B`); // re-base lúc land V79: nền V78 1.037.768 → nền V79 1.038.040 (Δ+272 B)
-check('§6.4 tổng JS <= 3.915.075 B (re-baseline 11/12/2026 làn E ca đêm sau làn A/B/C/D)', totalJs > 0 && totalJs <= 3915075, `${totalJs} B`); // re-base 11/12/2026 làn E: tổng JS nền trước → 3.915.075 B (+9.341 B), entry 797.426 B
+check('§6.4 tổng JS <= 3.923.435 B (re-baseline 12/12/2026 chốt cuối sáng: sai số dụng cụ + buông vật rơi)', totalJs > 0 && totalJs <= 3923435, `${totalJs} B`); // re-base 12/12/2026 chốt cuối sáng: tổng JS 3.922.393 → 3.923.435 B (+1.042 B), entry 805.090 B
 
 // §7 — A11 doc V78 (B7)
 check('§7.1 doc V78 tồn tại đủ §0–§7', v78Doc.length > 0 && ['§0', '§1', '§2', '§3', '§4', '§5', '§6', '§7'].every((s) => v78Doc.includes(s)));

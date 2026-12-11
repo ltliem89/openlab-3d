@@ -62,7 +62,9 @@ import {
   decideRotateTarget,
   fallTimeToGroundS,
   HAND_COMMIT_INTERVAL_MS,
+  HAND_DROP_MAX_MS,
   HAND_DROP_MAX_SUBSTEP_S,
+  handDropGravityMps2,
   HAND_GRAB_RADIUS_M,
   HAND_SHELF_GRAB_RADIUS_M,
   HAND_REGRAB_WINDOW_MS,
@@ -210,6 +212,9 @@ export interface HandSessionDrop {
   curX: number;
   curZ: number;
   lastT: number;
+  /** 12/12/2026: mốc tạo vòng rơi — quá HAND_DROP_MAX_MS thì đáp ngay
+   *  tại mặt đỡ/khớp đã chốt, không lơ lửng vì bất kỳ nguyên nhân nào. */
+  createdMs?: number;
   dockY: number;
   handVerdict: HandDropVerdictEventDetail | null;
   handRedock: HandRedockVerdict | null;
@@ -740,7 +745,7 @@ function createHandDropSession(
       velocity.z,
       releaseHeightM,
       velocity.y,
-      ctx.gravityMps2,
+      handDropGravityMps2(ctx.gravityMps2),
     );
     driftX = drift.driftX;
     driftZ = drift.driftZ;
@@ -872,6 +877,7 @@ function createHandDropSession(
     curX: point.x,
     curZ: point.z,
     lastT: ctx.nowMs,
+    createdMs: ctx.nowMs,
     dockY,
     handVerdict,
     handRedock,
@@ -1006,6 +1012,34 @@ export function applyHandEvent(
     // cầm lại nữa (vòng rAF tự dừng khi map rỗng — không cần cancelAnimationFrame).
     const nextDrops = { ...state.drops };
     delete nextDrops[target.instanceId];
+    // 12/12/2026 (rà đường buông): grab vật mới khi grab cũ còn sống
+    // (panel thường chặn, nhưng lệch trạng thái holding/grab sau tắt-mở
+    // camera, reset, xóa vật thì tới được đây) — vật cũ trước đây bị
+    // ghi đè grab và treo ở cao độ đang cầm vĩnh viễn. Vật cũ còn gắn
+    // trong cha (pullState 'attached') thì ở yên; còn lại cho rơi nhẹ
+    // tại vị trí logic hiện tại của nó xuống mặt đỡ/khớp bên dưới
+    // (createHandDropSession tự xét verdict tự nhiên: lưới/kệ/khay/R10).
+    const prevGrab = state.grab;
+    if (
+      prevGrab &&
+      prevGrab.instanceId !== target.instanceId &&
+      prevGrab.pullState !== 'attached'
+    ) {
+      const prevInst = ctx.instances.find((i) => i.instanceId === prevGrab.instanceId);
+      if (prevInst) {
+        const prevDrop = createHandDropSession(
+          prevGrab.instanceId,
+          {
+            x: prevInst.transform.positionM[0],
+            z: prevInst.transform.positionM[2],
+            heightM: Math.max(0, prevInst.transform.positionM[1]),
+          },
+          { x: 0, y: 0, z: 0 },
+          ctx,
+        );
+        if (prevDrop) nextDrops[prevGrab.instanceId] = prevDrop;
+      }
+    }
     // Vòng 46 (lấy vật khỏi kệ — chiều 1/2 của reconcile kệ): vật đang ở
     // kệ thì đổi slot sang 'bench' NGAY lúc cầm (trước mọi commit-position),
     // vì reconcile (App.tsx:1812) sẽ kéo vật về kệ mỗi lần render nếu slot
@@ -1043,7 +1077,14 @@ export function applyHandEvent(
     let nextGrab: HandSessionGrab = { ...grab, lastCommitMs: now };
     const inst = ctx.instances.find((i) => i.instanceId === grab.instanceId);
     if (!inst) {
-      return { state: { ...state, grab: null }, effects: [] };
+      // 12/12/2026 (rà đường buông): vật đang cầm bị xóa/reset giữa chừng
+      // → phải báo viewport hết cầm, không thì handHeldRef kẹt id cũ và
+      // vật cùng id xuất hiện lại (reset clone) bị settle loop bỏ qua,
+      // treo giữa không. Cùng mẫu dispatch ở nhánh release.
+      return {
+        state: { ...state, grab: null },
+        effects: [{ kind: 'dispatch-grab-state', heldInstanceId: null, grabAnchor: null }],
+      };
     }
     // GĐ1 (§2.5/§2.7): neo lại grab nếu tay mất dấu > 400 ms rồi quay lại.
     let grabAnchor = nextGrab.grabAnchor;
@@ -1522,11 +1563,20 @@ export function stepHandDrop(
     let curX = drop.curX;
     let curZ = drop.curZ;
     let landed = false;
+    // 12/12/2026 (user: buông ra vật lơ lửng): trọng lực hiệu dụng có sàn
+    // rơi nhẹ — g môi trường 0/rất thấp vẫn rơi xuống mặt đỡ/khớp bên
+    // dưới; quá trần HAND_DROP_MAX_MS thì đáp ngay tại dockY đã chốt.
+    const dropGravity = handDropGravityMps2(ctx.gravityMps2);
+    if (ctx.nowMs - (drop.createdMs ?? drop.lastT) >= HAND_DROP_MAX_MS) {
+      y = drop.dockY;
+      vy = 0;
+      landed = true;
+    }
     for (let s = 0; s < subCount && !landed; s++) {
       // Vòng 30a/31: rơi theo y' = y − cao độ dock — chạm đất khi y tới cao
       // độ dock (không phải mặt bàn) khi có verdict gắn lại/lưới. Buông thấp
       // hơn cao độ dock thì stepDrop trả landed ngay — snap lên như chuột.
-      const res = stepDrop(y - drop.dockY, vy, subDt, ctx.gravityMps2);
+      const res = stepDrop(y - drop.dockY, vy, subDt, dropGravity);
       y = res.y + drop.dockY;
       vy = res.vy;
       landed = res.landed;
@@ -1549,7 +1599,7 @@ export function stepHandDrop(
       const steerTarget = drop.handFreeLanding ?? drop.stagingTarget;
       if (steerTarget) {
         if (!landed) {
-          const tRem = fallTimeToGroundS(y, vy, ctx.gravityMps2);
+          const tRem = fallTimeToGroundS(y, vy, dropGravity);
           if (tRem > 0) {
             const k = Math.min(1, subDt / tRem);
             curX += (steerTarget[0] - curX) * k;

@@ -2906,18 +2906,24 @@ export default function App() {
   // mỗi tick gọi reducer thuần stepHandDrop với ctx tươi; drop landed/xóa thì
   // reducer gỡ khỏi map, hết drop thì vòng lặp dừng (Vòng 36: grab xóa drop, stepHandDrop bỏ qua drop đang cầm).
   const tickHandDrop = useCallback(() => {
-    const s = handSessionRef.current;
-    if (Object.keys(s.drops).length === 0) {
-      handDropLoopActiveRef.current = false;
-      return;
-    }
-    const { state, effects } = stepHandDrop(s, buildCtx());
-    handSessionRef.current = state;
-    applyHandSessionEffects(effects);
-    if (Object.keys(state.drops).length > 0) {
-      handDropRafRef.current = requestAnimationFrame(tickHandDrop);
-    } else {
-      handDropLoopActiveRef.current = false;
+    // 12/12/2026 (user: buông ra vật lơ lửng): vòng rơi tự hồi phục —
+    // lỗi ở một tick không được giết vòng lặp (cờ active kẹt true thì
+    // mọi lần buông sau đều không lên lịch nữa, vật treo giữa không).
+    try {
+      const s = handSessionRef.current;
+      if (Object.keys(s.drops).length === 0) return;
+      const { state, effects } = stepHandDrop(s, buildCtx());
+      handSessionRef.current = state;
+      applyHandSessionEffects(effects);
+    } catch (err) {
+      console.error('[hand-drop] tick lỗi, vòng rơi vẫn tiếp tục:', err);
+    } finally {
+      if (Object.keys(handSessionRef.current.drops).length > 0) {
+        handDropLoopActiveRef.current = true;
+        handDropRafRef.current = requestAnimationFrame(tickHandDrop);
+      } else {
+        handDropLoopActiveRef.current = false;
+      }
     }
   }, [buildCtx, applyHandSessionEffects]);
 
@@ -2955,6 +2961,22 @@ export default function App() {
     },
     [buildCtx, queryDropVerdicts, queryPullRedockIfNeeded, applyHandSessionEffects, tickHandDrop],
   );
+
+  // 12/12/2026: watchdog vòng rơi — còn drop mà vòng rAF không chạy
+  // (chết vì bất kỳ lý do gì) thì lên lịch lại trong 300 ms; vật buông
+  // ra luôn rơi xuống mặt đỡ/khớp bên dưới, không lơ lửng.
+  useEffect(() => {
+    const handDropWatchdog = window.setInterval(() => {
+      if (
+        Object.keys(handSessionRef.current.drops).length > 0 &&
+        !handDropLoopActiveRef.current
+      ) {
+        handDropLoopActiveRef.current = true;
+        handDropRafRef.current = requestAnimationFrame(tickHandDrop);
+      }
+    }, 300);
+    return () => window.clearInterval(handDropWatchdog);
+  }, [tickHandDrop]);
 
   // Vòng 16 §1 (1b): nhận verdict thả tay vào ống đong từ LabViewport3D
   // ('openlab:hand-drop-verdict'). Ghi vào ref (không state) vì verdict

@@ -4,6 +4,16 @@ import { deviceControlEngine } from '../../device-control/DeviceControlEngine';
 // Vòng 7 (E): lan truyền GUM gián tiếp R = U/I + hiển thị formatWithUncertainty.
 import { IsoGUMMetrologyEngine } from '../../core-physics/IsoGUMMetrologyEngine';
 import { formatWithUncertainty } from '../../core-physics/measurementDisplay';
+// 12/12/2026: sai số dụng cụ 0,01–0,2% ở lớp hiển thị số đọc trực tiếp.
+import { applyInstrumentError } from '../../core-physics/instrumentError';
+
+/** Khóa số đọc TRỰC TIẾP từ dụng cụ (không phải đại lượng tính gián tiếp). */
+const DIRECT_READING_KEYS = new Set([
+  'netMassG', 'totalReadingMl', 'liquidVolumeMl', 'overflowVolumeMl',
+  'measuredForceN', 'exactLengthMm', 'temperatureC', 'currentTempC',
+  'outputVoltageV', 'currentUa', 'refractedAngleDeg', 'deviationAngleDeg',
+  'displayReading', 'remainingWaterMl',
+]);
 // Vòng 5 (B): env live từ kho môi trường để solver nhận g thật.
 import {
   getEnvironmentSnapshot,
@@ -525,10 +535,17 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
               scientificOutputs[out.key] ??
               currentState[out.key] ??
               0;
+            const shownVal =
+              typeof val === 'number' && DIRECT_READING_KEYS.has(out.key)
+                ? applyInstrumentError(selectedAsset.assetId, selectedInstance.instanceId, val, {
+                    displayStep:
+                      out.formatDecimals !== undefined ? Math.pow(10, -out.formatDecimals) : undefined,
+                  })
+                : val;
             const displayVal =
-              typeof val === 'number' && out.formatDecimals !== undefined
-                ? val.toFixed(out.formatDecimals)
-                : String(val);
+              typeof shownVal === 'number' && out.formatDecimals !== undefined
+                ? shownVal.toFixed(out.formatDecimals)
+                : String(shownVal);
 
             return (
               <div
@@ -694,7 +711,13 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
                 {t('photogate.title')}
               </div>
               <div className="text-[13px] font-mono font-black text-cyan-300">
-                {t('photogate.deltaT', { p0: fmtS(rec.photogateDeltaTS) })}
+                {t('photogate.deltaT', {
+                  p0: fmtS(
+                    typeof rec.photogateDeltaTS === 'number'
+                      ? applyInstrumentError('OL3D-EQP-PHO-0002', selectedInstance.instanceId, rec.photogateDeltaTS, { displayStep: 0.001 })
+                      : rec.photogateDeltaTS,
+                  ),
+                })}
               </div>
               <div className="text-[11px] font-mono text-slate-300 space-y-0.5">
                 <div>

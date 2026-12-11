@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { AssetDefinition, ProceduralArchetype, SceneInstance } from '../domain/types';
 import { htmlEquipmentModuleRegistry } from './HtmlEquipmentModuleRegistry';
 import { IsoGUMMetrologyEngine } from '../core-physics/IsoGUMMetrologyEngine';
+import { applyInstrumentError } from '../core-physics/instrumentError';
 // Vòng 18 (4): màu thang chỉ thị pH lấy từ ChemicalSolutionSolver
 // (getUniversalIndicatorHex) — cùng một nguồn sự thật với reconcile ở App.tsx.
 import { ChemicalSolutionSolver } from '../scientific-solvers/ChemicalSolutionSolver';
@@ -8679,9 +8680,15 @@ export function applyInstanceStateToObject3D(
       }
       const elapsedSec = (now - (lcdNode.userData.changeTimestamp ?? now)) / 1000.0;
       const resp = IsoGUMMetrologyEngine.calculateLoadcellResponse(rawMass, elapsedSec, tare, 0.01);
-      // 11/12/2026 (làn 2): displayString đã kèm ' g', texture LCD tự vẽ
-      // đơn vị riêng — bỏ hậu tố để không hiện '50.00 g g' tràn khung LCD.
-      displayed = powered ? resp.displayString.replace(/\s*g$/, '') : '';
+      // 12/12/2026 (sai số dụng cụ 0,01–0,2%, user chốt): LCD hiện số
+      // đọc mang lệch hệ thống cố định của chiếc cân này + nhiễu chữ số
+      // cuối; khối lượng thật trong state giữ nguyên cho guard. Texture
+      // LCD tự vẽ đơn vị riêng nên chỉ đưa phần số.
+      displayed = powered
+        ? applyInstrumentError(asset.assetId, instance.instanceId, resp.indicatedMassG, {
+            displayStep: 0.01,
+          }).toFixed(2)
+        : '';
       // 11/12/2026 (làn 2 — nguyên nhân gốc "đặt vật lên cân không thấy
       // số"): applyInstanceStateToObject3D chỉ chạy khi instances đổi
       // (effect đồng bộ), đúng lúc khối lượng vừa đổi → elapsedSec ≈ 0 →
@@ -8691,7 +8698,14 @@ export function applyInstanceStateToObject3D(
       lcdNode.userData.lcdSettling = powered && !resp.isSettled;
     } else {
       const netMass = rawMass - tare;
-      displayed = powered ? (Math.abs(netMass) < 0.005 ? 0 : netMass).toFixed(2) : '';
+      displayed = powered
+        ? applyInstrumentError(
+            asset.assetId,
+            instance.instanceId,
+            Math.abs(netMass) < 0.005 ? 0 : netMass,
+            { displayStep: 0.01 },
+          ).toFixed(2)
+        : '';
     }
     if (lcdNode && lcdNode.material instanceof THREE.MeshBasicMaterial) {
       if (lcdNode.userData.lastText !== displayed) {

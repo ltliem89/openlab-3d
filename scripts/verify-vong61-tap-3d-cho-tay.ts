@@ -563,9 +563,9 @@ console.log('--- §5: Hồi quy + tay nhỏ ---');
   // App thêm dòng verdict tại tâm vật/whitelist slot nên mọi mốc dưới dời.
   check(at(1812).includes("attachmentSlot === 'shelf'"), 'App.tsx:1812 vẫn là shelf reconcile if (V66 dời +64; V81 +4)', at(1812).trim().slice(0, 80));
   check(at(2832).includes("case 'commit-slot':"), "App.tsx:2832 vẫn là case 'commit-slot' (V66 dời +91; V81 +21)", at(2832).trim());
-  check(at(4409).includes('handleQuickToggleBurnerFlame'), 'App.tsx:4409 vẫn là handleQuickToggleBurnerFlame (V74 dời +32; V75 dời +9; V81+làn song song +25)', at(4409).trim().slice(0, 60));
-  check(at(4756).includes('handleQuickLabAction'), 'App.tsx:4756 vẫn là handleQuickLabAction (V74 dời +32; V75 dời +9; V81+làn song song +25)', at(4756).trim().slice(0, 60));
-  check(at(6366).includes('handleQuickLabActionRef.current = handleQuickLabAction'), 'App.tsx:6366 vẫn là gán ref handleQuickLabAction (re-baseline QĐ-39 2026-12-11; V81+làn song song +25)', at(6366).trim().slice(0, 60));
+  check(at(4431).includes('handleQuickToggleBurnerFlame'), 'App.tsx:4431 vẫn là handleQuickToggleBurnerFlame (V74 dời +32; V75 dời +9; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22)', at(4431).trim().slice(0, 60));
+  check(at(4778).includes('handleQuickLabAction'), 'App.tsx:4778 vẫn là handleQuickLabAction (V74 dời +32; V75 dời +9; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22)', at(4778).trim().slice(0, 60));
+  check(at(6388).includes('handleQuickLabActionRef.current = handleQuickLabAction'), 'App.tsx:6388 vẫn là gán ref handleQuickLabAction (re-baseline QĐ-39 2026-12-11; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22)', at(6388).trim().slice(0, 60));
 }
 
 console.log('--- §6: Khóa không-kiểm-tra-dịch-chuyển + hằng số CHƯA CHỐT ---');
@@ -606,7 +606,7 @@ console.log('--- §6: Khóa không-kiểm-tra-dịch-chuyển + hằng số CHƯ
   );
 }
 
-console.log('--- §5 (chunk): Chunk 2 mức (re-baseline sửa lỗi gấp 11/12/2026: 797.426 B) ---');
+console.log('--- §5 (chunk): Chunk 2 mức (re-baseline chốt cuối 12/12/2026: 805.090 B) ---');
 {
   const distFiles = fs.readdirSync('dist/assets').filter((f) => f.startsWith('index-') && f.endsWith('.js'));
   check(distFiles.length === 1, 'dist/assets có đúng 1 chunk index-*.js', distFiles.join(', '));
@@ -614,14 +614,14 @@ console.log('--- §5 (chunk): Chunk 2 mức (re-baseline sửa lỗi gấp 11/12
   const chunkStr = chunkBytes.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   check(chunkBytes > 0 && chunkBytes < 1048576, `Chunk chính ${chunkStr} B < 1.048.576 B (trần cứng)`, `${chunkBytes} B`);
   check(chunkBytes <= 1030000, `Chunk chính ${chunkStr} B ≤ 1.030.000 B (ngưỡng cảnh báo doc-only)`, `${chunkBytes} B`);
-  const prev = 797426; // re-baseline 11/12/2026 làn E ca đêm (chốt khóa sau làn A tay 60%/chi tiết + B hộp thoại + C rà lỗi + D zoom/quay 2 tay): entry nền trước → 797.426 B (+2.113 B; lũy kế từ nền V80 792.532 B là +4.894 B). Ngưỡng delta ≤ 2048 giữ nguyên; trần cứng 1.048.576 B không đổi, dư 251.150 B.
+  const prev = 805090; // re-baseline 12/12/2026 chốt cuối sáng (sai số dụng cụ 0,01–0,2% + vá kẹp tổng ≤0,2% + buông vật rơi + vá 3 đường hở): entry 804.237 → 805.090 B (+853 B; lũy kế từ nền V80 792.532 B là +12.558 B). Ngưỡng delta ≤ 2048 giữ nguyên; trần cứng 1.048.576 B không đổi, dư 243.486 B.
   const delta = chunkBytes - prev;
   const headWarn = 1030000 - chunkBytes;
   const headHard = 1048576 - chunkBytes;
   console.log(
-    `  INFO: chunk ${chunkStr} B (tăng ${delta >= 0 ? '+' : ''}${delta} B so với nền sửa lỗi gấp 11/12/2026 797.426 B; dư ${headWarn} B tới ngưỡng cảnh báo, ${headHard} B tới trần cứng)`,
+    `  INFO: chunk ${chunkStr} B (tăng ${delta >= 0 ? '+' : ''}${delta} B so với nền chốt cuối 12/12/2026 805.090 B; dư ${headWarn} B tới ngưỡng cảnh báo, ${headHard} B tới trần cứng)`,
   );
-  check(delta <= 2048, 'Độ tăng chunk so nền sửa lỗi gấp 11/12/2026 ≤ 2 KB (ngưỡng V61 giữ nguyên)', `${delta} B`);
+  check(delta <= 2048, 'Độ tăng chunk so nền chốt cuối 12/12/2026 ≤ 2 KB (ngưỡng V61 giữ nguyên)', `${delta} B`);
 }
 
 console.log(`\n${passed} PASSED, ${failed} FAILED, 0 SKIPPED`);

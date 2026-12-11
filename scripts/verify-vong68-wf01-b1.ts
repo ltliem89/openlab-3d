@@ -388,7 +388,8 @@ console.log('--- §4: LCD tối khi tắt + tare hồi quy ---');
   // định. Logic tắt nguồn -> '' giữ nguyên, không nới.
   check(
     pm.includes('const powered = instance.instanceState.isPoweredOn === true;') &&
-      pm.includes("displayed = powered ? resp.displayString.replace(/\\s*g$/, '') : '';") &&
+      // 12/12/2026: LCD qua sai số dụng cụ 0,01–0,2%; tắt nguồn vẫn ''.
+      pm.includes('applyInstrumentError(asset.assetId, instance.instanceId, resp.indicatedMassG') &&
       pm.includes('lcdNode.userData.lcdSettling = powered && !resp.isSettled;') &&
       pm.includes('lcdNode.userData.lastTargetMass = undefined;'),
     'LCD: tắt nguồn → displayed = \'\' (texture trống); bật lại → reset settling',

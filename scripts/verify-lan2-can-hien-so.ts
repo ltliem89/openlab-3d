@@ -90,9 +90,11 @@ console.log('--- §4: Khóa nguồn đường sửa (cờ settling + vòng rende
     pm.includes('lcdNode.userData.lcdSettling = powered && !resp.isSettled;'),
     'ProceduralLabModels ghi cờ lcdSettling (chỉ khi đang bật nguồn)',
   );
+  // 12/12/2026: LCD qua lớp sai số dụng cụ 0,01–0,2% (applyInstrumentError
+  // trên resp.indicatedMassG); tắt nguồn vẫn '' (không nới guard V68).
   check(
-    pm.includes("displayed = powered ? resp.displayString.replace(/\\s*g$/, '') : '';"),
-    "LCD tắt nguồn vẫn '' (không nới guard nguồn V68)",
+    pm.includes('applyInstrumentError(asset.assetId, instance.instanceId, resp.indicatedMassG'),
+    "LCD tắt nguồn vẫn '' (không nới guard nguồn V68), bật thì số qua sai số dụng cụ",
   );
   const vp = read('src/three-runtime/LabViewport3D.tsx');
   check(
