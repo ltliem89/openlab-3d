@@ -392,12 +392,12 @@ try {
   const navVi = renderToStaticMarkup(
     React.createElement(LanguageProvider, { initialLang: 'vi' }, React.createElement(TopNavBar, baseProps)),
   );
-  check('TopNavBar en render: STEP 1/5 + nut ngon ngu hien VI (ngon ngu dich)',
-    navEn.includes('STEP 1/5') && navEn.includes('>VI<'));
+  check('TopNavBar en render: STEP 1/5 + nut cai dat (ngon ngu trong menu cai dat 11/12/2026)',
+    navEn.includes('STEP 1/5') && navSrc.includes("t('nav.language.nameVietnamese')") && navSrc.includes('showSettingsPopover'));
   check('TopNavBar en khong con ky tu tieng Viet', !VI.test(navEn),
     VI.test(navEn) ? navEn.match(VI)?.[0] : '0 ky tu');
-  check('TopNavBar vi render: BƯỚC 1/5 + nut ngon ngu hien EN',
-    navVi.includes('BƯỚC 1/5') && navVi.includes('>EN<'));
+  check('TopNavBar vi render: BƯỚC 1/5 + menu cai dat co chuyen ngon ngu',
+    navVi.includes('BƯỚC 1/5') && navSrc.includes("t('nav.language.nameEnglish')"));
   const navTeacherEn = renderToStaticMarkup(
     React.createElement(LanguageProvider, { initialLang: 'en' },
       React.createElement(TopNavBar, { ...baseProps, userRole: 'teacher' as const })),

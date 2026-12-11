@@ -2,7 +2,7 @@
  * Vòng 19 — Kiểm định bố trí lớp phủ "hiểu người dùng".
  *
  * (A) Logic thuần ở OverlayStack: state machine chuyển trạng thái người dùng,
- *     hàng đợi Z2 theo ưu tiên, cap 6 nhãn theo thứ tự ưu tiên, toast TTL +
+ *     hàng đợi Z2 theo ưu tiên, cap 3 nhãn theo thứ tự ưu tiên (11/12/2026, lệnh user), toast TTL +
  *     tối đa 2, prefs localStorage (round-trip + JSON hỏng → mặc định).
  * (B) Nối dây tĩnh (đọc file): pill hướng dẫn, slot Z2 duy nhất, toast dời
  *     khỏi góc dưới-phải, chip xAPI, mini preview camera, bottom sheet
@@ -150,7 +150,7 @@ check('Z2: ổn định khi cùng mức', sortZ2Queue([
 ]).map((x) => x.id).join(','), 'a,b');
 
 // ============================================================================
-// (A3) Cap 6 nhãn — ưu tiên chọn > hover > đồng hồ số > gần camera (§6.5)
+// (A3) Cap 3 nhãn (11/12/2026, lệnh user; trước cap 6) — ưu tiên chọn > hover > đồng hồ số > gần camera (§6.5)
 // ============================================================================
 function mkLabel(id: string, o: Partial<RankableLabel> = {}): RankableLabel {
   return {
@@ -176,15 +176,15 @@ const eleven: RankableLabel[] = [
   mkLabel('far4', { distanceM: 3.5 }),
 ];
 const ranked = rankProjectedLabels(eleven);
-check('11 nhãn → tối đa 6', ranked.length, 6);
-check('cap 6 = MAX_PROJECTED_LABELS', MAX_PROJECTED_LABELS, 6);
-checkTrue('thiết bị chọn luôn trong 6', ranked.some((l) => l.instanceId === 'sel'));
-checkTrue('thiết bị hover luôn trong 6', ranked.some((l) => l.instanceId === 'hov'));
-checkTrue('đồng hồ số luôn trong 6', ranked.some((l) => l.instanceId === 'dmm1') && ranked.some((l) => l.instanceId === 'dmm2'));
-checkTrue('nhãn gần camera được giữ, xa bị cắt', ranked.some((l) => l.instanceId === 'near1') && !ranked.some((l) => l.instanceId === 'far4'));
+check('11 nhãn → tối đa 3 (11/12/2026)', ranked.length, 3);
+check('cap 3 = MAX_PROJECTED_LABELS', MAX_PROJECTED_LABELS, 3);
+checkTrue('thiết bị chọn luôn trong 3', ranked.some((l) => l.instanceId === 'sel'));
+checkTrue('thiết bị hover luôn trong 3', ranked.some((l) => l.instanceId === 'hov'));
+checkTrue('đồng hồ số gần hơn trong 3, xa hơn bị cắt', !ranked.some((l) => l.instanceId === 'dmm1') && ranked.some((l) => l.instanceId === 'dmm2'));
+checkTrue('nhãn thường bị cắt khi đủ 3 ưu tiên', !ranked.some((l) => l.instanceId === 'near1') && !ranked.some((l) => l.instanceId === 'far4'));
 check('thứ tự: chọn đầu tiên', ranked[0].instanceId, 'sel');
 check('thứ tự: hover thứ hai', ranked[1].instanceId, 'hov');
-check('≤ 6 nhãn không bị cắt', rankProjectedLabels(eleven.slice(0, 4)).length, 4);
+check('≤ 3 nhãn không bị cắt', rankProjectedLabels(eleven.slice(0, 3)).length, 3);
 
 // ============================================================================
 // (A4) Toast TTL + tối đa 2 (§6.2)
@@ -243,7 +243,7 @@ checkTrue('Card có biến thể pill thu gọn', card.includes('collapsed') && 
 checkTrue('Card có pill xong bước', card.includes('doneStep') && card.includes("t('guide.doneStepPill'"));
 checkTrue('Viewport dùng hàng đợi Z2', vp.includes('sortZ2Queue') && vp.includes('z2Active') && vp.includes('z2QueuedCount'));
 checkTrue('Viewport: 1 slot Z2 duy nhất (không còn dock+eureka rời ở top-2)', !vp.includes('Active Physical Docking Feedback Pill - Nền trong suốt') || vp.includes('hàng đợi Z2'));
-checkTrue('Viewport: cap nhãn 6 qua rankProjectedLabels', vp.includes('rankProjectedLabels(nextLabels, MAX_PROJECTED_LABELS)'));
+checkTrue('Viewport: cap nhãn 3 qua rankProjectedLabels', vp.includes('rankProjectedLabels(nextLabels, MAX_PROJECTED_LABELS)'));
 checkTrue('Viewport: kính lúp mở chỉ giữ nhãn vật đang đo', vp.includes('magnifierOpenRef.current') && vp.includes('selectedInstanceIdRef.current'));
 checkTrue('Viewport: nhãn mờ khi kéo', vp.includes("dragStateRef.current.isDragging ? 'opacity-60 ' : ''"));
 checkTrue('Viewport: tia mờ khi kéo (setBeamGroupDimmed)', vp.includes('setBeamGroupDimmed(neuralSynapseBeamGroupRef.current, true)') && vp.includes('setBeamGroupDimmed(neuralSynapseBeamGroupRef.current, false)'));
@@ -260,7 +260,7 @@ checkTrue('App: truyền toasts xuống viewport', app.includes('toasts={toasts}
 checkTrue('App: 3 modal có onMinimize + pill', app.includes('onMinimize={() => setCurriculumMinimized(true)') && app.includes('onMinimize={() => setNeuralModalMinimized(true)') && app.includes('onMinimize={() => setLensMinimized(true)'));
 checkTrue('xAPI: mặc định chip 32 px', xapi.includes("t('layout.xapiChip'") && xapi.includes('h-8 px-2.5 rounded-full'));
 checkTrue('xAPI: nhớ trạng thái mở/thu', xapi.includes('loadAnnotationPrefs().xapiOpen'));
-checkTrue('Camera: mini preview 96×72', camera.includes('w-[96px]') && camera.includes('h-[72px]'));
+checkTrue('Camera: mini preview 144×108 gấp rưỡi (11/12/2026)', camera.includes('w-[144px]') && camera.includes('h-[108px]'));
 checkTrue('Camera: nhớ trạng thái thu nhỏ', camera.includes('loadAnnotationPrefs().cameraMinimized'));
 checkTrue('Student panel: bottom sheet 45%/85%/48px', student.includes('h-[45dvh]') && student.includes('h-[85dvh]') && student.includes("'h-12'"));
 checkTrue('Student panel: không còn che toàn màn hình mobile', !student.includes('top-[56px]'));

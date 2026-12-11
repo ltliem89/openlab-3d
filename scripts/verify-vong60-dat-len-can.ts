@@ -365,7 +365,11 @@ console.log('--- §2: Redock + đáp khay chờ + log Z + luật ứng cử (B1/
     tray.drop?.zErrorLog.slot === 'staging' &&
       Math.abs((tray.drop?.zErrorLog.dxM ?? 9) - (0.95 - wantTarget[0])) < 1e-9 &&
       Math.abs((tray.drop?.zErrorLog.dzM ?? 9) - (0.3 - wantTarget[1])) < 1e-9 &&
-      tray.drop?.zErrorLog.heightM === 0.1,
+      // Re-baseline 11/12/2026 (V81): heightM nay là cao độ TÂM VẬT lúc
+      // buông (neo cầm: vật y=0, tay chụm 0,05 → tay buông 0,1 thì vật ở
+      // 0,05), không còn cao độ điểm tay 0,1 — cùng điểm verdict/đáp như
+      // chuột. dx/dz giữ nguyên vì fixture cầm đúng tâm XZ.
+      tray.drop?.zErrorLog.heightM === 0.05,
     'Log Z: buông khay → đủ dx/dz/heightM + slot staging',
   );
 

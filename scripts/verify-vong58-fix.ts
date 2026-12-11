@@ -151,10 +151,11 @@ check(vp.includes('const lineH = Math.max(0.01, heldObj.position.y - BENCH_SURFA
 check(hs.includes('handRedockLandingYM(handRedock.slot, handRedock.gateId)'), 'createHandDropSession: dùng handRedockLandingYM (một nguồn sự thật — V75 thêm gateId, vẫn 1 hàm duy nhất)');
 check(hr.includes("slot === 'balance-pan' ? 0.068"), 'handRedockCheck: giá trị slot 0,068/0,025/0,016 ở một chỗ');
 check(near(SHELF_WIN_MARGIN_M, 0.05), 'KHÔNG ĐỔI: SHELF_WIN_MARGIN_M = 0,05');
-check(hs.includes('let bestShelfD = 0.2;'), 'KHÔNG ĐỔI: bán kính cầm kệ 0,20 m (r_min chưa code — chờ đòn 0)');
+// Re-baseline 11/12/2026 (làn 4): r_min đã code (dự phòng phẳng V58 §2.1) — bán kính kệ 0,226 m.
+check(hs.includes('let bestShelfD = HAND_SHELF_GRAB_RADIUS_M;'), '11/12/2026: bán kính cầm kệ = HAND_SHELF_GRAB_RADIUS_M (0,226 m, r_min)');
 check(near(PINCH_ON_RATIO, 0.3), 'KHÔNG ĐỔI: PINCH_ON_RATIO = 0,3');
 const srcAll = [vp, hs, hr].join('\n');
-check(!srcAll.includes('HAND_SHELF_GRAB'), 'Phạm vi: không có HAND_SHELF_GRAB (r_min §2.2 chưa code)');
+check(srcAll.includes('HAND_SHELF_GRAB_RADIUS_M'), '11/12/2026: có HAND_SHELF_GRAB_RADIUS_M (r_min đã code, làn 4)');
 check(!srcAll.includes('HandTiltTracker') && !srcAll.includes('HAND_TILT'), 'Phạm vi: không có tracker nghiêng-xoay (§2.6A chưa code)');
 check(!hs.includes('zDepth'), 'Phạm vi: không có zDepth (đòn 0 Patch 1 chưa code)');
 

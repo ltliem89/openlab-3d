@@ -480,7 +480,8 @@ async function main() {
     check(SHELF_ZONE_HEIGHT_MIN_M === 0.03, 'Dải cao kệ nới: dưới = 0,03 m', String(SHELF_ZONE_HEIGHT_MIN_M));
     check(SHELF_ZONE_HEIGHT_MAX_M === 0.32, 'Dải cao kệ nới: trên = 0,32 m', String(SHELF_ZONE_HEIGHT_MAX_M));
     check(SHELF_ZONE_X_MAX_M === 0.69, 'Biên X vùng kệ: |x| ≤ 0,69 m', String(SHELF_ZONE_X_MAX_M));
-    check(SHELF_SNAP_WEAK_Z_M === -0.15, 'Tín hiệu yếu nửa sau bàn: zDepth ≤ −0,15', String(SHELF_SNAP_WEAK_Z_M));
+    // Re-baseline 11/12/2026 (làn 4): ngưỡng yếu −0,15 → −0,10 (đòn V58 gốc §2.1, tay thật lấy vật kệ rất khó).
+    check(SHELF_SNAP_WEAK_Z_M === -0.1, 'Tín hiệu yếu nửa sau bàn: zDepth ≤ −0,10 (11/12/2026)', String(SHELF_SNAP_WEAK_Z_M));
     check(SHELF_COLUMN_TOL_M === 0.2, 'Dung sai cột kệ (vào): |x − x_vật| ≤ 0,20 m', String(SHELF_COLUMN_TOL_M));
     check(SHELF_SNAP_EXIT_COLUMN_TOL_M === 0.3, 'Dung sai cột kệ (ra): |x − x_vật| ≤ 0,30 m', String(SHELF_SNAP_EXIT_COLUMN_TOL_M));
     check(SHELF_SNAP_EXIT_Z_M === -0.05, 'Thoát kệ theo sâu: zDepth > −0,05', String(SHELF_SNAP_EXIT_Z_M));
@@ -503,10 +504,12 @@ async function main() {
       'Dính kệ X+cao: tay ở X vật kệ + cao 0,138 + s/sRef = 1,33 (zDepth −0,18) → Z dính −0,450 m (V49: lật dấu — kệ tới bằng tay đưa sát, không cần 2,04)',
       `z=${shelfPt.z}`,
     );
-    const weakPt = benchPointFromHand(lm9(0.5, 0.5423), 125, 100, 0, false, { shelfXs: [0] });
+    // Re-baseline 11/12/2026 (làn 4): ngưỡng yếu −0,10 nên s/sRef = 1,25
+    // (zDepth −0,14) nay DÍNH; ca không-dính chuyển xuống s/sRef = 1,10.
+    const weakPt = benchPointFromHand(lm9(0.5, 0.5423), 110, 100, 0, false, { shelfXs: [0] });
     check(
-      weakPt.z !== -0.45 && close(weakPt.z, depthFromHandSize(125, 100, 0), 1e-9),
-      'Dính kệ X+cao: s/sRef = 1,25 (zDepth −0,14, trên ngưỡng yếu) → không dính (V49: lật dấu)',
+      weakPt.z !== -0.45 && close(weakPt.z, depthFromHandSize(110, 100, 0), 1e-9),
+      'Dính kệ X+cao: s/sRef = 1,10 (zDepth −0,06, trên ngưỡng yếu −0,10) → không dính (11/12/2026)',
       `z=${weakPt.z}`,
     );
     const colPt = benchPointFromHand(lm9(0.3958, 0.5423), 75, 100, 0, false, { shelfXs: [0] });
@@ -842,7 +845,7 @@ async function main() {
     const shelfXsLine = appLines.findIndex((l) => l.includes('shelfXs='));
     check(shelfXsLine + 1 > 2784, 'App: prop shelfXs truyền SAU dòng :2784 (không dời địa chỉ chuẩn)', `dòng ${shelfXsLine + 1}`);
     const commitSlotLine = appLines.findIndex((l) => l.includes("case 'commit-slot':"));
-    check(commitSlotLine + 1 === 2800, "App: case 'commit-slot' vẫn ở dòng 2800 (net 0)", `dòng ${commitSlotLine + 1}`);
+    check(commitSlotLine + 1 === 2821, "App: case 'commit-slot' vẫn ở dòng 2821 (net 0)", `dòng ${commitSlotLine + 1}`);
     check(app.includes('attachmentSlot') && app.includes("'shelf'"), 'App: tính shelfXs từ scene.instances đã reconcile (filter slot shelf)');
     // benchMath: clampToBench có tùy chọn shelfZ.
     check(benchMath.includes('shelfZ'), 'benchMath: clampToBench có tùy chọn shelfZ (nới giới hạn sau tới mặt phẳng kệ)');
@@ -854,7 +857,7 @@ async function main() {
     check(handSession.includes('SHELF_Z_M') && handSession.includes('shelfLanding'), 'handSession: tick rơi giữa chừng của đáp kệ dùng landPos kệ (SHELF_Z_M)');
     // handMath: isGrabPinch + hằng + stepHandPoint + tracker trả reason.
     check(handMath.includes('export function isGrabPinch'), 'handMath: export isGrabPinch');
-    check(handMath.includes('SHELF_SNAP_WEAK_Z_M'), 'handMath: có hằng SHELF_SNAP_WEAK_Z_M (−0,15)');
+    check(handMath.includes('SHELF_SNAP_WEAK_Z_M'), 'handMath: có hằng SHELF_SNAP_WEAK_Z_M (−0,10 từ 11/12/2026)');
     check(handMath.includes('SHELF_COLUMN_TOL_M'), 'handMath: có hằng SHELF_COLUMN_TOL_M (0,20)');
     check(handMath.includes('SHELF_ZONE_X_MAX_M'), 'handMath: có hằng SHELF_ZONE_X_MAX_M (0,69)');
     check(handMath.includes('export function stepHandPoint'), 'handMath: export stepHandPoint');

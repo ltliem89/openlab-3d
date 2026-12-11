@@ -378,9 +378,14 @@ console.log('--- §3: Nút nguồn (registry + reducer tap + mesh + viewport) --
 console.log('--- §4: LCD tối khi tắt + tare hồi quy ---');
 {
   const pm = read('src/three-runtime/ProceduralLabModels.ts');
+  // Re-baseline 11/12/2026 (làn 2 sửa lỗi cân không hiện số): displayed
+  // bỏ hậu tố ' g' của displayString (texture tự vẽ đơn vị, tránh
+  // '50.00 g g') + cờ lcdSettling cho vòng render chạy tiếp tới khi ổn
+  // định. Logic tắt nguồn -> '' giữ nguyên, không nới.
   check(
     pm.includes('const powered = instance.instanceState.isPoweredOn === true;') &&
-      pm.includes("displayed = powered ? resp.displayString : '';") &&
+      pm.includes("displayed = powered ? resp.displayString.replace(/\\s*g$/, '') : '';") &&
+      pm.includes('lcdNode.userData.lcdSettling = powered && !resp.isSettled;') &&
       pm.includes('lcdNode.userData.lastTargetMass = undefined;'),
     'LCD: tắt nguồn → displayed = \'\' (texture trống); bật lại → reset settling',
   );

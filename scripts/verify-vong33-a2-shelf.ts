@@ -520,7 +520,8 @@ console.log('--- §7: Khóa tĩnh (đọc source) ---');
   const fnBody = hsSrc.slice(fnStart, fnEnd);
   check('findNearestHandTarget: có guard bỏ vật ẩn (!inst.visible)', fnBody.includes('if (!inst.visible) continue;'));
   check("findNearestHandTarget: vật kệ chỉ bị bỏ khi tay KHÔNG ở vùng kệ (V46: 'shelf' && !inShelfZone; V47 viết lại dạng isShelf)", fnBody.includes("if (isShelf && !inShelfZone) continue;"));
-  check('findNearestHandTarget: vùng kệ tính từ điểm tay (isShelfZone)', fnBody.includes('const inShelfZone = isShelfZone({ x, z, heightM });'));
+  // Re-baseline 11/12/2026 (làn 4): cửa cầm nới trần cao 0,36 (tầng 2) — vẫn neo isShelfZone gốc.
+  check('findNearestHandTarget: vùng kệ tính từ điểm tay (isShelfZone + trần cầm 0,36 từ 11/12/2026)', fnBody.includes('isShelfZone({ x, z, heightM })') && fnBody.includes('SHELF_SNAP_HEIGHT_MAX_M'));
   check('findNearestHandTarget: nhánh cầm lại cũng lọc kệ/ẩn, trừ khi tay ở vùng kệ (V46)', fnBody.includes("lastInst.visible && (lastInst.instanceState.attachmentSlot !== 'shelf' || inShelfZone)"));
   check('findNearestHandTarget: không lọc inside-vessel/balance-pan (kéo rời giữ nguyên)', !fnBody.includes("inside-vessel") && !fnBody.includes("balance-pan"));
   check('handSession.ts: không còn địa chỉ chết App.tsx:2539-2572', !hsSrc.includes('App.tsx:2539-2572'));

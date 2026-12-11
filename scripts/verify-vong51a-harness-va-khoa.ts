@@ -1132,8 +1132,8 @@ console.log('--- §2: Hằng số + nối dây tĩnh ---');
   const chunkFiles = ['scripts/verify-vong44-phm.ts', 'scripts/verify-vong45-rotate-toast.ts', 'scripts/verify-vong46-tay-t1.ts'];
   const staleChunk = chunkFiles.filter((f) => fs.readFileSync(f, 'utf8').includes('1.010.349'));
   check(staleChunk.length === 0, "Không còn khóa chunk cũ '1.010.349 B' trong script", staleChunk.join(', '));
-  const freshChunk = chunkFiles.filter((f) => fs.readFileSync(f, 'utf8').includes('792.532'));
-  check(freshChunk.length === 3, "Cả 3 script khóa chunk mới '792.532 B'", `${freshChunk.length}/3`);
+  const freshChunk = chunkFiles.filter((f) => fs.readFileSync(f, 'utf8').includes('793.972'));
+  check(freshChunk.length === 3, "Cả 3 script khóa chunk mới '793.972 B'", `${freshChunk.length}/3`);
 }
 
 console.log('--- §3: Runtime — deltaYaw tracker → góc camera ---');

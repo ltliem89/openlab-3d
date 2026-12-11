@@ -253,7 +253,7 @@ console.log('--- §4: Tĩnh — tay 3D + overlay 2D + không đụng ---');
   );
   check(
     panel.includes('minimizedRef.current && drawCountRef.current % 2 !== 0'),
-    'Mini 96×72: vẫn vẽ thưa mỗi 2 khung (không thêm chi tiết robot vào mini)',
+    'Mini 144×108 (11/12/2026): vẫn vẽ thưa mỗi 2 khung (không thêm chi tiết robot vào mini)',
   );
   // Không đụng: map/pose/cursor/guard + địa chỉ chuẩn.
   check(math.includes('export function depthFromHandSize'), 'handMath: map chiều sâu còn nguyên (không đụng)');
@@ -262,8 +262,8 @@ console.log('--- §4: Tĩnh — tay 3D + overlay 2D + không đụng ---');
   check(math.includes('export function isGrabPinch'), 'handMath: isGrabPinch còn nguyên');
   check(cursor.includes('HAND_CURSOR_DWELL_MS'), 'handCursor V53 còn nguyên (không đụng cursor)');
   const app = fs.readFileSync('src/App.tsx', 'utf8').split('\n');
-  check(app[2799]?.includes("case 'commit-slot':"), 'địa chỉ chuẩn App.tsx case commit-slot :2800 không dời');
-  check(app[1796]?.includes("if (inst.instanceState.attachmentSlot === 'shelf')"), 'địa chỉ chuẩn reconcile kệ :1797 không dời');
+  check(app[2820]?.includes("case 'commit-slot':"), 'địa chỉ chuẩn App.tsx case commit-slot :2821 không dời');
+  check(app[1800]?.includes("if (inst.instanceState.attachmentSlot === 'shelf')"), 'địa chỉ chuẩn reconcile kệ :1801 không dời');
   const doc = fs.readFileSync('docs/implementation/INTL_VONG55_TAY_ROBOT.md', 'utf8');
   check(
     ['## §1', '## §2', '## §3', '## §4', '## §5', '## §6', '## §7'].every((h) => doc.includes(h)),

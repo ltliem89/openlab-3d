@@ -464,7 +464,7 @@ console.log('--- §4: Hover + phản hồi + i18n ---');
     'Viewport tạo 8 khung hover dùng chung 1 EdgesGeometry (tối đa 8 nút)',
   );
   // Hover chạy sau poseHandAvatar trong vòng lặp animation.
-  const poseIdx = viewport.indexOf('if (poseHandAvatar(handAvatar, hc.landmarks, hc.point, dt))');
+  const poseIdx = viewport.indexOf('if (poseHandAvatar(handAvatar, hc.landmarks, hc.point, dt, hc.spreadScale))');
   const hoverIdx = viewport.indexOf('Vòng 61 (tap-3D): khung hover nút');
   check(
     poseIdx !== -1 && hoverIdx !== -1 && hoverIdx > poseIdx,
@@ -559,11 +559,13 @@ console.log('--- §5: Hồi quy + tay nhỏ ---');
   const app = fs.readFileSync('src/App.tsx', 'utf8');
   const appLines = app.split('\n');
   const at = (n: number) => appLines[n - 1] ?? '';
-  check(at(1797).includes("attachmentSlot === 'shelf'"), 'App.tsx:1797 vẫn là shelf reconcile if (V66 dời +64)', at(1797).trim().slice(0, 80));
-  check(at(2800).includes("case 'commit-slot':"), "App.tsx:2800 vẫn là case 'commit-slot' (V66 dời +91)", at(2800).trim());
-  check(at(4373).includes('handleQuickToggleBurnerFlame'), 'App.tsx:4373 vẫn là handleQuickToggleBurnerFlame (V74 dời +32; V75 dời +9: kệ photogate +3, dock rotation/assembly +6)', at(4364).trim().slice(0, 60));
-  check(at(4720).includes('handleQuickLabAction'), 'App.tsx:4720 vẫn là handleQuickLabAction (V74 dời +32; V75 dời +9)', at(4711).trim().slice(0, 60));
-  check(at(6330).includes('handleQuickLabActionRef.current = handleQuickLabAction'), 'App.tsx:6330 vẫn là gán ref handleQuickLabAction (dời tích lũy V57A–V70 + V71–V80; re-baseline QĐ-39 2026-12-11)', at(6330).trim().slice(0, 60));
+  // Re-baseline 11/12/2026 (V81 tay đặt khớp + các làn sửa gấp song song):
+  // App thêm dòng verdict tại tâm vật/whitelist slot nên mọi mốc dưới dời.
+  check(at(1801).includes("attachmentSlot === 'shelf'"), 'App.tsx:1801 vẫn là shelf reconcile if (V66 dời +64; V81 +4)', at(1801).trim().slice(0, 80));
+  check(at(2821).includes("case 'commit-slot':"), "App.tsx:2821 vẫn là case 'commit-slot' (V66 dời +91; V81 +21)", at(2821).trim());
+  check(at(4398).includes('handleQuickToggleBurnerFlame'), 'App.tsx:4398 vẫn là handleQuickToggleBurnerFlame (V74 dời +32; V75 dời +9; V81+làn song song +25)', at(4398).trim().slice(0, 60));
+  check(at(4745).includes('handleQuickLabAction'), 'App.tsx:4745 vẫn là handleQuickLabAction (V74 dời +32; V75 dời +9; V81+làn song song +25)', at(4745).trim().slice(0, 60));
+  check(at(6355).includes('handleQuickLabActionRef.current = handleQuickLabAction'), 'App.tsx:6355 vẫn là gán ref handleQuickLabAction (re-baseline QĐ-39 2026-12-11; V81+làn song song +25)', at(6355).trim().slice(0, 60));
 }
 
 console.log('--- §6: Khóa không-kiểm-tra-dịch-chuyển + hằng số CHƯA CHỐT ---');
