@@ -75,8 +75,8 @@ const store = fakeStorage();
 check('prefs mặc định: guide thu gọn', loadAnnotationPrefs(store).guideCollapsed, true);
 check('prefs mặc định: chú thích không ẩn', loadAnnotationPrefs(store).annotationsHidden, false);
 check('prefs mặc định: xAPI chip', loadAnnotationPrefs(store).xapiOpen, false);
-check('prefs mặc định: camera không thu nhỏ', loadAnnotationPrefs(store).cameraMinimized, false);
-check('prefs key đúng', ANNOTATION_PREFS_KEY, 'ol3d_annotations_v1');
+check('prefs mặc định: camera chỉ còn khung sát đáy (11/12/2026)', loadAnnotationPrefs(store).cameraMinimized, true);
+check('prefs key đúng', ANNOTATION_PREFS_KEY, 'ol3d_annotations_v2');
 check('prefs event đúng tên', ANNOTATION_PREFS_CHANGED_EVENT, 'ol3d:annotations-changed');
 saveAnnotationPrefs(
   { annotationsHidden: true, guideCollapsed: false, xapiOpen: true, cameraMinimized: true },

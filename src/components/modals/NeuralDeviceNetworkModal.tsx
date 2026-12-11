@@ -613,7 +613,9 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
   const [challengeScore, setChallengeScore] = useState<number>(0);
   const [challengeFeedback, setChallengeFeedback] = useState<string | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
-  const [mapTheme, setMapTheme] = useState<'dark' | 'light' | 'transparent'>('dark');
+  // 11/12/2026 (lệnh user): mặc định nền trong suốt — bản đồ mạng lưới
+  // lơ lửng trong không gian mô phỏng, không che cảnh 3D phía sau.
+  const [mapTheme, setMapTheme] = useState<'dark' | 'light' | 'transparent'>('transparent');
   const [qualityMode] = useState<'performance' | 'balanced' | 'cinematic'>('balanced');
   const [viewPresentation, setViewPresentation] = useState<'cosmos_canvas' | 'accessible_table'>('cosmos_canvas');
   const [isFullScreen, setIsFullScreen] = useState<boolean>(false);
@@ -2101,7 +2103,9 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
         className={`relative flex flex-col overflow-hidden text-[#E8F2FF] transition-all duration-300 ${
           isFullScreen
             ? 'w-screen h-screen max-w-none rounded-none border-0'
-            : 'w-[95vw] h-[88vh] max-w-6xl rounded-2xl border border-[#41D9F5]/35'
+            : `w-[95vw] h-[88vh] max-w-6xl rounded-2xl ${
+                mapTheme === 'transparent' ? 'border-0' : 'border border-[#41D9F5]/35'
+              }`
         } ${
           isDraggingToScene
             ? 'opacity-0 scale-[0.98] pointer-events-none'
@@ -2111,7 +2115,13 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
         }`}
       >
         {/* HEADER BAR — PLANETARY COSMOS COMMAND DECK */}
-        <div className="flex items-center justify-between gap-2 px-3 md:px-4 py-2 shrink-0 border-b border-[rgba(130,180,230,0.18)] bg-[#050B18]/90 backdrop-blur-xl">
+        <div
+          className={`flex items-center justify-between gap-2 px-3 md:px-4 py-2 shrink-0 ${
+            mapTheme === 'transparent'
+              ? 'bg-transparent'
+              : 'border-b border-[rgba(130,180,230,0.18)] bg-[#050B18]/90 backdrop-blur-xl'
+          }`}
+        >
           {/* CỤM TIÊU ĐỀ TRÁI VÀ NÚT MỞ BÀI HỌC */}
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#41D9F5]/20 via-[#4D8DFF]/20 to-[#9B83FF]/25 border border-[#41D9F5]/45 flex items-center justify-center text-sm shadow-sm shrink-0">
@@ -2279,7 +2289,11 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
         <div className="relative flex-1 flex overflow-hidden">
           {/* THANH ĐIỀU HƯỚNG TRÁI: DANH SÁCH BÀI THỰC HÀNH SGK */}
           <div
-            className={`transition-all duration-300 border-r border-[rgba(130,180,230,0.18)] bg-[#050B18]/75 backdrop-blur-2xl flex flex-col p-3.5 gap-3 overflow-y-auto ${
+            className={`transition-all duration-300 flex flex-col p-3.5 gap-3 overflow-y-auto ${
+              mapTheme === 'transparent'
+                ? 'bg-transparent'
+                : 'border-r border-[rgba(130,180,230,0.18)] bg-[#050B18]/75 backdrop-blur-2xl'
+            } ${
               isSidebarOpen ? 'w-[275px] flex-shrink-0' : 'w-0 p-0 overflow-hidden border-none opacity-0 pointer-events-none'
             }`}
           >

@@ -39,7 +39,9 @@
  * Không PII — chỉ trạng thái UI (Vòng 15). Không throw khi storage hỏng.
  */
 
-export const ANNOTATION_PREFS_KEY = 'ol3d_annotations_v1';
+// v2 (11/12/2026, lệnh user): camera mặc định chỉ còn khung hình sát đáy
+// màn hình — đổi khóa để lựa chọn cũ (panel lớn) không che không gian mô phỏng.
+export const ANNOTATION_PREFS_KEY = 'ol3d_annotations_v2';
 
 export interface AnnotationPrefs {
   /** Ẩn tất cả chú thích (thẻ hướng dẫn, nhãn, tia) — phím H. */
@@ -56,7 +58,7 @@ export const DEFAULT_ANNOTATION_PREFS: AnnotationPrefs = {
   annotationsHidden: false,
   guideCollapsed: true,
   xapiOpen: false,
-  cameraMinimized: false,
+  cameraMinimized: true,
 };
 
 export type PrefsStorage = Pick<Storage, 'getItem' | 'setItem'>;

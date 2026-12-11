@@ -2600,10 +2600,12 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
   // gắn (nhận diện tiếp tục chạy), chỉ nhỏ lại; toast không còn đè lên nữa
   // vì toast đã dời lên hàng đợi Z2.
   if (minimized) {
+    // 11/12/2026 (lệnh user): chỉ giữ khung chứa camera, đưa sát xuống đáy
+    // màn hình — không nền panel, không che không gian mô phỏng.
     return (
       <div
-        className={`fixed bottom-3 right-3 z-50 w-[96px] rounded-[10px] border border-[#48D6A0]/40 bg-[#0B1930]/95 p-1 shadow-[0_0_20px_rgba(72,214,160,0.25)]${
-          cursorMode ? ' ring-2 ring-purple-400' : ''
+        className={`fixed bottom-1 right-2 z-50 w-[96px]${
+          cursorMode ? ' ring-2 ring-purple-400 rounded-[6px]' : ''
         }`}
         role="region"
         aria-label={t('layout.cameraMini')}
@@ -2633,26 +2635,26 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               {t('layout.handTwoHandsBadge')}
             </span>
           )}
+          <button
+            type="button"
+            data-hand-clickable="camera-expand"
+            onClick={() =>
+              setMinimized(updateAnnotationPrefs({ cameraMinimized: false }).cameraMinimized)
+            }
+            aria-label={t('layout.cameraExpand')}
+            title={t('layout.cameraExpand')}
+            className="absolute bottom-0.5 right-0.5 rounded bg-black/55 hover:bg-black/75 text-[10px] font-bold text-emerald-200 px-1 py-0 cursor-pointer"
+          >
+            ⤢
+          </button>
         </div>
-        <button
-          type="button"
-          data-hand-clickable="camera-expand"
-          onClick={() =>
-            setMinimized(updateAnnotationPrefs({ cameraMinimized: false }).cameraMinimized)
-          }
-          aria-label={t('layout.cameraExpand')}
-          title={t('layout.cameraExpand')}
-          className="mt-1 w-full rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-bold text-emerald-200 py-0.5 cursor-pointer"
-        >
-          ⤢ {t('layout.cameraExpand')}
-        </button>
       </div>
     );
   }
 
   return (
     <div
-      className={`fixed bottom-3 right-3 z-50 w-[280px] rounded-[12px] border border-[#48D6A0]/40 bg-[#0B1930]/95 p-2 shadow-[0_0_20px_rgba(72,214,160,0.25)]${
+      className={`fixed bottom-1 right-2 z-50 w-[280px] rounded-[12px] border border-[#48D6A0]/40 bg-[#0B1930]/95 p-2 shadow-[0_0_20px_rgba(72,214,160,0.25)]${
         cursorMode ? ' ring-2 ring-purple-400' : ''
       }`}
       role="region"

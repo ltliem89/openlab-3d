@@ -210,14 +210,14 @@ const store = fakeStorage();
 check('prefs mặc định: guide thu gọn', loadAnnotationPrefs(store).guideCollapsed, true);
 check('prefs mặc định: chú thích không ẩn', loadAnnotationPrefs(store).annotationsHidden, false);
 check('prefs mặc định: xAPI chip', loadAnnotationPrefs(store).xapiOpen, false);
-check('prefs mặc định: camera không thu nhỏ', loadAnnotationPrefs(store).cameraMinimized, false);
+check('prefs mặc định: camera chỉ còn khung sát đáy (11/12/2026)', loadAnnotationPrefs(store).cameraMinimized, true);
 saveAnnotationPrefs({ annotationsHidden: true, guideCollapsed: false, xapiOpen: true, cameraMinimized: true }, store);
 const reloaded = loadAnnotationPrefs(store);
 check('prefs round-trip: annotationsHidden', reloaded.annotationsHidden, true);
 check('prefs round-trip: guideCollapsed', reloaded.guideCollapsed, false);
 check('prefs round-trip: xapiOpen', reloaded.xapiOpen, true);
 check('prefs round-trip: cameraMinimized', reloaded.cameraMinimized, true);
-check('prefs key đúng', ANNOTATION_PREFS_KEY, 'ol3d_annotations_v1');
+check('prefs key đúng', ANNOTATION_PREFS_KEY, 'ol3d_annotations_v2');
 check('prefs JSON hỏng → mặc định', loadAnnotationPrefs(fakeStorage('{khong-phai-json')).guideCollapsed, DEFAULT_ANNOTATION_PREFS.guideCollapsed);
 check('prefs storage null → mặc định', loadAnnotationPrefs(null).guideCollapsed, true);
 checkTrue('prefs storage hỏng khi ghi không throw', (() => {

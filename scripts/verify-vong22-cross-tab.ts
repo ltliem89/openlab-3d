@@ -246,7 +246,7 @@ checkTrue('JSON hỏng từ tab khác không throw', (() => {
   }
 })());
 check('JSON hỏng → về mặc định guideCollapsed', seen1[seen1.length - 1]?.guideCollapsed, true);
-check('JSON hỏng → về mặc định cameraMinimized', seen1[seen1.length - 1]?.cameraMinimized, false);
+check('JSON hỏng → về mặc định cameraMinimized', seen1[seen1.length - 1]?.cameraMinimized, true);
 
 // ============================================================================
 // (A6) Ghi ở tab này KHÔNG tự bắn 'storage' (không vòng lặp) + gộp đúng
