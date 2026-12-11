@@ -16,7 +16,7 @@
  *    mã chặn lạ 'ma-la' không có hậu tố (chip hiện mã gốc, không hiện
  *    literal key — khóa V69-02); controller chỉ phát key/kind.
  * §2 Live region: <p> status có role="status" + aria-live="polite";
- *    guard dedup `!== st.lastStatus` = 6; chip vẫn aria-live="off"
+ *    guard dedup `!== st.lastStatus` = 7 (re-baseline 11/12/2026); chip vẫn aria-live="off"
  *    (đúng 1 chỗ); aria-label literal = 0; không setTimeout mới quanh
  *    setStatus (so nền git HEAD; cây không .git → mốc nền đã ghi, P1-01).
  * §3 Probe en (đường translate thật): 35 key en không còn ký tự tiếng
@@ -213,9 +213,12 @@ async function main(): Promise<void> {
     '<p> status có role="status" + aria-live="polite"',
     /<p\s+role="status"\s+aria-live="polite"/.test(panel),
   );
+  // Re-baseline 11/12/2026: lane 3 sửa lỗi thêm guard dedup cho điểm mở
+  // camera (HandCameraPanel.tsx:1013, openingText !== st.lastStatus) —
+  // tổng guard 6 → 7, đúng luật setStatus chỉ khi chuỗi đổi.
   check(
-    'guard dedup `!== st.lastStatus` = 6',
-    (panel.match(/!== st\.lastStatus/g) ?? []).length === 6,
+    'guard dedup `!== st.lastStatus` = 7 (re-baseline 11/12/2026)',
+    (panel.match(/!== st\.lastStatus/g) ?? []).length === 7,
     `n=${(panel.match(/!== st\.lastStatus/g) ?? []).length}`,
   );
   check(
@@ -247,9 +250,12 @@ async function main(): Promise<void> {
     (panel.match(/setTimeout/g) ?? []).length === baseSetTimeout,
     `now=${(panel.match(/setTimeout/g) ?? []).length} base=${baseSetTimeout} (${baseSource})`,
   );
+  // Re-baseline 11/12/2026: điểm mở camera nay qua biến openingText +
+  // guard dedup (HandCameraPanel.tsx:1012-1016) thay vì gọi trực tiếp.
   check(
-    'điểm trực tiếp setStatus mở camera còn (gọi 1 lần sau init)',
-    panel.includes("setStatus(translate(langRef.current, 'layout.handOpeningCamera'))"),
+    'điểm setStatus mở camera còn, qua openingText + guard dedup (re-baseline 11/12/2026)',
+    panel.includes("const openingText = translate(langRef.current, 'layout.handOpeningCamera')") &&
+      panel.includes('setStatus(openingText)'),
   );
 
   console.log('§3 Probe en (translate thật)');

@@ -12,8 +12,8 @@
  *   khóa preset; không bịa mã/số; tuyên bố cấm chỉ trong câu chặn.
  * §4 i18n: vi/en đủ cặp, 0 key S-9/S-10, docs không vào src.
  * §5 Hồi quy: dist chunk chính bằng số M0-1 cây master 792.532 B,
- *   tổng JS 3.900.254 B (re-baseline V80 2.7, master đo lại khi
- *   land), trần 1.048.576 B;
+ *   tổng JS 3.900.635 B (re-baseline 11/12/2026 sau build 16:03,
+ *   master đo lại khi land), trần 1.048.576 B;
  *   47 bước và F1 còn nguyên. Chạy script SAU build — thiếu dist
  *   là FAIL, không skip lặng. tsc/build chạy riêng trước script.
  *
@@ -170,7 +170,10 @@ const mainFile = jsFiles.find((f) => /^index-.*\.js$/.test(f));
 const mainSize = mainFile ? fs.statSync(path.join(distAssets, mainFile)).size : -1;
 const totalJs = jsFiles.reduce((sum, f) => sum + fs.statSync(path.join(distAssets, f)).size, 0);
 check(mainSize === 792532, 'A7 chunk chính bằng số M0-1 cây master 792.532 B (re-baseline V80 2.7)', `đo ${mainSize}`);
-check(totalJs === 3900254, 'A7 tổng JS bằng số M0-1 cây master 3.900.254 B (re-baseline V80 2.7)', `đo ${totalJs}`);
+// Re-baseline 11/12/2026: dist build lại 16:03 sau sửa giao diện bản đồ
+// trong suốt + camera sát đáy, tổng JS 3.900.254 → 3.900.635 B (+381 B,
+// entry giữ nguyên 792.532 B).
+check(totalJs === 3900635, 'A7 tổng JS bằng số M0-1 cây master 3.900.635 B (re-baseline 11/12/2026)', `đo ${totalJs}`);
 check(mainSize > 0 && mainSize < 1048576, 'A7 chunk chính dưới trần cứng 1.048.576 B');
 check(srcStepIds.length === 47, 'A7 ExperimentWorkflows giữ 47 bước, V72 không sửa src');
 check(readFile('src/components/modals/CurriculumMapModal.tsx').includes('workflow-select'), 'A7 F1 nút chọn bài còn nguyên');

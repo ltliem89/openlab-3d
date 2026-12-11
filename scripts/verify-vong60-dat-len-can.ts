@@ -181,11 +181,16 @@ console.log('--- §1: Guard WF-01 b.1/b.2/b.3 trên nền V68 (B7) ---');
   const r3c = s3.validationGuard([balTare96, bkrDockedTare96]);
   check(r3c.isPassed && r3c.reasonKey === 'guard.wf01.s3c', 'b.3: tareOffset > 0 → pass s3c (không đổi)');
   const bkrAsset = MOCK_EQUIPMENT_ASSETS.find((a) => a.assetId === BKR);
+  // Re-baseline 11/12/2026: ghi chú 96/116 g đã tách khỏi công thức s2
+  // (ExperimentWorkflows.ts, comment V68 F-X2) — công thức chỉ còn
+  // $m_{\text{bi}}$, không ghi cứng số khối lượng. Khóa mới: catalog vẫn
+  // 96 g VÀ công thức không chứa chữ số nào (không bịa số mẫu).
   check(
     bkrAsset?.scientificProperties.referenceMass?.value === 96 &&
-      s2.mathFormulaLatex.includes('96 g'),
-    'F-X2: chữ s2 khớp referenceMass BKR catalog lúc code (96 g)',
-    `${bkrAsset?.scientificProperties.referenceMass?.value}`,
+      s2.mathFormulaLatex.includes('text{bi}') &&
+      !/\d/.test(s2.mathFormulaLatex),
+    'F-X2: referenceMass BKR catalog = 96 g, công thức s2 không ghi cứng số (re-baseline 11/12/2026)',
+    `${bkrAsset?.scientificProperties.referenceMass?.value} / ${s2.mathFormulaLatex}`,
   );
 }
 

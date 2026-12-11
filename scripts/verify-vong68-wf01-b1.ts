@@ -8,7 +8,7 @@
  *    (rawMass = 50) → FAIL s2e; dock đúng cân + mass > 10 → s2c; dock +
  *    mass ≤ 10 → s2e câu phụ; dock đĩa cân khác → s2e; thiếu BKR → s2d;
  *    thiếu BAL → s2a; compass 8/8; cân xoay 90° khoảng cách khớp tâm
- *    đĩa reconcile (0,02 m); F-X2: công thức 96 g khớp catalog, hết 85,0.
+ *    đĩa reconcile (0,02 m); F-X2: catalog 96 g, công thức không ghi cứng số (re-baseline 11/12/2026).
  * §3 Nút nguồn: registry neo balance-power từ mesh power_button_3d
  *    (buildHandButtonAnchors thật + THREE), synapse [], cầu r = 0,026 m;
  *    tap reducer trúng neo → dispatch-button-press; tap khi đang cầm vật
@@ -222,7 +222,11 @@ console.log('--- §2: Guard b.2 (dock đúng BAL + rawMass > 10) + compass8Vi + 
   const refMass = bkrAsset.scientificProperties.referenceMass?.value;
   const formula = wf01.steps.find((s) => s.stepId === 'WF01-STEP-02')!.mathFormulaLatex ?? '';
   check(refMass === 96, 'Catalog BKR referenceMass = 96 g (số thật M0-1)', `refMass=${refMass}`);
-  check(formula.includes('96 g') && formula.includes('116 g') && !formula.includes('85'), 'F-X2: mathFormulaLatex s2 ghi 96/116 g, hết số mẫu 85,0', formula);
+  // Re-baseline 11/12/2026: ghi chú 96/116 g đã tách khỏi công thức s2
+  // (ExperimentWorkflows.ts, comment V68 F-X2) — công thức chỉ còn
+  // $m_{\text{bi}}$. Khóa mới: công thức không chứa chữ số nào (hết cả
+  // số mẫu 85,0 lẫn số ghi cứng 96/116).
+  check(formula.includes('text{bi}') && !/\d/.test(formula), 'F-X2: mathFormulaLatex s2 không ghi cứng số khối lượng (re-baseline 11/12/2026)', formula);
 }
 
 // ------------------------------------------------------------- §3 nút nguồn

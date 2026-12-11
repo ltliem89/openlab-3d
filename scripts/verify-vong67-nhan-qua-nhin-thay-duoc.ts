@@ -460,10 +460,13 @@ console.log('§5 Khóa nguồn + chunk + i18n');
     && !vp.includes("'Thân cân'") && !vp.includes("'Vỏ đèn'")
     && !vp.includes("'Tim đèn — điện vào → tim nóng sáng → phát tia'")
     && !vp.includes("'Cọc điện'") && !vp.includes("'Đĩa sứ đang nóng lên'"));
-  check('toast exploded: vi "xòe tay kia và giữ để xem bên trong"',
-    ((STRINGS_VI as any).layout.handHoldingNoZoom as string).includes('xòe tay kia và giữ để xem bên trong'));
-  check('toast exploded: en tương đương',
-    ((STRINGS_EN as any).layout.handHoldingNoZoom as string).includes('look inside'));
+  // Re-baseline 11/12/2026: chữ toast handHoldingNoZoom đã đổi có chủ đích
+  // (vi: "Đang cầm vật nên chưa phóng to được — buông vật ra rồi xòe 2 tay
+  // để phóng to"; en tương đương) — khóa theo chữ hiện tại.
+  check('toast exploded: vi "buông vật ra rồi xòe 2 tay để phóng to" (re-baseline 11/12/2026)',
+    ((STRINGS_VI as any).layout.handHoldingNoZoom as string).includes('buông vật ra rồi xòe 2 tay để phóng to'));
+  check('toast exploded: en tương đương (re-baseline 11/12/2026)',
+    ((STRINGS_EN as any).layout.handHoldingNoZoom as string).includes('release it, then spread both hands to zoom'));
 
   // Chunk (đọc dist — thiếu dist là FAIL, không skip lặng)
   const distAssets = 'dist/assets';

@@ -142,7 +142,9 @@ function runTempScript(
 console.log('--- V53 §4: Hồi quy sub-run verify-vong50a-harness-va-khoa.ts (kỳ vọng 95/0) ---');
 // Tách V53 2026-12-06: chạy đoạn a thay cho file gốc (không lồng §4);
 // bỏ strip + env SKIP_S4 — đoạn a không có §4; neutralizeWant giữ 3.
+  // 11/12/2026: temp đặt tên temp53-* (không khớp glob verify-*.ts của battery;
+  // temp sót do restart từng bị chạy như script độc lập với nội dung cũ).
 
-  runTempScript('scripts/verify-vong50a-harness-va-khoa.ts', 'scripts/verify-vong50a-temp53.ts', 95, { neutralizeWant: 3 });
+  runTempScript('scripts/verify-vong50a-harness-va-khoa.ts', 'scripts/temp53-vong50a.ts', 95, { neutralizeWant: 3 });
 console.log(`\n${passed} PASSED, ${failed} FAILED, 0 SKIPPED`);
 if (failed > 0) process.exit(1);

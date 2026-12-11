@@ -140,6 +140,8 @@ function runTempScript(
   }
 }
 console.log('--- V53 §4: Hồi quy sub-run verify-vong48-toc-do.ts (kỳ vọng 56/0) ---');
-  runTempScript('scripts/verify-vong48-toc-do.ts', 'scripts/verify-vong48-temp53.ts', 56, { stripStart: '--- §4:', stripEnd: '--- §5:', neutralizeWant: 3 });
+  // 11/12/2026: temp đặt tên temp53-* (không khớp glob verify-*.ts của battery;
+  // temp sót do restart từng bị chạy như script độc lập với nội dung cũ).
+  runTempScript('scripts/verify-vong48-toc-do.ts', 'scripts/temp53-vong48.ts', 56, { stripStart: '--- §4:', stripEnd: '--- §5:', neutralizeWant: 3 });
 console.log(`\n${passed} PASSED, ${failed} FAILED, 0 SKIPPED`);
 if (failed > 0) process.exit(1);

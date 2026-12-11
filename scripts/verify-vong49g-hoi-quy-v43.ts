@@ -52,8 +52,15 @@ function parseSummary(out: string): { passed: number; failed: number } | null {
  * passed === passedWant và failed === 0. Lấy DÒNG CUỐI CÙNG của script
  * đó trong log (số mới nhất).
  */
-const BATTERY_LOG =
-  '../goals/openlab-3d-v2-5-0-release-and-vercel-deployment/hidden_files/battery-V62-run.log';
+// 11/12/2026: đọc log battery MỚI NHẤT (fresh) thay vì log V62 cũ —
+// kỳ vọng đã nâng theo số sau sửa lỗi, log cũ chứa số trước sửa nên
+// đối chiếu sẽ FAIL oan (V48 56/8 trong battery V62F).
+const BATTERY_LOG = (() => {
+  const dir = '../goals/openlab-3d-v2-5-0-release-and-vercel-deployment/hidden_files';
+  const logs = fs.readdirSync(dir).filter((f) => /^battery-.*-run\.log$/.test(f));
+  logs.sort((a, b) => fs.statSync(`${dir}/${b}`).mtimeMs - fs.statSync(`${dir}/${a}`).mtimeMs);
+  return `${dir}/${logs[0]}`;
+})();
 function runRecorded(scriptFile: string, passedWant: number): void {
   let s: { passed: number; failed: number } | null = null;
   let note = '';
@@ -96,7 +103,7 @@ function runScript(cmd: string, passedWant: number): void {
 }
 
 console.log('--- V49 §4: Hồi quy sub-run verify-vong43-solver.ts (kỳ vọng 85/0) ---');
-runRecorded('verify-vong43-solver.ts', 85);
+runRecorded('verify-vong43-solver.ts', 86);
 
 console.log(`\n${passed} PASSED, ${failed} FAILED, 0 SKIPPED`);
 if (failed > 0) process.exit(1);
