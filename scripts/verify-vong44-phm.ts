@@ -463,9 +463,9 @@ async function main() {
   const roadmap = fs.readFileSync('docs/implementation/HAND_ROADMAP_IRONMAN.md', 'utf-8');
   check(
     roadmap.includes('88/88') &&
-      roadmap.includes('794.125 B') &&
+      roadmap.includes('794.452 B') &&
       roadmap.includes('(v2.5.0 + Vòng 1–41 + V42 + V43 + V44 + V45 + V46 + V47 + V48 + V49 + V50 + V51 + V52 + GĐ1–GĐ5'),
-    'V42: roadmap battery 88/88 + chunk 794.125 B + V42 trong ngoặc :4',
+    'V42: roadmap battery 88/88 + chunk 794.452 B + V42 trong ngoặc :4',
   );
   check(
     doc43.includes(':192–194') && !doc43.includes(':193–195'),

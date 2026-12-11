@@ -297,6 +297,20 @@ export function createOhausScoutPanelTexture(textValue: string, unit = 'g'): THR
     ctx.beginPath();
     ctx.roundRect(lcdX + 4, lcdY + 4, lcdW - 8, lcdH - 8, 12);
     ctx.fill();
+    // 11/12/2026 (user: "màn hình đen thui không hiển thị"): đen thui
+    // khiến học sinh tưởng cân hỏng. Giữ LCD tối (biết là đang tắt,
+    // guard V68 không tự bật thay học sinh) nhưng hiện gợi ý mờ rõ
+    // ràng phải bấm nút nguồn đĩa xanh ngọc bên phải màn hình.
+    ctx.fillStyle = '#5EEAD4';
+    ctx.font = '900 92px "Inter", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('⏻', lcdX + lcdW / 2, lcdY + 138);
+    ctx.fillStyle = '#CBD5E1';
+    ctx.font = '700 52px "Inter", sans-serif';
+    ctx.fillText('Bấm nút nguồn để bật cân', lcdX + lcdW / 2, lcdY + 218);
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = '600 36px "Inter", sans-serif';
+    ctx.fillText('Press the power button', lcdX + lcdW / 2, lcdY + 266);
   } else {
     // Ký hiệu ổn định (*) và tâm không (>0<) hoặc cờ trừ bì âm ([-] TARE) bên trái trong màn hình LCD
     ctx.fillStyle = '#0F172A';
@@ -3528,7 +3542,10 @@ export function buildProceduralEquipmentGroup(
       bodyGroup.add(rearDeckMesh);
 
       // 4. Bảng điều khiển mặt trước nghiêng nhẹ (LCD trắng xanh + 4 phím viền đỏ + giọt nước, không để nhãn hiệu)
-      const scoutPanelTex = createOhausScoutPanelTexture('0.00', 'g');
+      // 11/12/2026: cân khởi tạo ở trạng thái tắt nguồn → texture đầu
+      // tiên là LCD tối + gợi ý bấm nguồn, khớp trạng thái thật (trước
+      // vẽ sẵn '0.00' như đang bật).
+      const scoutPanelTex = createOhausScoutPanelTexture('', 'g');
       const scoutPanelMat = new THREE.MeshBasicMaterial({
         map: scoutPanelTex,
         transparent: true,
@@ -3587,12 +3604,16 @@ export function buildProceduralEquipmentGroup(
       // (x = 0,0645, y = 0,003), dạng đĩa tròn xanh ngọc nổi rõ trên
       // mặt trắng, không che số. Neo tay lấy world position của mesh
       // nên tự đi theo.
+      // 11/12/2026 (user: màn hình đen, bấm chưa chắc ăn): đĩa to hơn
+      // (r 0,0105 → 0,0125 m) + sáng hơn để vùng bấm chuột/tay chắc
+      // chắn; mép trái 0,050 vừa ngoài LCD (0,049), mép phải 0,075
+      // trong mặt bảng (nửa rộng 0,078).
       const powerBtnMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.0105, 0.0105, 0.006, 28),
+        new THREE.CylinderGeometry(0.0125, 0.0125, 0.007, 28),
         new THREE.MeshStandardMaterial({
-          color: 0x0d9488,
-          emissive: 0x0f766e,
-          emissiveIntensity: 0.55,
+          color: 0x14b8a6,
+          emissive: 0x0d9488,
+          emissiveIntensity: 0.85,
           roughness: 0.3,
           metalness: 0.1,
         }),
@@ -3604,7 +3625,7 @@ export function buildProceduralEquipmentGroup(
         interactiveButton: 'balance-power',
         tooltipText: 'Bấm nút nguồn cân điện tử',
       };
-      powerBtnMesh.position.set(0.0645, 0.003, 0.004);
+      powerBtnMesh.position.set(0.0625, 0.003, 0.0045);
       powerBtnMesh.castShadow = true;
       frontDeckGroup.add(powerBtnMesh);
 
