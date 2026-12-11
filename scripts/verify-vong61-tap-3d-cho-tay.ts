@@ -606,7 +606,7 @@ console.log('--- §6: Khóa không-kiểm-tra-dịch-chuyển + hằng số CHƯ
   );
 }
 
-console.log('--- §5 (chunk): Chunk 2 mức (re-baseline sửa lỗi gấp 11/12/2026: 795.313 B) ---');
+console.log('--- §5 (chunk): Chunk 2 mức (re-baseline sửa lỗi gấp 11/12/2026: 797.426 B) ---');
 {
   const distFiles = fs.readdirSync('dist/assets').filter((f) => f.startsWith('index-') && f.endsWith('.js'));
   check(distFiles.length === 1, 'dist/assets có đúng 1 chunk index-*.js', distFiles.join(', '));
@@ -614,12 +614,12 @@ console.log('--- §5 (chunk): Chunk 2 mức (re-baseline sửa lỗi gấp 11/12
   const chunkStr = chunkBytes.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   check(chunkBytes > 0 && chunkBytes < 1048576, `Chunk chính ${chunkStr} B < 1.048.576 B (trần cứng)`, `${chunkBytes} B`);
   check(chunkBytes <= 1030000, `Chunk chính ${chunkStr} B ≤ 1.030.000 B (ngưỡng cảnh báo doc-only)`, `${chunkBytes} B`);
-  const prev = 795313; // re-baseline 11/12/2026 (master quyết, hội đồng rà sau): đợt sửa lỗi gấp tối 11/12 (4 làn + nút nguồn/LCD + tắt tự bật Socrates + khớp tay vàng) đưa entry 792.532 → 795.313 B. Ngưỡng delta ≤ 2048 giữ nguyên; trần cứng 1.048.576 B không đổi.
+  const prev = 797426; // re-baseline 11/12/2026 làn E ca đêm (chốt khóa sau làn A tay 60%/chi tiết + B hộp thoại + C rà lỗi + D zoom/quay 2 tay): entry nền trước → 797.426 B (+2.113 B; lũy kế từ nền V80 792.532 B là +4.894 B). Ngưỡng delta ≤ 2048 giữ nguyên; trần cứng 1.048.576 B không đổi, dư 251.150 B.
   const delta = chunkBytes - prev;
   const headWarn = 1030000 - chunkBytes;
   const headHard = 1048576 - chunkBytes;
   console.log(
-    `  INFO: chunk ${chunkStr} B (tăng ${delta >= 0 ? '+' : ''}${delta} B so với nền sửa lỗi gấp 11/12/2026 795.313 B; dư ${headWarn} B tới ngưỡng cảnh báo, ${headHard} B tới trần cứng)`,
+    `  INFO: chunk ${chunkStr} B (tăng ${delta >= 0 ? '+' : ''}${delta} B so với nền sửa lỗi gấp 11/12/2026 797.426 B; dư ${headWarn} B tới ngưỡng cảnh báo, ${headHard} B tới trần cứng)`,
   );
   check(delta <= 2048, 'Độ tăng chunk so nền sửa lỗi gấp 11/12/2026 ≤ 2 KB (ngưỡng V61 giữ nguyên)', `${delta} B`);
 }

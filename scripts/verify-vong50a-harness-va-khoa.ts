@@ -328,11 +328,11 @@ console.log('--- §1d: M4 harness — 10 thử mở + 10 thử đóng ---');
   check(reversed === 0, 'M4 harness: 0 lần zoom ngược trong 20 thử', `${reversed} lần`);
   // Tốc độ tối đa ở 15 Hz bằng một nửa ở 30 fps (ghi nhận NCKH #4 §3.4):
   // span tăng 3%/khung, 1 s ở 15 khung so với 30 khung.
-  const p15 = runZoomTrial(0.2, 0.2 * Math.pow(1.03, 15), 15, 0);
-  const p30 = runZoomTrial(0.2, 0.2 * Math.pow(1.03, 30), 30, 0);
+  const p15 = runZoomTrial(0.2, 0.2 * Math.pow(1.06, 15), 15, 0); // 12/12/2026 làn D: trần ±6%/khung
+  const p30 = runZoomTrial(0.2, 0.2 * Math.pow(1.06, 30), 30, 0);
   check(
     p15.entered && p30.entered && p15.product < p30.product * 0.7,
-    'Ghi nhận: zoom tối đa 1 s ở 15 Hz ≈ một nửa ở 30 fps (1,03^15 ≈ 1,56× so với 1,03^30 ≈ 2,43×)',
+    'Ghi nhận: zoom tối đa 1 s ở 15 Hz ≈ một nửa ở 30 fps (1,06^15 ≈ 2,40× so với 1,06^30 ≈ 5,74× — trần ±6%/khung từ 12/12/2026)',
     `15 Hz=${p15.product.toFixed(2)}× 30 Hz=${p30.product.toFixed(2)}×`,
   );
   // Cổng đóng → không đo gain (M4 = 0/10 do cổng — Phiên 15 §6).
@@ -497,8 +497,8 @@ console.log('--- §2: Hằng số + nối dây tĩnh ---');
   const chunkFiles = ['scripts/verify-vong44-phm.ts', 'scripts/verify-vong45-rotate-toast.ts', 'scripts/verify-vong46-tay-t1.ts'];
   const staleChunk = chunkFiles.filter((f) => fs.readFileSync(f, 'utf8').includes('1.009.416'));
   check(staleChunk.length === 0, "Không còn khóa chunk cũ '1.009.416 B' trong script", staleChunk.join(', '));
-  const freshChunk = chunkFiles.filter((f) => fs.readFileSync(f, 'utf8').includes('795.313'));
-  check(freshChunk.length === 3, "Cả 3 script khóa chunk mới '795.313 B'", `${freshChunk.length}/3`);
+  const freshChunk = chunkFiles.filter((f) => fs.readFileSync(f, 'utf8').includes('797.426'));
+  check(freshChunk.length === 3, "Cả 3 script khóa chunk mới '797.426 B'", `${freshChunk.length}/3`);
 }
 
 console.log('--- §3: Runtime — factor tracker → khoảng cách camera ---');

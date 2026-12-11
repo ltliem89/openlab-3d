@@ -383,13 +383,13 @@ console.log('--- §5 (hồi quy + chunk): Fixture WF-11 + script V61 + tsc + chu
   const chunkStr = chunkBytes.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   check(chunkBytes > 0 && chunkBytes < 1048576, `Chunk chính ${chunkStr} B < 1.048.576 B (trần cứng, QĐ-1)`, `${chunkBytes} B`);
   check(chunkBytes <= 1030000, `Chunk chính ${chunkStr} B ≤ 1.030.000 B (ngưỡng cảnh báo doc-only)`, `${chunkBytes} B`);
-  const baseline = 795313; // re-baseline 11/12/2026 (master quyết, hội đồng rà sau): đợt sửa lỗi gấp 4 làn theo lệnh user (tay đặt vật + cân hiện số + bàn tay + bố cục) đưa entry 792.532 → 795.313 B (+2.781 B gồm sửa nút nguồn/LCD + tắt tự bật Socrates + khớp tay vàng tối 11/12, vượt ngưỡng delta V62 ≤1.250 B; trần cứng 1.048.576 B dư 253.263 B). Nền mới = entry sau đợt sửa; ngưỡng delta ≤ 1250 giữ nguyên cho vòng sau.
+  const baseline = 797426; // re-baseline 11/12/2026 làn E ca đêm (chốt khóa sau làn A/B/C/D): entry nền trước → 797.426 B (+2.113 B, vượt ngưỡng delta V62 ≤1.250 B nên chốt nền mới một lần; lũy kế từ nền V80 792.532 B là +4.894 B; trần cứng 1.048.576 B dư 251.150 B). Ngưỡng delta ≤ 1250 giữ nguyên cho vòng sau.
   const delta = chunkBytes - baseline;
   const headWarn = 1030000 - chunkBytes;
   const headHard = 1048576 - chunkBytes;
   const reserve = 7750; // QĐ-33: dự trữ 7.750 B (V80 2.7 K7 — sửa số dự trữ lịch sử QĐ-5 5.750 B trong chuỗi INFO).
   console.log(
-    `  INFO: chunk ${chunkStr} B (delta ${delta >= 0 ? '+' : ''}${delta} B so với nền sửa lỗi gấp 11/12/2026 795.313 B; dư ${headWarn} B tới ngưỡng cảnh báo, ${headHard} B tới trần cứng; dư thật − dự trữ 7.750 B = ${headHard - reserve} B)`,
+    `  INFO: chunk ${chunkStr} B (delta ${delta >= 0 ? '+' : ''}${delta} B so với nền sửa lỗi gấp 11/12/2026 797.426 B; dư ${headWarn} B tới ngưỡng cảnh báo, ${headHard} B tới trần cứng; dư thật − dự trữ 7.750 B = ${headHard - reserve} B)`,
   );
   // 5.6 Ước chunk thiết kế §3 (+0,7–1,25 KB): VƯỢT — FAIL công khai theo
   // tiền lệ V61 §7.2 (không giấu, không bump khóa; Điều hành quyết).

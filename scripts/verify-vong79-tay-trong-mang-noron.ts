@@ -345,7 +345,11 @@ check('§5.1 neural-help chỉ title, không onClick (dwell không đổi trạn
 })());
 check('§5.2 key toolbar zoom/reset/signal có onClick thật', modal.includes('data-hand-clickable="neural-zoom-in"') && modal.includes('handleZoomIn') && modal.includes('data-hand-clickable="neural-reset"') && modal.includes('handleResetCamera'));
 check('§5.3 pill 3 modal còn lại không truyền key neural', count(app, 'handRestoreKey=') === 1 && count(app, 'handCloseKey=') === 1);
-check('§5.4 chấm tím z-[100] nổi trên modal z-50 (đọc code; web thật chưa đo)', panel.includes('z-[100]') && modal.includes('fixed inset-0 z-50'));
+// Re-baseline 11/12/2026 (làn B tay điều khiển hộp thoại): khóa cũ
+// z-[100] SAI về stacking context — chấm nằm trong panel z-50 nên vẫn bị
+// modal z-50 render sau che. Nay lớp con trỏ portal ra document.body +
+// z-[200]; khóa số mới, không nới logic (vẫn đòi nổi trên modal).
+check('§5.4 chấm tím portal body z-[200] nổi trên modal z-50 (đọc code; web thật chưa đo)', panel.includes('createPortal(') && panel.includes('z-[200]') && !panel.includes('z-[100]') && modal.includes('fixed inset-0 z-50'));
 check('§5.5 đường mở modal dispatch-neural-modal còn nguyên (M0-4 đọc code)', app.includes('openlab:open-neural-modal'));
 
 // §6 — Khóa + chunk

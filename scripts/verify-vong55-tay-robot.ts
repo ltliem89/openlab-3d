@@ -1,7 +1,10 @@
 /**
  * Vòng 55 — Tay robot khớp rõ (hình dạng tay ảo) — Phiên 16 §2.2; thiết kế
- * THIET_KE_V55_TAY_ROBOT.md §3–§5. Visual-only: cầu khớp to (9 mm) + vòng
- * phát sáng dùng màu trạng thái + đoạn ngón cylinder đầu phẳng có khe hở;
+ * THIET_KE_V55_TAY_ROBOT.md §3–§5. Visual-only: cầu khớp to + vòng
+ * phát sáng dùng màu trạng thái + đốt ngón có khe hở;
+ * 12/12/2026 (lệnh user 23:03 11/12): tay còn 60% (khớp 9→5,4 mm, đốt
+ * r 6→3,6 mm lathe đầu bo 20 mặt thay cylinder 12 mặt, vòng 12→7,2 mm,
+ * khe 2→1,2 mm) — khóa số/geometry re-baseline, logic check giữ.
  * overlay 2D bản nhẹ (chấm to + vòng viền + đoạn có khe hở); mini giữ nguyên.
  * Không đổi mapping tay→vật, logic chụm/cầm, guard/solver, cursor V53.
  *
@@ -25,6 +28,7 @@ import {
   HAND_JOINT_RING_TUBE_M,
   HAND_LANDMARK_CONNECTIONS,
   HAND_SEG_MIN_LEN_M,
+  HAND_SEG_RADIUS_M,
   classifyFingerPose,
   handAvatarColorHex,
   handAvatarSegmentLen,
@@ -99,7 +103,7 @@ const jitter = (lms: Landmark[], k: number): Landmark[] =>
     y: lm.y + (((k + 1) % 3) - 1) * 0.003,
     z: 0,
   }));
-/** Độ dài 21 đoạn avatar (m) từ fixture — tay ảo = delta landmark × 0,9. */
+/** Độ dài 21 đoạn avatar (m) từ fixture — tay ảo = delta landmark × HAND_AVATAR_SCALE_M (0,54 từ 12/12/2026). */
 const avatarSegLensM = (lms: Landmark[], handScale: number): number[] =>
   HAND_LANDMARK_CONNECTIONS.map(
     ([a, b]) => dist2(lms[a], lms[b]) * HAND_AVATAR_SCALE_M * handScale,
@@ -107,23 +111,25 @@ const avatarSegLensM = (lms: Landmark[], handScale: number): number[] =>
 
 console.log('--- §1: Hằng số hình học tay robot ---');
 {
-  check(HAND_JOINT_RADIUS_M === 0.009, 'Bán kính cầu khớp = 9 mm', `${HAND_JOINT_RADIUS_M * 1000} mm`);
-  check(HAND_JOINT_RADIUS_M <= 0.012, 'Bán kính khớp trong trần thiết kế ≤ 12 mm', `${HAND_JOINT_RADIUS_M * 1000} mm`);
-  check(HAND_JOINT_RADIUS_M > 0.006, 'Khớp (9 mm) to rõ hơn đoạn ngón (6 mm) — tỉ lệ 1,5×', `9/6 = ${HAND_JOINT_RADIUS_M / 0.006}`);
-  check(HAND_JOINT_RING_RADIUS_M === 0.012, 'Bán kính vòng phát sáng = 12 mm (ngoài mặt cầu khớp 3 mm)');
+  // 12/12/2026 re-baseline ×0,6 (tay 60%): khớp 5,4 / đốt 3,6 / vòng
+  // 7,2 / ống 0,9 / khe 1,2 / thanh tối thiểu 2,4 mm.
+  check(HAND_JOINT_RADIUS_M === 0.0054, 'Bán kính cầu khớp = 5,4 mm', `${HAND_JOINT_RADIUS_M * 1000} mm`);
+  check(HAND_JOINT_RADIUS_M <= 0.0072, 'Bán kính khớp trong trần thiết kế ≤ 7,2 mm (12 mm × 0,6)', `${HAND_JOINT_RADIUS_M * 1000} mm`);
+  check(HAND_JOINT_RADIUS_M > HAND_SEG_RADIUS_M, 'Khớp (5,4 mm) to rõ hơn đốt ngón (3,6 mm) — tỉ lệ 1,5×', `5,4/3,6 = ${HAND_JOINT_RADIUS_M / HAND_SEG_RADIUS_M}`);
+  check(HAND_JOINT_RING_RADIUS_M === 0.0072, 'Bán kính vòng phát sáng = 7,2 mm (ngoài mặt cầu khớp 1,8 mm)');
   check(HAND_JOINT_RING_RADIUS_M > HAND_JOINT_RADIUS_M, 'Vòng ở ngoài mặt cầu khớp (không chìm trong cầu)');
-  check(HAND_JOINT_RING_TUBE_M === 0.0015, 'Ống vòng = 1,5 mm');
-  check(HAND_JOINT_GAP_M === 0.002, 'Khe hở = 2 mm (tính từ mặt cầu khớp)');
-  check(HAND_SEG_MIN_LEN_M === 0.004, 'Thanh tối thiểu = 4 mm');
+  check(HAND_JOINT_RING_TUBE_M === 0.0009, 'Ống vòng = 0,9 mm');
+  check(HAND_JOINT_GAP_M === 0.0012, 'Khe hở = 1,2 mm (tính từ mặt cầu khớp)');
+  check(HAND_SEG_MIN_LEN_M === 0.0024, 'Thanh tối thiểu = 2,4 mm');
   check(
-    approx(handAvatarSegmentLen(0.05), 0.05 - 2 * (0.009 + 0.002)),
-    'handAvatarSegmentLen(50 mm) = 50 − 2×(9+2) = 28 mm',
-    `${handAvatarSegmentLen(0.05) * 1000} mm`,
+    approx(handAvatarSegmentLen(0.03), 0.03 - 2 * (0.0054 + 0.0012)),
+    'handAvatarSegmentLen(30 mm) = 30 − 2×(5,4+1,2) = 16,8 mm',
+    `${handAvatarSegmentLen(0.03) * 1000} mm`,
   );
   check(
-    handAvatarSegmentLen(0.02) === HAND_SEG_MIN_LEN_M,
-    'handAvatarSegmentLen(20 mm) kẹp ở tối thiểu 4 mm (không biến mất)',
-    `${handAvatarSegmentLen(0.02) * 1000} mm`,
+    handAvatarSegmentLen(0.012) === HAND_SEG_MIN_LEN_M,
+    'handAvatarSegmentLen(12 mm) kẹp ở tối thiểu 2,4 mm (không biến mất)',
+    `${handAvatarSegmentLen(0.012) * 1000} mm`,
   );
   check(
     handAvatarSegmentLen(0.1) > handAvatarSegmentLen(0.05),
@@ -141,28 +147,28 @@ console.log('--- §2: Fixture tay mở + tay nhỏ ×0,8 — đoạn/thanh/khe h
   const minGap = Math.min(...gaps);
   check(lens.length === 21, 'Fixture có đủ 21 đoạn nối', `${lens.length} đoạn`);
   check(minLen > 2 * HAND_JOINT_RADIUS_M, 'Đoạn ngắn nhất dài hơn đường kính khớp (khớp không nuốt đoạn)', `${(minLen * 1000).toFixed(1)} mm > ${(2 * HAND_JOINT_RADIUS_M * 1000).toFixed(0)} mm`);
-  check(minBar >= HAND_SEG_MIN_LEN_M, 'Thanh ngắn nhất ≥ 4 mm (không biến mất)', `${(minBar * 1000).toFixed(1)} mm`);
+  check(minBar >= HAND_SEG_MIN_LEN_M, 'Thanh ngắn nhất ≥ 2,4 mm (không biến mất)', `${(minBar * 1000).toFixed(1)} mm`);
   check(
     approx(minGap, HAND_JOINT_GAP_M, 0.0001),
-    'Khe hở nhỏ nhất = 2 mm (đúng thiết kế, nhìn thấy được)',
+    'Khe hở nhỏ nhất = 1,2 mm (đúng thiết kế, nhìn thấy được)',
     `${(minGap * 1000).toFixed(2)} mm`,
   );
   check(
     gaps.every((g) => approx(g, HAND_JOINT_GAP_M, 0.0001)),
-    'Mọi khe hở đều = 2 mm ở tay cỡ chuẩn (không đoạn nào bị kẹp)',
+    'Mọi khe hở đều = 1,2 mm ở tay cỡ chuẩn (không đoạn nào bị kẹp)',
     `min ${(minGap * 1000).toFixed(2)} mm`,
   );
-  // Tay nhỏ ×0,8 (học sinh lớp 6): đoạn ngắn nhất 22,8 mm — thanh kẹp 4 mm,
-  // khe hở còn > 0 (0,4 mm ở đốt xa ngón út, đoạn giới hạn).
+  // Tay nhỏ ×0,8 (học sinh lớp 6): đoạn ngắn nhất 13,68 mm (12/12/2026
+  // tay 60%) — thanh kẹp 2,4 mm, khe hở còn > 0 (0,24 mm ở đốt xa út).
   const lensS = avatarSegLensM(OPEN, 0.8);
   const barsS = lensS.map((l) => handAvatarSegmentLen(l));
   const gapsS = lensS.map((l, i) => (l - barsS[i]) / 2 - HAND_JOINT_RADIUS_M);
   const minLenS = Math.min(...lensS);
   const minGapS = Math.min(...gapsS);
-  check(minLenS > 2 * HAND_JOINT_RADIUS_M, 'Tay nhỏ ×0,8: đoạn ngắn nhất vẫn dài hơn đường kính khớp', `${(minLenS * 1000).toFixed(1)} mm > 18 mm`);
+  check(minLenS > 2 * HAND_JOINT_RADIUS_M, 'Tay nhỏ ×0,8: đoạn ngắn nhất vẫn dài hơn đường kính khớp', `${(minLenS * 1000).toFixed(1)} mm > 10,8 mm`);
   check(
     Math.min(...barsS) >= HAND_SEG_MIN_LEN_M,
-    'Tay nhỏ ×0,8: thanh ngắn nhất vẫn ≥ 4 mm',
+    'Tay nhỏ ×0,8: thanh ngắn nhất vẫn ≥ 2,4 mm',
     `${(Math.min(...barsS) * 1000).toFixed(1)} mm`,
   );
   check(minGapS > 0, 'Tay nhỏ ×0,8: mọi khe hở vẫn > 0 (không đoạn nào chìm vào cầu khớp)', `${(minGapS * 1000).toFixed(2)} mm`);
@@ -224,9 +230,12 @@ console.log('--- §4: Tĩnh — tay 3D + overlay 2D + không đụng ---');
   const math = fs.readFileSync('src/hand-tracking/handMath.ts', 'utf8');
   const cursor = fs.readFileSync('src/hand-tracking/handCursor.ts', 'utf8');
   // 3D: geometry/material dùng chung (3 geometry, 1 material/tay).
-  check(viewport.includes('segGeo: THREE.CylinderGeometry'), 'createHandAvatarParts nhận đoạn = CylinderGeometry');
+  check(viewport.includes('segGeo: THREE.LatheGeometry'), 'createHandAvatarParts nhận đốt = LatheGeometry (12/12/2026 đầu bo tròn)');
   check(viewport.includes('ringGeo: THREE.TorusGeometry'), 'createHandAvatarParts nhận vòng = TorusGeometry');
-  check(viewport.includes('new THREE.CylinderGeometry(0.006, 0.006, 1, 12)'), 'Đoạn ngón = cylinder r=6 mm, dài 1 đơn vị');
+  check(viewport.includes('new THREE.LatheGeometry(') && viewport.includes('HAND_SEG_RADIUS_M * r'),
+    'Đốt ngón = lathe đầu bo r=3,6 mm (HAND_SEG_RADIUS_M), dài 1 đơn vị, 20 mặt');
+  check(!viewport.includes('CylinderGeometry(0.006, 0.006, 1, 12)'),
+    'Không còn cylinder đốt đầu phẳng r=6 mm 12 mặt');
   check(viewport.includes('new THREE.TorusGeometry('), 'Vòng phát sáng = torus dùng chung');
   check(viewport.includes('HAND_JOINT_RADIUS_M / HAND_AVATAR_SCALE_M'), 'Cầu khớp: geometry chia cho HAND_AVATAR_SCALE_M (cỡ khớp tỉ lệ với cỡ tay)');
   check(viewport.includes('joint.scale.setScalar(HAND_AVATAR_SCALE_M)'), 'Khớp scale theo HAND_AVATAR_SCALE_M');
@@ -234,7 +243,7 @@ console.log('--- §4: Tĩnh — tay 3D + overlay 2D + không đụng ---');
   check(viewport.includes('rings: handParts.rings'), 'handAvatarRef gồm rings');
   check(viewport.includes('createHandAvatarParts(handAvatarMat, handJointGeo, handSegGeo, handRingGeo)'), 'Tay 1 dùng chung 3 geometry');
   check(viewport.includes('createHandAvatarParts(handAvatar2Mat, handJointGeo, handSegGeo, handRingGeo)'), 'Tay 2 dùng chung 3 geometry (không tạo riêng)');
-  check(!viewport.includes('CapsuleGeometry'), 'Không còn CapsuleGeometry trong viewport (đoạn capsule đã thay bằng cylinder)');
+  check(!viewport.includes('CapsuleGeometry'), 'Không còn CapsuleGeometry trong viewport (đốt là lathe đầu bo)');
   check(viewport.includes('handAvatarSegmentLen(len)'), 'poseHandAvatarSegment dùng handAvatarSegmentLen (khe hở giữ tâm)');
   check(
     viewport.includes('handAvatar.material.color.setHex(handAvatarColorHex(hc.grabbing, hc.pinching))'),

@@ -407,7 +407,10 @@ console.log('--- §3: runtime tĩnh (panel) ---');
   check(panel.includes('cursorDotRef') && panel.includes('cursorArcRef') && panel.includes('cursorLabelRef'), 'con trỏ tím + vòng dwell + nhãn cập nhật qua ref (không setState mỗi khung)');
   check(panel.includes('onClick={exitCursorMode}'), 'chip Về bàn bấm là thoát chế độ');
   check(panel.includes("cursorMode ? t('layout.handCursorMode') : status"), 'dòng trạng thái panel hiện handCursorMode khi ở chế độ con trỏ');
-  check(panel.includes("cursorMode ? ' ring-2 ring-purple-400' : ''"), 'viền panel đổi tím khi ở chế độ con trỏ');
+  // Re-baseline 11/12/2026 (làn B hộp thoại): chuỗi class đổi có chủ đích
+  // (panel z-[130] + xuyên chuột/tay khi ở chế độ con trỏ) — viền tím vẫn
+  // bắt buộc ở cả 2 dạng panel, khóa chặt hơn khóa cũ (đếm đủ 2 chỗ).
+  check(panel.split('ring-2 ring-purple-400').length - 1 === 2 && panel.includes('z-[130] pointer-events-none'), 'viền panel đổi tím khi ở chế độ con trỏ (cả 2 dạng, làn B)');
   check(panel.includes('HAND_CURSOR_DWELL_MS'), 'dwellMs tính từ HAND_CURSOR_DWELL_MS');
   check(panel.includes('translate(langRef.current, \'layout.handCursorForbidden\')'), 'hint nút cấm dùng translate (không stale lang trong closure mount 1 lần)');
   check(panel.includes('emitHandEvent({ type: \'release\', point: releasePoint'), 'vào chế độ khi đang cầm → buông nhẹ trước (phòng thủ)');
@@ -421,8 +424,9 @@ console.log('--- §3: runtime tĩnh (panel) ---');
     check(count(doc, '(V40)') === 0, 'doc V53 không chứa chuỗi cấm');
     const app = fs.readFileSync('src/App.tsx', 'utf8');
     const appLines = app.split('\n');
-    check(appLines[2799]?.includes("case 'commit-slot':"), 'địa chỉ chuẩn App.tsx case commit-slot :2800 không dời');
-    check(appLines[1796]?.includes('if (inst.instanceState.attachmentSlot === \'shelf\')'), 'địa chỉ chuẩn reconcile kệ :1797 không dời');
+    // Re-baseline 11/12/2026 làn E ca đêm: địa chỉ chuẩn dời theo làn A/B/C/D (commit-slot :2800→:2832, reconcile kệ :1797→:1812) — khớp V47/V54/V55/V61/V62.
+    check(appLines[2831]?.includes("case 'commit-slot':"), 'địa chỉ chuẩn App.tsx case commit-slot :2832 không dời (re-baseline 11/12/2026)');
+    check(appLines[1811]?.includes('if (inst.instanceState.attachmentSlot === \'shelf\')'), 'địa chỉ chuẩn reconcile kệ :1812 không dời (re-baseline 11/12/2026)');
     const distFiles = fs.readdirSync('dist/assets').filter((f) => f.startsWith('index-') && f.endsWith('.js'));
     check(distFiles.length === 1, 'dist/assets có đúng 1 chunk index-*.js', distFiles.join(', '));
     const chunkBytes = distFiles.length === 1 ? fs.statSync(`dist/assets/${distFiles[0]}`).size : 0;

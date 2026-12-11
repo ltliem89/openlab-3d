@@ -301,12 +301,12 @@ console.log('--- §1b: Tracker viewport — ngưỡng / xác nhận / dừng / k
       HAND_VIEWPORT_ROTATE_CONFIRM_MS === 200 &&
       HAND_VIEWPORT_ROTATE_STOP_MS === 100 &&
       HAND_VIEWPORT_ROTATE_DEADZONE === 0.05 &&
-      HAND_VIEWPORT_ROTATE_K_DEG_PER_S === 150 &&
-      HAND_VIEWPORT_ROTATE_MAX_DEG_PER_S === 60 &&
+      HAND_VIEWPORT_ROTATE_K_DEG_PER_S === 300 &&
+      HAND_VIEWPORT_ROTATE_MAX_DEG_PER_S === 120 &&
       HAND_VIEWPORT_ROTATE_MAX_DEG === 120 &&
       HAND_VIEWPORT_ROTATE_SLOW_MEDIAN_MS === 50 &&
       HAND_VIEWPORT_ROTATE_SIGN === 1,
-    'Hằng số V51: vào 0,12 / ra 0,06 / xác nhận 200 ms / dừng 100 ms / chết 0,05 / k 150 / tối đa 60°/s / kẹp ±120° / chậm 50 ms / SIGN +1',
+    'Hằng số V51: vào 0,12 / ra 0,06 / xác nhận 200 ms / dừng 100 ms / chết 0,05 / k 300 / tối đa 120°/s (12/12/2026 làn D: gấp đôi tốc độ quay) / kẹp ±120° / chậm 50 ms / SIGN +1',
   );
   const rest = runViewportTrial(Array(30).fill(0.02));
   check(!rest.entered && rest.last.state === 'idle', 'Tay yên (P = 0,02) → vẫn idle, không vào intent (ngưỡng vào 0,12)');
@@ -398,18 +398,18 @@ console.log('--- §1b: Tracker viewport — ngưỡng / xác nhận / dừng / k
     }
     check(wasRotating && stillRotating, 'Hysteresis: P = 0,08 (giữa 0,06 và 0,12) vẫn xoay, không dừng');
   }
-  // Tốc độ: P = 0,2 → ω = 150 × (0,2 − 0,05) = 22,5°/s → ~0,74°/khung 33 ms.
+  // Tốc độ: P = 0,2 → ω = 300 × (0,2 − 0,05) = 45°/s → ~1,49°/khung 33 ms (12/12/2026 làn D).
   check(
-    right.maxDelta > 0.4 && right.maxDelta < 1.0,
-    'Tốc độ P = 0,2: delta/khung ≈ 0,74° (150 × (0,2 − 0,05) × 0,033)',
+    right.maxDelta > 0.8 && right.maxDelta < 2.0,
+    'Tốc độ P = 0,2: delta/khung ≈ 1,49° (300 × (0,2 − 0,05) × 0,033)',
     `maxDelta=${right.maxDelta.toFixed(3)}°`,
   );
-  // Tốc độ tối đa: P = 1,0 → ω kẹp 60°/s → 1,98°/khung 33 ms.
+  // Tốc độ tối đa: P = 1,0 → ω kẹp 120°/s → 3,96°/khung 33 ms (12/12/2026 làn D).
   {
     const fast = runViewportTrial(Array(30).fill(1.0));
     check(
-      fast.entered && fast.maxDelta > 1.8 && fast.maxDelta <= 1.99,
-      'Tốc độ tối đa: P = 1,0 → delta/khung kẹp ≈ 1,98° (60°/s × 0,033 s)',
+      fast.entered && fast.maxDelta > 3.6 && fast.maxDelta <= 3.97,
+      'Tốc độ tối đa: P = 1,0 → delta/khung kẹp ≈ 3,96° (120°/s × 0,033 s)',
       `maxDelta=${fast.maxDelta.toFixed(3)}°`,
     );
   }
@@ -980,8 +980,8 @@ console.log('--- §2: Hằng số + nối dây tĩnh ---');
     hm.includes('HAND_VIEWPORT_ROTATE_ENTER = 0.12') &&
       hm.includes('HAND_VIEWPORT_ROTATE_MAX_DEG = 120') &&
       hm.includes('HAND_VIEWPORT_ROTATE_SIGN = 1') &&
-      hm.includes('HAND_VIEWPORT_ROTATE_K_DEG_PER_S = 150'),
-    'handMath: hằng số viewport (vào 0,12, kẹp ±120°, SIGN +1, k 150)',
+      hm.includes('HAND_VIEWPORT_ROTATE_K_DEG_PER_S = 300'),
+    'handMath: hằng số viewport (vào 0,12, kẹp ±120°, SIGN +1, k 300 từ 12/12/2026)',
   );
   check(
     hm.includes('HAND_ROTATE_MAX_DEG_PER_FRAME = 5') &&
@@ -1132,8 +1132,8 @@ console.log('--- §2: Hằng số + nối dây tĩnh ---');
   const chunkFiles = ['scripts/verify-vong44-phm.ts', 'scripts/verify-vong45-rotate-toast.ts', 'scripts/verify-vong46-tay-t1.ts'];
   const staleChunk = chunkFiles.filter((f) => fs.readFileSync(f, 'utf8').includes('1.010.349'));
   check(staleChunk.length === 0, "Không còn khóa chunk cũ '1.010.349 B' trong script", staleChunk.join(', '));
-  const freshChunk = chunkFiles.filter((f) => fs.readFileSync(f, 'utf8').includes('795.313'));
-  check(freshChunk.length === 3, "Cả 3 script khóa chunk mới '795.313 B'", `${freshChunk.length}/3`);
+  const freshChunk = chunkFiles.filter((f) => fs.readFileSync(f, 'utf8').includes('797.426'));
+  check(freshChunk.length === 3, "Cả 3 script khóa chunk mới '797.426 B'", `${freshChunk.length}/3`);
 }
 
 console.log('--- §3: Runtime — deltaYaw tracker → góc camera ---');

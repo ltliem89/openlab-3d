@@ -193,9 +193,9 @@ console.log('3. TwoHandZoomTracker (G7: xòe 2 tay, span đổi > 10% giữ ≥ 
     z.update(0.24, true, T0 + 700).state === 'zooming',
   );
   const f = z.update(0.25, true, T0 + 800);
-  check('đang zoom: factor = span mới / span cũ, kẹp ±3%/khung', f.state === 'zooming' && approx(f.factor, HAND_ZOOM_FRAME_FACTOR_MAX), `factor=${f.factor}`);
+  check('đang zoom: factor = span mới / span cũ, kẹp ±6%/khung (12/12/2026 làn D: gấp đôi trần tốc độ zoom)', f.state === 'zooming' && approx(f.factor, HAND_ZOOM_FRAME_FACTOR_MAX), `factor=${f.factor}`);
   const f2 = z.update(0.2, true, T0 + 900);
-  check('span giảm mạnh 1 khung → factor kẹp ở −3%/khung (không nhảy nấc)', f2.state === 'zooming' && approx(f2.factor, HAND_ZOOM_FRAME_FACTOR_MIN), `factor=${f2.factor}`);
+  check('span giảm mạnh 1 khung → factor kẹp ở −6%/khung (không nhảy nấc)', f2.state === 'zooming' && approx(f2.factor, HAND_ZOOM_FRAME_FACTOR_MIN), `factor=${f2.factor}`);
   // Vòng 50 (cửa 2): 1 tay rời / tư thế nhỡ 1 khung → vẫn zooming (grace);
   // rời 2 khung liên tiếp mới idle, factor 1 (zoom dừng, không quay về mức cũ).
   check('1 tay rời 1 khung → vẫn zooming (grace); rời 2 khung → idle, factor 1', (() => {
@@ -210,7 +210,7 @@ console.log('3. TwoHandZoomTracker (G7: xòe 2 tay, span đổi > 10% giữ ≥ 
   const shrink = z2.update(0.23, true, T0 + 300);
   check('span giảm > 10% giữ ≥ 200 ms → zooming thu nhỏ', shrink.state === 'zooming');
   const shrinkF = z2.update(0.225, true, T0 + 400);
-  check('đang thu nhỏ: factor < 1 (kẹp ≥ −3%/khung)', shrinkF.state === 'zooming' && shrinkF.factor < 1 && shrinkF.factor >= HAND_ZOOM_FRAME_FACTOR_MIN, `factor=${shrinkF.factor}`);
+  check('đang thu nhỏ: factor < 1 (kẹp ≥ −6%/khung)', shrinkF.state === 'zooming' && shrinkF.factor < 1 && shrinkF.factor >= HAND_ZOOM_FRAME_FACTOR_MIN, `factor=${shrinkF.factor}`);
   // Đổi hướng giữa chừng → đếm lại.
   const z3 = new TwoHandZoomTracker();
   z3.update(0.2, true, T0);
@@ -228,7 +228,7 @@ console.log('3. TwoHandZoomTracker (G7: xòe 2 tay, span đổi > 10% giữ ≥ 
     z4.reset();
     return z4.current === 'idle';
   })());
-  check('hằng số zoom đúng lộ trình (10%, 200 ms, ±3%/khung, nợ ±20%)', HAND_ZOOM_SPAN_CHANGE === 0.1 && HAND_ZOOM_CONFIRM_MS === 200 && HAND_ZOOM_FRAME_FACTOR_MIN === 0.97 && HAND_ZOOM_FRAME_FACTOR_MAX === 1.03 && HAND_ZOOM_DEBT_MAX === 1.2);
+  check('hằng số zoom đúng lộ trình (10%, 200 ms, ±6%/khung từ 12/12/2026 làn D, nợ ±20%)', HAND_ZOOM_SPAN_CHANGE === 0.1 && HAND_ZOOM_CONFIRM_MS === 200 && HAND_ZOOM_FRAME_FACTOR_MIN === 0.94 && HAND_ZOOM_FRAME_FACTOR_MAX === 1.06 && HAND_ZOOM_DEBT_MAX === 1.2);
 }
 
 // --- 4. Cầm 2 tay -------------------------------------------------------------

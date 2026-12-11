@@ -350,12 +350,14 @@ console.log('--- §1c: Rơi substep — dt thật, bước ≤ 0,05 s, không xu
     `${fx3.filter((f) => f.kind === 'commit-position').length} commit`,
   );
   // Tick 100 ms đầu: stepDrop là Euler bán-ẩn (cập nhật v trước, 2 substep
-  // × 50 ms): y = 0,35 − 0,49·0,05 − 0,98·0,05 = 0,2765 m. Luật cũ kẹp
-  // 0,05 s/tick chỉ mô phỏng 50 ms → y = 0,35 − 0,49·0,05 = 0,3255 m.
+  // × 50 ms). Re-baseline 11/12/2026 làn E: từ V81 vật buông từ y TÂM VẬT
+  // (heldObjectBenchPoint) = 0 + (0,35 − 0,10 offset cầm) = 0,25 m, không
+  // phải y tay 0,35 m → y = 0,25 − 0,49·0,05 − 0,98·0,05 = 0,1765 m.
+  // Luật cũ kẹp 0,05 s/tick chỉ mô phỏng 50 ms → y = 0,25 − 0,49·0,05 = 0,2255 m.
   const pos3 = app3.find('bkr1')!.transform.positionM;
   check(
-    Math.abs(pos3[1] - 0.2765) < 0.005,
-    'Substep: sau tick 100 ms đầu, y ≈ 0,2765 m (mô phỏng đủ 100 ms, không 50 ms như luật cũ 0,3255 m)',
+    Math.abs(pos3[1] - 0.1765) < 0.005,
+    'Substep: sau tick 100 ms đầu, y ≈ 0,1765 m (buông từ tâm vật 0,25 m, mô phỏng đủ 100 ms; re-baseline 11/12/2026 V81)',
     `y=${pos3[1].toFixed(4)}`,
   );
 }
@@ -706,8 +708,8 @@ console.log('--- §2: Hằng số + nối dây tĩnh ---');
   const chunkFiles = ['scripts/verify-vong44-phm.ts', 'scripts/verify-vong45-rotate-toast.ts', 'scripts/verify-vong46-tay-t1.ts'];
   const staleChunk = chunkFiles.filter((f) => fs.readFileSync(f, 'utf8').includes('1.013.993'));
   check(staleChunk.length === 0, "Không còn khóa chunk cũ '1.013.993 B' trong script", staleChunk.join(', '));
-  const freshChunk = chunkFiles.filter((f) => fs.readFileSync(f, 'utf8').includes('795.313'));
-  check(freshChunk.length === 3, "Cả 3 script khóa chunk mới '795.313 B'", `${freshChunk.length}/3`);
+  const freshChunk = chunkFiles.filter((f) => fs.readFileSync(f, 'utf8').includes('797.426'));
+  check(freshChunk.length === 3, "Cả 3 script khóa chunk mới '797.426 B'", `${freshChunk.length}/3`);
 }
 
 console.log('--- §3: Runtime — heldVisualTarget + điểm đáp ---');

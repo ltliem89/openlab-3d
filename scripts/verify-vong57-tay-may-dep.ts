@@ -38,6 +38,12 @@
  * (QĐ-35 lựa chọn A, việc của V58) — fixture ×0,8 và toán khe §2.4
  * đứng trên giả định này.
  *
+ * 12/12/2026 (lệnh user 23:03 11/12, làn A ca đêm): tay ảo còn 60%
+ * (HAND_AVATAR_SCALE_M 0,9 → 0,54, mọi hằng hình học ×0,6) + tăng chi
+ * tiết (cầu 24×18, đốt lathe đầu bo 20 mặt thay cylinder 12 mặt, vòng
+ * torus 12×40). Khóa số/geometry dưới re-baseline có chủ đích theo số
+ * mới; logic check (billboard/khe/màu/chunk) giữ nguyên.
+ *
  * Chạy: npx vite build && npx tsx scripts/verify-vong57-tay-may-dep.ts
  * (chunk §5 cần dist mới: chạy vite build trước.)
  */
@@ -48,10 +54,16 @@ import {
   HAND_AVATAR_SCALE_M,
   HAND_JOINT_GAP_M,
   HAND_JOINT_RADIUS_M,
+  HAND_JOINT_RING_RADIAL_SEGMENTS,
   HAND_JOINT_RING_RADIUS_M,
+  HAND_JOINT_RING_TUBULAR_SEGMENTS,
   HAND_JOINT_RING_TUBE_M,
+  HAND_JOINT_SPHERE_HEIGHT_SEGMENTS,
+  HAND_JOINT_SPHERE_WIDTH_SEGMENTS,
   HAND_LANDMARK_CONNECTIONS,
   HAND_SEG_MIN_LEN_M,
+  HAND_SEG_RADIAL_SEGMENTS,
+  HAND_SEG_RADIUS_M,
   handAvatarColorHex,
   handAvatarSegmentLen,
 } from '../src/hand-tracking/handMath';
@@ -77,17 +89,17 @@ const vp = fs.readFileSync('src/three-runtime/LabViewport3D.tsx', 'utf-8');
 console.log('--- §1: Toán billboard (quaternion camera → pháp tuyến vòng) ---');
 {
   // Dựng chuỗi cha thật như createHandAvatarParts: scene → group → joint
-  // (scale 0,9, chỉ position) → ring; group/joint không rotation.
+  // (scale HAND_AVATAR_SCALE_M, chỉ position) → ring; group/joint không rotation.
   const scene = new THREE.Scene();
   const group = new THREE.Group();
   group.visible = true;
   scene.add(group);
-  const jointGeo = new THREE.SphereGeometry(HAND_JOINT_RADIUS_M / HAND_AVATAR_SCALE_M, 16, 12);
+  const jointGeo = new THREE.SphereGeometry(HAND_JOINT_RADIUS_M / HAND_AVATAR_SCALE_M, HAND_JOINT_SPHERE_WIDTH_SEGMENTS, HAND_JOINT_SPHERE_HEIGHT_SEGMENTS);
   const ringGeo = new THREE.TorusGeometry(
     HAND_JOINT_RING_RADIUS_M / HAND_AVATAR_SCALE_M,
     HAND_JOINT_RING_TUBE_M / HAND_AVATAR_SCALE_M,
-    8,
-    24,
+    HAND_JOINT_RING_RADIAL_SEGMENTS,
+    HAND_JOINT_RING_TUBULAR_SEGMENTS,
   );
   const mat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
   const joints: THREE.Mesh[] = [];
@@ -245,12 +257,21 @@ console.log('--- §1: Toán billboard (quaternion camera → pháp tuyến vòng
 // ── §2: Hằng số + nối dây tĩnh ─────────────────────────────────────────────
 console.log('--- §2: Hằng số §1.1 + màu 3 trạng thái + diff = 0 ---');
 {
-  check(HAND_AVATAR_SCALE_M === 0.9, 'Hằng §1.1: HAND_AVATAR_SCALE_M = 0,9 (import thật, QĐ-35 không đổi)');
-  check(HAND_JOINT_RADIUS_M === 0.009, 'Hằng §1.1: HAND_JOINT_RADIUS_M = 0,009 (cầu khớp r 9 mm)');
-  check(HAND_JOINT_RING_RADIUS_M === 0.012, 'Hằng §1.1: HAND_JOINT_RING_RADIUS_M = 0,012 (vòng r 12 mm)');
-  check(HAND_JOINT_RING_TUBE_M === 0.0015, 'Hằng §1.1: HAND_JOINT_RING_TUBE_M = 0,0015 (ống vòng 1,5 mm)');
-  check(HAND_JOINT_GAP_M === 0.002, 'Hằng §1.1: HAND_JOINT_GAP_M = 0,002 (khe danh nghĩa 2 mm)');
-  check(HAND_SEG_MIN_LEN_M === 0.004, 'Hằng §1.1: HAND_SEG_MIN_LEN_M = 0,004 (thanh tối thiểu 4 mm)');
+  // 12/12/2026 re-baseline: tay 60% — mọi hằng §1.1 ×0,6 (0,9→0,54,
+  // khớp 9→5,4 mm, vòng 12→7,2 mm, ống 1,5→0,9 mm, khe 2→1,2 mm,
+  // thanh tối thiểu 4→2,4 mm) + hằng chi tiết mới.
+  check(HAND_AVATAR_SCALE_M === 0.54, 'Hằng §1.1: HAND_AVATAR_SCALE_M = 0,54 (12/12/2026: 60% của 0,9, lòng bàn tay 54,0 mm)');
+  check(HAND_JOINT_RADIUS_M === 0.0054, 'Hằng §1.1: HAND_JOINT_RADIUS_M = 0,0054 (cầu khớp r 5,4 mm)');
+  check(HAND_JOINT_RING_RADIUS_M === 0.0072, 'Hằng §1.1: HAND_JOINT_RING_RADIUS_M = 0,0072 (vòng r 7,2 mm)');
+  check(HAND_JOINT_RING_TUBE_M === 0.0009, 'Hằng §1.1: HAND_JOINT_RING_TUBE_M = 0,0009 (ống vòng 0,9 mm)');
+  check(HAND_JOINT_GAP_M === 0.0012, 'Hằng §1.1: HAND_JOINT_GAP_M = 0,0012 (khe danh nghĩa 1,2 mm)');
+  check(HAND_SEG_MIN_LEN_M === 0.0024, 'Hằng §1.1: HAND_SEG_MIN_LEN_M = 0,0024 (thanh tối thiểu 2,4 mm)');
+  check(HAND_SEG_RADIUS_M === 0.0036, 'Hằng 12/12/2026: HAND_SEG_RADIUS_M = 0,0036 (đốt r 3,6 mm, 60% của 6 mm)');
+  check(HAND_JOINT_SPHERE_WIDTH_SEGMENTS === 24 && HAND_JOINT_SPHERE_HEIGHT_SEGMENTS === 18,
+    'Chi tiết 12/12/2026: cầu khớp 24×18 segment (trước 16×12)');
+  check(HAND_SEG_RADIAL_SEGMENTS === 20, 'Chi tiết 12/12/2026: đốt lathe 20 mặt (trước cylinder 12 mặt)');
+  check(HAND_JOINT_RING_RADIAL_SEGMENTS === 12 && HAND_JOINT_RING_TUBULAR_SEGMENTS === 40,
+    'Chi tiết 12/12/2026: vòng torus 12×40 (trước 8×24)');
   check(HAND_LANDMARK_CONNECTIONS.length === 21, 'Hằng §1.1: HAND_LANDMARK_CONNECTIONS = 21 cặp MediaPipe');
   check(
     handAvatarColorHex(false, false) === 0x38bdf8,
@@ -268,12 +289,15 @@ console.log('--- §2: Hằng số §1.1 + màu 3 trạng thái + diff = 0 ---');
     new Set([handAvatarColorHex(false, false), handAvatarColorHex(false, true), handAvatarColorHex(true, true)]).size === 3,
     'Màu tay đúng 3 trạng thái phân biệt (không thêm xanh lá/màu thứ tư — Q1 chốt KHÔNG thêm xanh lá)',
   );
-  // Geometry tay ảo dùng chung: đúng 1 sphere + 1 cylinder + 1 torus cho tay.
+  // Geometry tay ảo dùng chung: đúng 1 sphere + 1 lathe + 1 torus cho tay
+  // (12/12/2026: đốt lathe đầu bo thay cylinder đầu phẳng, segment tăng).
   check(
     vp.includes('const handJointGeo = new THREE.SphereGeometry(') &&
-      vp.includes('const handSegGeo = new THREE.CylinderGeometry(0.006, 0.006, 1, 12)') &&
-      vp.includes('const handRingGeo = new THREE.TorusGeometry('),
-    'Geometry tay ảo: 3 geometry dùng chung giữ nguyên (sphere 16×12, cylinder r 6 mm 12 mặt, torus 8×24) — không geometry mới',
+      vp.includes('const handSegGeo = new THREE.LatheGeometry(') &&
+      vp.includes('HAND_SEG_RADIUS_M * r') &&
+      vp.includes('const handRingGeo = new THREE.TorusGeometry(') &&
+      !vp.includes('CylinderGeometry(0.006, 0.006, 1, 12)'),
+    'Geometry tay ảo: 3 geometry dùng chung (sphere 24×18, lathe đầu bo r 3,6 mm 20 mặt, torus 12×40) — không geometry/mesh mới',
   );
   check(
     (vp.match(/handRingGeo/g) ?? []).length === 3,
@@ -356,31 +380,32 @@ console.log('--- §2: Hằng số §1.1 + màu 3 trạng thái + diff = 0 ---');
 console.log('--- §3: Runtime fixture (tay nhỏ ×0,8, khe chụm, vòng theo khớp) ---');
 {
   // Khe đoạn ngắn nhất tay nhỏ ×0,8 (giả định Q3-A): đốt xa ngón út
-  // ~28,5 mm × 0,8 = 22,8 mm; khe thực tế = (d − segLen)/2 − r khớp.
-  const dSmall = 0.0285 * 0.8;
+  // ~28,5 mm (cỡ cũ) × 0,6 (12/12/2026) × 0,8 = 13,68 mm; khe thực tế
+  // = (d − segLen)/2 − r khớp.
+  const dSmall = 0.0285 * 0.6 * 0.8;
   const segLen = handAvatarSegmentLen(dSmall);
   const gap = (dSmall - segLen) / 2 - HAND_JOINT_RADIUS_M;
-  check(segLen === HAND_SEG_MIN_LEN_M, `Tay nhỏ ×0,8: đoạn ngắn nhất 22,8 mm → thanh kẹp tối thiểu 4 mm (hàm thật handAvatarSegmentLen = ${(segLen * 1000).toFixed(2)} mm)`);
-  check(gap > 0, `Tay nhỏ ×0,8: khe thực tế đoạn ngắn nhất > 0 (đo ${(gap * 1000).toFixed(2)} mm, toán V55 §2.4 ghi 0,38 mm)`);
-  check(approx(gap, 0.0004, 1e-9), 'Tay nhỏ ×0,8: khe = 0,40 mm theo hằng thật (22,8 mm, thanh 4 mm, r khớp 9 mm)');
+  check(segLen === HAND_SEG_MIN_LEN_M, `Tay nhỏ ×0,8: đoạn ngắn nhất 13,68 mm → thanh kẹp tối thiểu 2,4 mm (hàm thật handAvatarSegmentLen = ${(segLen * 1000).toFixed(2)} mm)`);
+  check(gap > 0, `Tay nhỏ ×0,8: khe thực tế đoạn ngắn nhất > 0 (đo ${(gap * 1000).toFixed(2)} mm)`);
+  check(approx(gap, 0.00024, 1e-9), 'Tay nhỏ ×0,8: khe = 0,24 mm theo hằng thật (13,68 mm, thanh 2,4 mm, r khớp 5,4 mm)');
   // Khe danh nghĩa ở đoạn dài: khe mỗi đầu = HAND_JOINT_GAP_M.
-  const dLong = 0.05;
+  const dLong = 0.03;
   const gapLong = (dLong - handAvatarSegmentLen(dLong)) / 2 - HAND_JOINT_RADIUS_M;
-  check(approx(gapLong, HAND_JOINT_GAP_M, 1e-12), 'Đoạn dài 50 mm: khe mỗi đầu = 2 mm danh nghĩa (hàm thật)');
-  // Vòng không nuốt ngón: mép trong vòng (12 − 1,5 = 10,5 mm) ngoài mặt
-  // cầu khớp (9 mm) và ngoài mặt đoạn ngón (r 6 mm).
+  check(approx(gapLong, HAND_JOINT_GAP_M, 1e-12), 'Đoạn dài 30 mm: khe mỗi đầu = 1,2 mm danh nghĩa (hàm thật)');
+  // Vòng không nuốt ngón: mép trong vòng (7,2 − 0,9 = 6,3 mm) ngoài mặt
+  // cầu khớp (5,4 mm) và ngoài mặt đốt ngón (r 3,6 mm).
   check(
     HAND_JOINT_RING_RADIUS_M - HAND_JOINT_RING_TUBE_M > HAND_JOINT_RADIUS_M,
-    'Vòng không nuốt khớp: mép trong vòng 10,5 mm > bán kính cầu khớp 9 mm',
+    'Vòng không nuốt khớp: mép trong vòng 6,3 mm > bán kính cầu khớp 5,4 mm',
   );
   check(
-    HAND_JOINT_RING_RADIUS_M - HAND_JOINT_RING_TUBE_M > 0.006,
-    'Vòng không nuốt ngón: mép trong vòng 10,5 mm > bán kính đoạn ngón 6 mm',
+    HAND_JOINT_RING_RADIUS_M - HAND_JOINT_RING_TUBE_M > HAND_SEG_RADIUS_M,
+    'Vòng không nuốt ngón: mép trong vòng 6,3 mm > bán kính đốt ngón 3,6 mm',
   );
 
   // Khe đầu ngón |4−8| mở→chụm bằng hình học thật: ánh xạ landmark →
-  // thế giới của poseHandAvatar (x: −(lm.x−lm9.x)×0,9; y: (lm9.y−lm.y)×0,9;
-  // z: −(lm.z−lm9.z)×0,9), lm9 tại gốc.
+  // thế giới của poseHandAvatar (x: −(lm.x−lm9.x)×0,54; y: (lm9.y−lm.y)×0,54;
+  // z: −(lm.z−lm9.z)×0,54 — 12/12/2026 tay 60%), lm9 tại gốc.
   function worldOf(lm: { x: number; y: number; z: number }, lm9: { x: number; y: number; z: number }) {
     return new THREE.Vector3(
       -(lm.x - lm9.x) * HAND_AVATAR_SCALE_M,
@@ -389,16 +414,16 @@ console.log('--- §3: Runtime fixture (tay nhỏ ×0,8, khe chụm, vòng theo k
     );
   }
   const lm9 = { x: 0.5, y: 0.5, z: 0 };
-  const openHalf = 0.1099 / HAND_AVATAR_SCALE_M / 2;
-  const pinchHalf = 0.018 / HAND_AVATAR_SCALE_M / 2;
+  const openHalf = 0.06594 / HAND_AVATAR_SCALE_M / 2;
+  const pinchHalf = 0.0108 / HAND_AVATAR_SCALE_M / 2;
   const openDist = worldOf({ x: 0.5 - openHalf, y: 0.4, z: 0 }, lm9).distanceTo(
     worldOf({ x: 0.5 + openHalf, y: 0.4, z: 0 }, lm9),
   );
   const pinchDist = worldOf({ x: 0.5 - pinchHalf, y: 0.4, z: 0 }, lm9).distanceTo(
     worldOf({ x: 0.5 + pinchHalf, y: 0.4, z: 0 }, lm9),
   );
-  check(approx(openDist, 0.1099, 1e-9), `Chụm đọc được khi tắt màu: khe |4−8| mở = ${(openDist * 1000).toFixed(1)} mm (hình học thật, mốc V55 109,9 mm)`);
-  check(approx(pinchDist, 0.018, 1e-9), `Khe |4−8| chụm = ${(pinchDist * 1000).toFixed(1)} mm (mốc V55 18,0 mm)`);
+  check(approx(openDist, 0.06594, 1e-9), `Chụm đọc được khi tắt màu: khe |4−8| mở = ${(openDist * 1000).toFixed(1)} mm (hình học thật, mốc V55 109,9 mm × 0,6)`);
+  check(approx(pinchDist, 0.0108, 1e-9), `Khe |4−8| chụm = ${(pinchDist * 1000).toFixed(1)} mm (mốc V55 18,0 mm × 0,6)`);
   check(
     (openDist - pinchDist) * 1000 >= 25,
     `Chênh khe mở→chụm = ${((openDist - pinchDist) * 1000).toFixed(1)} mm ≥ 25 mm (đọc được bằng hình dạng khi tắt màu)`,
@@ -414,12 +439,12 @@ console.log('--- §3: Runtime fixture (tay nhỏ ×0,8, khe chụm, vòng theo k
   const scene = new THREE.Scene();
   const group = new THREE.Group();
   scene.add(group);
-  const jGeo = new THREE.SphereGeometry(HAND_JOINT_RADIUS_M / HAND_AVATAR_SCALE_M, 16, 12);
+  const jGeo = new THREE.SphereGeometry(HAND_JOINT_RADIUS_M / HAND_AVATAR_SCALE_M, HAND_JOINT_SPHERE_WIDTH_SEGMENTS, HAND_JOINT_SPHERE_HEIGHT_SEGMENTS);
   const rGeo = new THREE.TorusGeometry(
     HAND_JOINT_RING_RADIUS_M / HAND_AVATAR_SCALE_M,
     HAND_JOINT_RING_TUBE_M / HAND_AVATAR_SCALE_M,
-    8,
-    24,
+    HAND_JOINT_RING_RADIAL_SEGMENTS,
+    HAND_JOINT_RING_TUBULAR_SEGMENTS,
   );
   const m = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
   const joint = new THREE.Mesh(jGeo, m);

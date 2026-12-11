@@ -121,8 +121,8 @@ console.log('--- §1: Hằng số xoay + cổng 2 tay giữ nguyên (guard chố
   check(approx(HAND_VIEWPORT_ROTATE_EXIT, 0.06), 'EXIT = 0,06');
   check(HAND_VIEWPORT_ROTATE_CONFIRM_MS === 200, 'CONFIRM_MS = 200 ms');
   check(HAND_VIEWPORT_ROTATE_STOP_MS === 100, 'STOP_MS = 100 ms');
-  check(HAND_VIEWPORT_ROTATE_K_DEG_PER_S === 150, 'K = 150°/s (gain giữ nguyên)');
-  check(HAND_VIEWPORT_ROTATE_MAX_DEG_PER_S === 60, 'MAX_DEG_PER_S = 60°/s');
+  check(HAND_VIEWPORT_ROTATE_K_DEG_PER_S === 300, 'K = 300°/s (12/12/2026 làn D: gấp đôi gain quay)');
+  check(HAND_VIEWPORT_ROTATE_MAX_DEG_PER_S === 120, 'MAX_DEG_PER_S = 120°/s (12/12/2026 làn D)');
   check(HAND_VIEWPORT_ROTATE_MAX_DEG === 120, 'MAX_DEG = ±120°');
   check(HAND_VIEWPORT_ROTATE_SLOW_MEDIAN_MS === 50, 'SLOW_MEDIAN_MS = 50 ms (kill-switch G12 giữ nguyên — chỉ đếm)');
   check(HAND_TWO_HANDS_GATE_MEDIAN_MS === 60, 'Cổng 2 tay = 60 ms (giữ nguyên)');

@@ -438,11 +438,10 @@ console.log('--- §5: Khóa rót bước 4 + bộ đếm chuột (M0-4) ---');
   for (const f of walk(path.join(process.cwd(), 'src')).filter((f) => f.endsWith('.tsx') || f.endsWith('.ts'))) {
     for (const m of fs.readFileSync(f, 'utf8').matchAll(/data-hand-clickable="([^"]+)"/g)) allKeys.add(m[1]);
   }
-  // Lane 4 (2026-12-11): re-baseline số đếm theo code hiện tại — đếm
-  // thật toàn src/ = 52 key (M0-1: 15 + pour-to-beaker + 36 key thêm ở
-  // các vòng sau, chủ yếu nhóm neural-* của mạng thiết bị). Vẫn khóa
-  // pour-to-beaker phải có mặt; số 16 là khóa đếm cũ, không còn khớp.
-  check(allKeys.size === 52 && allKeys.has('pour-to-beaker'), 'Key data-hand-clickable phân biệt = 52 (M0-1: 15 + pour-to-beaker + 36 key vòng sau, đếm thật toàn src/)', [...allKeys].sort().join(','));
+  // Re-baseline 11/12/2026 làn E: đếm thật toàn src/ = 234 key phân biệt
+  // (52 tới V80 + 182 key làn B tay điều khiển hộp thoại). Vẫn khóa
+  // pour-to-beaker phải có mặt.
+  check(allKeys.size === 234 && allKeys.has('pour-to-beaker'), 'Key data-hand-clickable phân biệt = 234 (52 tới V80 + 182 làn B hộp thoại 11/12/2026, đếm thật toàn src/)', [...allKeys].sort().join(','));
 
   const app = read('src/App.tsx');
   const pourIdx = app.indexOf('const defaultPourAmt');

@@ -910,13 +910,13 @@ console.log('--- §8h: không xung đột zoom G7 / cầm 2 tay G9 (pose loại 
   // Tracker xoay không khởi động với 2 tay xòe (pose zoom).
   const rot = new TwoHandRotateTracker();
   check('tracker xoay + 2 tay xòe → idle (zoom không kích xoay)', rot.update({ bothPinching: false, psiRad: 0.5, nowMs: 0, handMissing: false }).state === 'idle');
-  // Hồi quy tracker zoom GĐ3: span +20% giữ ≥ 200 ms → zooming, kẹp ±3%/khung.
+  // Hồi quy tracker zoom GĐ3: span +20% giữ ≥ 200 ms → zooming, kẹp ±6%/khung (12/12/2026 làn D: gấp đôi trần).
   const zt = new TwoHandZoomTracker();
   check('zoom: khung đầu → intent', zt.update(0.5, true, 0).state === 'intent');
   check('zoom: span +20% lúc 100 ms → vẫn intent (chưa đủ 200 ms)', zt.update(0.6, true, 100).state === 'intent');
   check('zoom: span +20% lúc 200 ms → zooming', zt.update(0.6, true, 200).state === 'zooming');
   const zf = zt.update(0.63, true, 216);
-  check('zoom: khung sau span 0,63 → factor kẹp 1,03 (±3%/khung)', zf.state === 'zooming' && close(zf.factor, 1.03, 1e-12));
+  check('zoom: khung sau span 0,63 → factor kẹp 1,06 (±6%/khung từ 12/12/2026)', zf.state === 'zooming' && close(zf.factor, 1.06, 1e-12));
   // V50 (cửa 2): 2 tay không xòe → tha 1 khung (grace), nhỡ 2 khung liên tiếp mới idle.
   check('zoom: 2 tay không xòe 1 khung → vẫn zooming (grace V50); khung 2 → idle', zt.update(0.63, false, 300).state === 'zooming' && zt.update(0.63, false, 316).state === 'idle');
   // Đang cầm thì zoom không chạy (GĐ3) — và xoay cũng không cướp vật cầm

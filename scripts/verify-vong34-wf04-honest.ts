@@ -234,10 +234,11 @@ check("không còn 'digital-timer' trong workflow + i18n", !wfSrc.includes('digi
 check("'photogate-sensor' / 'inclined-track' nay là archetype thật của WF-04 b.2/b.3 (V76)", wfSrc.includes('photogate-sensor') && wfSrc.includes('inclined-track'), '');
 const appLines = appSrc.split('\n');
 const commitSlotLine = appLines.findIndex((l) => l.includes("case 'commit-slot':")) + 1;
-check("S-5 claim 1 SAI: case 'commit-slot' ở App.tsx:2800 (2709 sau V35; V66 thêm 91 dòng khối circuit* ở reconcile trước điểm này — doc V33 ghi đúng ở thời điểm V33, không sửa)", commitSlotLine === 2800, `got ${commitSlotLine}`);
+// Re-baseline 11/12/2026 làn E ca đêm: địa chỉ chuẩn App dời theo làn A/B/C/D (commit-slot :2832, reconcile kệ :1812).
+check("S-5 claim 1 SAI: case 'commit-slot' ở App.tsx:2832 (re-baseline 11/12/2026 làn E; doc V33 ghi đúng ở thời điểm V33, không sửa)", commitSlotLine === 2832, `got ${commitSlotLine}`);
 check('S-5 claim 2 ĐÚNG: handSession.ts không còn App.tsx:1796 (V66 dời +64)', !handSessionSrc.includes('App.tsx:1796'), '');
-check('S-5 claim 2 ĐÚNG: handSession.ts ghi App.tsx:1797', handSessionSrc.includes('App.tsx:1797'), '');
-check("App.tsx:1797 đúng là dòng `if (...attachmentSlot === 'shelf')` của reconcile kệ", appLines[1796].includes("if (inst.instanceState.attachmentSlot === 'shelf')"), appLines[1796]);
+check('S-5 claim 2 ĐÚNG: handSession.ts ghi App.tsx:1812 (re-baseline 11/12/2026)', handSessionSrc.includes('App.tsx:1812'), '');
+check("App.tsx:1812 đúng là dòng `if (...attachmentSlot === 'shelf')` của reconcile kệ", appLines[1811].includes("if (inst.instanceState.attachmentSlot === 'shelf')"), appLines[1811]);
 
 // ---------------------------------------------------------------- §7 hồi quy
 console.log('\n--- §7 Hồi quy: V15 / V32 / V33 / i18n ---');

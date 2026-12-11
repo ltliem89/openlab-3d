@@ -451,13 +451,12 @@ console.log('--- §5: Khóa tĩnh (đọc source) ---');
   check('handSession.ts không gọi requestAnimationFrame/cancelAnimationFrame', !hsCode.includes('requestAnimationFrame') && !hsCode.includes('cancelAnimationFrame'));
   check("App.tsx tickHandDrop: dừng khi map drops rỗng (Object.keys(s.drops).length === 0)", appSrc.includes('if (Object.keys(s.drops).length === 0) {'));
   check('App.tsx: comment tickHandDrop ghi V36 sửa KT-02', appSrc.includes('Vòng 36') && appSrc.includes('grab xóa drop'));
-  // Range reconcile kệ hiện hành 1800–1830 (V66 dời +64; re-baseline
-  // 11/12/2026 V81: import heldObjectBenchPoint +4 dòng, verdict tại tâm
-  // vật +17 dòng nữa trước commit-slot) (đọc tới dấu } đóng).
-  check('App.tsx: comment nhánh kệ ở :1800', appLines[1799]?.includes("Khu trưng bày 1 tầng nâng cao") ?? false, `dòng 1800=${appLines[1799]?.trim()}`);
-  check("App.tsx: if shelf ở :1801", appLines[1800]?.includes("if (inst.instanceState.attachmentSlot === 'shelf') {") ?? false, `dòng 1801=${appLines[1800]?.trim()}`);
-  check('App.tsx: } đóng nhánh kệ ở :1830', (appLines[1829]?.trim() ?? '') === '}', `dòng 1830=${appLines[1829]?.trim()}`);
-  check("App.tsx: case 'commit-slot' ở :2821", appLines[2820]?.includes("case 'commit-slot':") ?? false, `dòng 2821=${appLines[2820]?.trim()}`);
+  // Range reconcile kệ hiện hành 1811–1841 (re-baseline 11/12/2026 làn E
+  // ca đêm sau làn A/B/C/D: +11 dòng trước nhánh kệ so khóa V81) (đọc tới } đóng).
+  check('App.tsx: comment nhánh kệ ở :1811', appLines[1810]?.includes("Khu trưng bày 1 tầng nâng cao") ?? false, `dòng 1811=${appLines[1810]?.trim()}`);
+  check("App.tsx: if shelf ở :1812", appLines[1811]?.includes("if (inst.instanceState.attachmentSlot === 'shelf') {") ?? false, `dòng 1812=${appLines[1811]?.trim()}`);
+  check('App.tsx: } đóng nhánh kệ ở :1841', (appLines[1840]?.trim() ?? '') === '}', `dòng 1841=${appLines[1840]?.trim()}`);
+  check("App.tsx: case 'commit-slot' ở :2832", appLines[2831]?.includes("case 'commit-slot':") ?? false, `dòng 2832=${appLines[2831]?.trim()}`);
   check("App.tsx: nhánh reconcile kệ chỉ kích hoạt khi attachmentSlot === 'shelf'", appSrc.includes("if (inst.instanceState.attachmentSlot === 'shelf') {"));
 }
 
