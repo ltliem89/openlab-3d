@@ -381,8 +381,17 @@ export const HAND_RELEASE_CONFIRM_MS = 100;
  *  tục bị reset mãi → máy ý định kẹt 'dragging', vật treo theo tay. Bộ đếm
  *  chịu nhiễu: khung ratio tụt về 0,30–0,35 không reset, chỉ chụm lại
  *  thật (≤ 0,30) quá HAND_FORCE_RELEASE_RESET_MS mới hủy. */
-export const HAND_FORCE_RELEASE_RATIO = 0.35;
-export const HAND_FORCE_RELEASE_MS = 200;
+export const HAND_FORCE_RELEASE_RATIO = 0.32;
+export const HAND_FORCE_RELEASE_MS = 150;
+/** 12/12/2026 (user 05:23: vẫn chưa rớt ngay vị trí buông): buông theo
+ *  POSE mở — đang cầm mà pose là bàn tay mở/xòe ngón giữ ~100 ms thì
+ *  buông ngay, không phụ thuộc ratio chụm (tay xòe hướng camera ratio
+ *  cái–trỏ vẫn có thể < 0,30 nên mọi ngưỡng ratio đều hụt). */
+export const HAND_OPEN_POSE_RELEASE_MS = 100;
+/** Chốt cuối ở panel: đang cầm mà tay dẫn hết pose cầm (không chụm,
+ *  không nắm, kể cả mất tay) tích lũy ròng ≥ 300 ms → tự rơi tại vị
+ *  trí buông, bất kể máy ý định/tracker 2 tay/anchor-hold đang giữ. */
+export const HAND_NO_GRAB_POSE_DROP_MS = 300;
 export const HAND_FORCE_RELEASE_RESET_MS = 80;
 /** Nắm tay (G4) giữ liên tục 100 ms trong lúc đang cầm mới tính là đặt xuống nhẹ. */
 export const HAND_FIST_CONFIRM_MS = 100;
@@ -1186,6 +1195,7 @@ export class HandIntentMachine {
   private releaseConfirmSinceMs = 0;
   private forceReleaseSinceMs = 0;
   private forceReleaseLastClearMs = 0;
+  private openPoseSinceMs = 0;
   private fistConfirmSinceMs = 0;
   private fistLastSeenMs = 0;
   private lostSinceMs = 0;
@@ -1312,6 +1322,15 @@ export class HandIntentMachine {
         this.forceReleaseSinceMs !== 0 &&
         clearOpen &&
         nowMs - this.forceReleaseSinceMs >= HAND_FORCE_RELEASE_MS;
+      // Pose mở thắng ratio: xòe ngón bền ~100 ms → buông ngay.
+      if (input.pose === 'open') {
+        if (this.openPoseSinceMs === 0) this.openPoseSinceMs = nowMs;
+      } else {
+        this.openPoseSinceMs = 0;
+      }
+      const openPoseRelease =
+        this.openPoseSinceMs !== 0 &&
+        nowMs - this.openPoseSinceMs >= HAND_OPEN_POSE_RELEASE_MS;
       if (effectiveRatio > PINCH_OFF_RATIO) {
         if (this.releaseConfirmSinceMs === 0) {
           this.releaseConfirmSinceMs = nowMs;
@@ -1322,7 +1341,7 @@ export class HandIntentMachine {
       const confirmedRelease =
         this.releaseConfirmSinceMs !== 0 &&
         nowMs - this.releaseConfirmSinceMs >= HAND_RELEASE_CONFIRM_MS;
-      if (forceRelease || confirmedRelease) {
+      if (forceRelease || confirmedRelease || openPoseRelease) {
         // G9: sau khi đã grab thì buông LUÔN là 'release', không bao giờ
         // là 'tap' — nhánh 'tap' cũ đo từ lúc bắt đầu buông nên chụm
         // ngắn + đứng yên bị phát thành 'tap' mà không xóa grab/holding.
@@ -1342,6 +1361,7 @@ export class HandIntentMachine {
     this.releaseConfirmSinceMs = 0;
     this.forceReleaseSinceMs = 0;
     this.forceReleaseLastClearMs = 0;
+    this.openPoseSinceMs = 0;
     this.fistConfirmSinceMs = 0;
     this.fistLastSeenMs = 0;
     this.lostSinceMs = 0;
@@ -1352,6 +1372,65 @@ export class HandIntentMachine {
     this.pinch.reset();
     this.state = 'idle';
     this.lastPoint = null;
+  }
+}
+
+
+/**
+ * Chốt cuối buông vật ở panel (12/12/2026, user 05:23–05:24: buông tay
+ * vật vẫn lệch/lơ lửng sau 2 lần sửa ngưỡng ratio). Thuần, panel gọi mỗi
+ * khung khi đang cầm — phủ MỌI đường cầm (pinch drag, fist, anchor-hold,
+ * two-hand, shelf-fetch, con trỏ) vì nó đứng ngoài máy ý định và tracker
+ * 2 tay: tay dẫn mở pose bền ~100 ms → rơi; tay dẫn hết pose cầm (không
+ * chụm, không nắm, mất tay) tích lũy ròng ≥ 300 ms → rơi. Tích lũy ròng
+ * (khung có pose cầm trừ dần) chống rơi nhầm khi pose flicker 50%.
+ * Panel phát 'release' vận tốc 0 tại điểm tay dẫn → drop session rơi
+ * thẳng đứng tại XZ buông xuống mặt đỡ/khớp đo bên dưới.
+ */
+export class HandReleaseFailsafe {
+  private openSinceMs = 0;
+  private noGrabAccumMs = 0;
+  private lastMs = 0;
+
+  update(input: {
+    holding: boolean;
+    /** Tay dẫn pose mở/xòe ngón (pose 'open' hoặc ≥4/5 ngón duỗi). */
+    openHand: boolean;
+    /** Tay dẫn còn pose cầm: chụm cầm thật hoặc nắm đấm. */
+    grabPose: boolean;
+    nowMs: number;
+  }): boolean {
+    if (!input.holding) {
+      this.reset();
+      return false;
+    }
+    const dtMs = this.lastMs === 0 ? 0 : Math.max(0, Math.min(100, input.nowMs - this.lastMs));
+    this.lastMs = input.nowMs;
+    if (input.openHand && !input.grabPose) {
+      if (this.openSinceMs === 0) this.openSinceMs = input.nowMs;
+      if (input.nowMs - this.openSinceMs >= HAND_OPEN_POSE_RELEASE_MS) {
+        this.reset();
+        return true;
+      }
+    } else {
+      this.openSinceMs = 0;
+    }
+    if (input.grabPose) {
+      this.noGrabAccumMs = Math.max(0, this.noGrabAccumMs - dtMs);
+    } else {
+      this.noGrabAccumMs += dtMs;
+      if (this.noGrabAccumMs >= HAND_NO_GRAB_POSE_DROP_MS) {
+        this.reset();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  reset(): void {
+    this.openSinceMs = 0;
+    this.noGrabAccumMs = 0;
+    this.lastMs = 0;
   }
 }
 

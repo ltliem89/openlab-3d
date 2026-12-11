@@ -65,6 +65,7 @@ import {
   HAND_CALIBRATION_FRAMES,
   HAND_LANDMARK_CONNECTIONS,
   HandIntentMachine,
+  HandReleaseFailsafe,
   HandVelocityTracker,
   handAvatarSpreadScale,
   handOpenness01,
@@ -578,6 +579,9 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     // GĐ3: cầm 2 tay + zoom — tracker thuần (xem handMath).
     zoom: new TwoHandZoomTracker(),
     grab2: new TwoHandGrabTracker(),
+    // Chốt cuối buông vật (12/12/2026): tay dẫn mở pose / hết pose cầm
+    // → rơi tại vị trí buông, phủ mọi đường cầm kể cả anchor-hold.
+    releaseFailsafe: new HandReleaseFailsafe(),
     grabMode: 'single' as TwoHandGrabMode,
     zooming: false,
     // Vòng 30b (GĐ5b, G8): xoay 2 tay — tracker thuần per hand-pair
@@ -738,6 +742,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       st.holding = false;
       st.guideSlot = null;
       st.grab2.reset();
+      st.releaseFailsafe.reset();
       st.grabMode = 'single';
       st.velocity.reset();
       // Vòng 50 (C5): hết lần cầm → lần cầm sau được gợi ý lại 1 lần.
@@ -2282,6 +2287,43 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 { x: 0, z: 0, heightM: 0 };
               emitHandEvent({ type: 'release', point: p, velocity: { x: 0, y: 0, z: 0 } });
               endHold();
+            }
+
+            // Chốt cuối buông vật (12/12/2026, user 05:23: buông tay vật
+            // vẫn lệch/lơ lửng): đứng ngoài máy ý định + tracker 2 tay —
+            // tay dẫn mở pose bền ~100 ms hoặc hết pose cầm tích lũy
+            // 300 ms thì phát 'release' vận tốc 0 tại điểm tay dẫn, vật
+            // rơi thẳng đứng tại XZ buông. Phủ pinch/fist/anchor-hold/
+            // two-hand/shelf-fetch: anchor tay kia nắm cũng không giữ nữa
+            // khi tay dẫn đã mở (đúng yêu cầu rớt ngay vị trí buông).
+            if (st.holding) {
+              const guidePose: FingerPose =
+                st.guideSlot === 'A' ? poseA : st.guideSlot === 'B' ? poseB : 'other';
+              const failsafeDrop = st.releaseFailsafe.update({
+                holding: true,
+                openHand:
+                  !!guideLm && (guidePose === 'open' || isZoomOpenPose(guideLm)),
+                grabPose:
+                  !!guideLm && (isGrabPinch(guideLm) || guidePose === 'fist'),
+                nowMs,
+              });
+              if (failsafeDrop) {
+                const p =
+                  (st.guideSlot === 'A' ? pointA : st.guideSlot === 'B' ? pointB : null) ??
+                  (st.guideSlot === 'A' ? st.slotA.lastPoint : st.slotB.lastPoint) ??
+                  { x: 0, z: 0, heightM: 0 };
+                emitHandEvent({ type: 'release', point: p, velocity: { x: 0, y: 0, z: 0 } });
+                st.slotA.intent.reset();
+                st.slotB.intent.reset();
+                endHold();
+              }
+            } else {
+              st.releaseFailsafe.update({
+                holding: false,
+                openHand: false,
+                grabPose: false,
+                nowMs,
+              });
             }
 
             // Vận tốc tay theo điểm tay DẪN khi đang cầm, tay chính khi chưa cầm.

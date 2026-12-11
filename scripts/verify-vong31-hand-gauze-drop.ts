@@ -504,7 +504,7 @@ console.log('--- §5: khóa tĩnh — App nối đúng verdict lưới, không �
   );
   check(
     'vòng rơi tích phân tới cao độ dock chung (dockY), không riêng redockDockY (V52: substep — y/vy theo vòng lặp, subDt ≤ 0,05 s)',
-    hsSrc.includes('stepDrop(y - drop.dockY, vy, subDt, ctx.gravityMps2)') && hsSrc.includes('y = res.y + drop.dockY;'),
+    hsSrc.includes('stepDrop(y - drop.dockY, vy, subDt, dropGravity)') && hsSrc.includes('y = res.y + drop.dockY;'),
   );
   check(
     'tâm rơi có verdict lưới: handGauze?.pos[0] / pos[2] trong dockCentre',

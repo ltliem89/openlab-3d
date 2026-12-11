@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import type { SceneInstance } from '../src/domain/types';
 import { MOCK_EQUIPMENT_ASSETS } from '../src/data/catalogAssets';
 import { checkHandRedock } from '../src/hand-tracking/handRedockCheck';
-import { HandIntentMachine, TwoHandGrabTracker } from '../src/hand-tracking/handMath';
+import { HandIntentMachine, HandReleaseFailsafe, TwoHandGrabTracker } from '../src/hand-tracking/handMath';
 import type { FingerPose } from '../src/hand-tracking/handMath';
 import {
   applyHandEvent,
@@ -409,6 +409,84 @@ console.log('--- §8: tay kia nắm sẵn trong khung không cướp quyền bu�
     `mode=${deliberate.mode}`,
   );
 }
+
+console.log('--- §9: buông theo POSE mở + ratio hạ thấp (user 05:23: vẫn chưa rớt ngay vị trí buông) ---');
+{
+  const pt = { x: 0, z: 0.1, heightM: 0.25 };
+  const runPose = (ratio: number, pose: FingerPose, frames: number) => {
+    const m = new HandIntentMachine();
+    const emits: string[] = [];
+    let t = 0;
+    const feed = (r: number, p: FingerPose) => {
+      const out = m.update({ hasHand: true, pose: p, pinchRatio: r, grabPinch: r < 0.3 && p !== 'fist', point: pt, nowMs: t });
+      emits.push(...out.emits.map((e) => e.type));
+      t += 33;
+    };
+    for (let i = 0; i < 8; i++) feed(0.2, 'other');
+    for (let i = 0; i < frames; i++) feed(ratio, pose);
+    return { emits, state: m.current };
+  };
+  // Pose mở xòe ngón nhưng ratio vẫn 0,28 (ngón cái gần ngón trỏ khi xòe
+  // hướng camera) — ratio không bao giờ qua ngưỡng, pose phải thắng.
+  const openPose = runPose(0.28, 'open', 10);
+  check('pose mở xòe ngón, ratio 0,28 → buông ≤ ~330 ms', openPose.emits.includes('release') && openPose.state !== 'dragging', `emits=${openPose.emits.join(',')}`);
+  // Mở nhẹ ratio 0,33 giữ bền → buông (ngưỡng hạ mạnh).
+  const lightOpen = runPose(0.33, 'other', 15);
+  check('mở nhẹ ratio 0,33 bền → buông', lightOpen.emits.includes('release'), `emits=${lightOpen.emits.join(',')}`);
+  // Chụm chặt thật vẫn giữ.
+  const tight = runPose(0.2, 'other', 30);
+  check('chụm chặt 0,20 → không buông nhầm (§9)', !tight.emits.includes('release') && tight.state === 'dragging');
+}
+
+console.log('--- §10: chốt cuối panel — mọi đường cầm, tay hết pose cầm là rơi ---');
+{
+  type F = { openHand: boolean; grabPose: boolean };
+  const runFs = (frames: F[], holding = true) => {
+    const fs = new HandReleaseFailsafe();
+    let dropAt: number | null = null;
+    frames.forEach((f, i) => {
+      if (fs.update({ holding, openHand: f.openHand, grabPose: f.grabPose, nowMs: i * 33 }) && dropAt === null) dropAt = i * 33;
+    });
+    return dropAt;
+  };
+  const repF = (n: number, f: F): F[] => Array.from({ length: n }, () => ({ ...f }));
+  check('tay dẫn mở pose (kể cả anchor-hold/tay kia nắm) → rơi ≤ 200 ms', (runFs(repF(10, { openHand: true, grabPose: false })) ?? 9999) <= 200);
+  check('hết pose cầm (other, không chụm/nắm) → rơi ≤ 400 ms', (runFs(repF(20, { openHand: false, grabPose: false })) ?? 9999) <= 400);
+  check('mất tay dẫn (không pose cầm) → rơi ≤ 400 ms', (runFs(repF(20, { openHand: false, grabPose: false })) ?? 9999) <= 400);
+  check('đang chụm cầm thật → không rơi nhầm', runFs(repF(60, { openHand: false, grabPose: true })) === null);
+  check('đang nắm giữ (fist) → không rơi nhầm', runFs(repF(60, { openHand: false, grabPose: true })) === null);
+  check('không cầm vật → chốt cuối không phát rơi', runFs(repF(20, { openHand: true, grabPose: false }), false) === null);
+  // Flicker pose cầm/không cầm 50% kéo dài: tích lũy ròng không tới ngưỡng
+  // (chống rơi nhầm) — nhưng mở pose bền thì rơi ở check đầu.
+  const flicker: F[] = [];
+  for (let i = 0; i < 60; i++) flicker.push({ openHand: false, grabPose: i % 2 === 0 });
+  check('flicker pose cầm 50% → không rơi nhầm', runFs(flicker) === null);
+}
+
+console.log('--- §11: rơi thẳng đứng tại XZ buông, không lái/damp lệch (user 05:24) ---');
+{
+  const collect = (instances: SceneInstance[], velocity: { x: number; y: number; z: number }) => {
+    const grab = applyHandEvent(createHandSessionState(), { type: 'grab', point: { x: 0, z: 0.1, heightM: 0.05 } }, mkCtx(instances, 1000));
+    const rel = applyHandEvent(grab.state, { type: 'release', point: { x: 0, z: 0.1, heightM: 0.3 }, velocity }, mkCtx(instances, 1100));
+    let st = rel.state;
+    const positions: [number, number, number][] = [];
+    for (let t = 1100; t < 1100 + 10000 && Object.keys(st.drops).length > 0; t += 16) {
+      const step = stepHandDrop(st, mkCtx(instances, t));
+      st = step.state;
+      for (const e of step.effects as Fx[]) if (e.kind === 'commit-position' && e.positionM) positions.push(e.positionM);
+    }
+    return positions;
+  };
+  const mid = collect([mkInst('bkr', BKR, [0, 0, 0.1])], { x: 1.2, y: 0.5, z: -0.8 });
+  check('buông giữa bàn, vận tốc ngang lớn → mọi tick cùng XZ buông, đáp y=0',
+    mid.length > 3 && mid.every((p) => close(p[0], 0, 1e-9) && close(p[2], 0.1, 1e-9)) && close(mid[mid.length - 1][1], 0, 1e-9),
+    `n=${mid.length} first=${mid[0]} last=${mid[mid.length - 1]}`);
+  const overlap = collect([mkInst('bkr', BKR, [0, 0, 0.1]), mkInst('bkr2', BKR, [0.02, 0, 0.1])], { x: 0, y: 0, z: 0 });
+  check('buông chồng vật khác → vẫn đáp tại XZ buông, không lái R10 lệch',
+    overlap.length > 3 && overlap.every((p) => close(p[0], 0, 1e-9) && close(p[2], 0.1, 1e-9)),
+    `last=${overlap[overlap.length - 1]}`);
+}
+
 
 console.log(`\nBuông vật rơi 12/12: ${passed} PASS / ${failed} FAIL`);
 if (failed > 0) process.exit(1);

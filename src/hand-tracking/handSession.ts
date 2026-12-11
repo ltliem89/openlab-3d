@@ -77,7 +77,6 @@ import {
   SHELF_ZONE_X_MAX_M,
   SHELF_ZONE_Z_M,
   pullDistanceFromAnchor,
-  releaseDrift,
   SHELF_Y_M,
   SHELF_Z_M,
   stepDrop,
@@ -726,7 +725,12 @@ function createHandDropSession(
   point: BenchPoint,
   velocity: HandVelocity,
   ctx: HandSessionContext,
+  opts?: { vertical?: boolean },
 ): HandSessionDrop | null {
+  // vertical (mặc định): buông tay rơi thẳng đứng tại XZ buông.
+  // Double-tap kệ (V73) truyền vertical=false: giữ R10 tìm chỗ trống
+  // trên bàn + null khi bàn chật để báo shelfDropCrowded như cũ.
+  const vertical = opts?.vertical ?? true;
   const inst = ctx.instances.find((i) => i.instanceId === instanceId);
   if (!inst) return null;
   const releaseHeightM = Math.max(0, point.heightM);
@@ -740,15 +744,12 @@ function createHandDropSession(
   let driftX = 0;
   let driftZ = 0;
   if (!handVerdict && !handRedock) {
-    const drift = releaseDrift(
-      velocity.x,
-      velocity.z,
-      releaseHeightM,
-      velocity.y,
-      handDropGravityMps2(ctx.gravityMps2),
-    );
-    driftX = drift.driftX;
-    driftZ = drift.driftZ;
+    // 12/12/2026 (user 05:24: vật lệch rồi lơ lửng — rớt theo trọng lực
+    // TẠI VỊ TRÍ BUÔNG): không trôi quán tính ngang nữa, drift = 0; vật
+    // rơi thẳng đứng tại đúng XZ lúc buông, chỉ đáp vào khớp đo ngay
+    // bên dưới (verdict) nếu có.
+    driftX = 0;
+    driftZ = 0;
     handGauze = resolveHandGauzeDrop(
       ctx.instances,
       instanceId,
@@ -803,13 +804,20 @@ function createHandDropSession(
   }
   let handFreeLanding: [number, number] | null = null;
   if (!handVerdict && !handRedock && !handGauze && !shelfLanding && !stagingLanding) {
-    handFreeLanding = resolveHandDropLanding(
+    const r10Landing = resolveHandDropLanding(
       ctx.instances,
       instanceId,
       [point.x + driftX, point.z + driftZ],
       ctx.resolveArchetype,
       ctx.resolveFootprint,
     );
+    // Không lái R10 lệch khỏi vị trí buông: chỉ nhận chỗ đáp trong
+    // 2 cm (kẹp mép bàn), xa hơn thì đáp ngay tại XZ buông.
+    handFreeLanding = !vertical
+      ? r10Landing
+      : r10Landing && Math.hypot(r10Landing[0] - point.x, r10Landing[1] - point.z) <= 0.02
+        ? r10Landing
+        : [point.x, point.z];
   }
   // Vòng 30a: cao độ đáp khi có verdict gắn lại (miệng bình 0,016 m / đĩa
   // cân 0,068 m / móc lực kế 0,025 m); Vòng 31: verdict lưới = mặt lưới
@@ -871,9 +879,9 @@ function createHandDropSession(
   return {
     instanceId,
     y: releaseHeightM,
-    vy: velocity.y,
-    vx: velocity.x,
-    vz: velocity.z,
+    vy: Math.min(0, velocity.y),
+    vx: 0,
+    vz: 0,
     curX: point.x,
     curZ: point.z,
     lastT: ctx.nowMs,
@@ -1301,6 +1309,7 @@ export function applyHandEvent(
           { x: slotX, z: -0.35, heightM: SHELF_Y_M },
           { x: 0, y: 0, z: 0 },
           ctx,
+          { vertical: false },
         );
         if (!drop || drop.handFreeLanding === null) {
           return {

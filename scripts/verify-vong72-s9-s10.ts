@@ -169,11 +169,11 @@ const jsFiles = fs.existsSync(distAssets) ? fs.readdirSync(distAssets).filter((f
 const mainFile = jsFiles.find((f) => /^index-.*\.js$/.test(f));
 const mainSize = mainFile ? fs.statSync(path.join(distAssets, mainFile)).size : -1;
 const totalJs = jsFiles.reduce((sum, f) => sum + fs.statSync(path.join(distAssets, f)).size, 0);
-check(mainSize === 805852, 'A7 chunk chính bằng số build tươi 805.852 B (re-baseline 12/12/2026 chốt cuối sáng: sai số dụng cụ + buông vật rơi)', `đo ${mainSize}`);
+check(mainSize === 806458, 'A7 chunk chính bằng số build tươi 806.458 B (re-baseline 12/12/2026 chốt cuối sáng: sai số dụng cụ + buông vật rơi)', `đo ${mainSize}`);
 // Re-baseline 11/12/2026: dist build lại 16:03 sau sửa giao diện bản đồ
 // trong suốt + camera sát đáy, tổng JS 3.900.254 → 3.900.635 B (+381 B,
 // entry giữ nguyên 792.532 B).
-check(totalJs === 3924197, 'A7 tổng JS bằng số build tươi 3.924.197 B (re-baseline 12/12/2026 chốt cuối sáng, +1.042 B so nền 3.922.393 B trước)', `đo ${totalJs}`);
+check(totalJs === 3925351, 'A7 tổng JS bằng số build tươi 3.925.351 B (re-baseline 12/12/2026 chốt cuối sáng, +1.042 B so nền 3.922.393 B trước)', `đo ${totalJs}`);
 check(mainSize > 0 && mainSize < 1048576, 'A7 chunk chính dưới trần cứng 1.048.576 B');
 check(srcStepIds.length === 47, 'A7 ExperimentWorkflows giữ 47 bước, V72 không sửa src');
 check(readFile('src/components/modals/CurriculumMapModal.tsx').includes('workflow-select'), 'A7 F1 nút chọn bài còn nguyên');

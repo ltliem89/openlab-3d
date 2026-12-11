@@ -519,8 +519,7 @@ console.log('--- §5: khóa tĩnh — App nối đúng đường R10, dùng chun
   const count = (s: string, sub: string) => s.split(sub).length - 1;
   check('App startHandDrop gọi resolveHandDropLanding (Vòng 32: createHandDropSession trong handSession.ts)', count(hsSrc, 'resolveHandDropLanding(') === 1);
   check(
-    'App tính điểm đáp dự đoán bằng releaseDrift (quán tính buông)',
-    hsSrc.includes('releaseDrift,') && count(hsSrc, 'releaseDrift(') >= 1,
+    'Rơi thẳng đứng tại XZ buông, không trôi quán tính (12/12/2026 user 05:24)', hsSrc.includes('driftX = 0;') && hsSrc.includes('vx: 0,'),
     'import + 1 lần gọi',
   );
   check(
