@@ -216,6 +216,10 @@ export interface MinimizedModalPillProps {
   onClose: () => void;
   /** Vị trí: viewport dùng absolute, App dùng fixed. */
   className?: string;
+  /** Vòng 79: key tay cho nút mở lại (chỉ instance neural truyền). */
+  handRestoreKey?: string;
+  /** Vòng 79: key tay cho nút đóng (chỉ instance neural truyền). */
+  handCloseKey?: string;
 }
 
 /**
@@ -228,6 +232,8 @@ export function MinimizedModalPill({
   onRestore,
   onClose,
   className = 'absolute top-16 right-3 z-40',
+  handRestoreKey,
+  handCloseKey,
 }: MinimizedModalPillProps) {
   const { t } = useLanguage();
   return (
@@ -237,6 +243,7 @@ export function MinimizedModalPill({
     >
       <button
         type="button"
+        data-hand-clickable={handRestoreKey}
         onClick={onRestore}
         aria-expanded={false}
         aria-label={t('layout.modalMinimized', { title })}
@@ -247,6 +254,7 @@ export function MinimizedModalPill({
       </button>
       <button
         type="button"
+        data-hand-clickable={handCloseKey}
         onClick={onClose}
         aria-label={t('layout.restore')}
         title={t('layout.restore')}
@@ -256,6 +264,7 @@ export function MinimizedModalPill({
       </button>
       <button
         type="button"
+        data-hand-clickable={handCloseKey}
         onClick={onClose}
         aria-label={t('layout.close')}
         title={t('layout.close')}

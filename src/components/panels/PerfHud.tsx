@@ -10,6 +10,11 @@
 import { useEffect, useRef, useState } from 'react';
 // Vòng 9 (3): hiện cả thời gian tải chunk dữ liệu lần sơn đầu.
 import { handPerfStats, loadTimings, perfRenderStats } from '../../three-runtime/perfStats';
+// Vòng 62 (§2.2): bộ đếm chuột can thiệp cho M8 (đọc qua getter mỗi nhịp 1 s).
+import {
+  getMouseInterventionCount,
+  getMouseInterventionSession,
+} from '../../experiments/mouseIntervention';
 import { useLanguage } from '../../i18n/LanguageContext';
 
 export function PerfHud() {
@@ -18,6 +23,9 @@ export function PerfHud() {
   const [frameMs, setFrameMs] = useState(0);
   const [stats, setStats] = useState({ calls: 0, triangles: 0 });
   const [timings, setTimings] = useState<Record<string, number>>({});
+  // Vòng 62 (§2.2): số đếm chuột can thiệp (đọc từ module mỗi nhịp 1 s;
+  // session null = chưa bắt đầu workflow nào trong phiên → chưa hiện dòng).
+  const [mouse, setMouse] = useState({ count: 0, session: null as string | null });
   // GĐ4: số đo tay (đọc từ kho handPerfStats mỗi nhịp 1 s).
   const [hand, setHand] = useState({
     samples: 0,
@@ -49,6 +57,9 @@ export function PerfHud() {
       confirm: number;
       kill: number;
       slow: number;
+      p0: string;
+      valid: string;
+      slowFactor: string;
     } | null,
   });
   const prevRenderCountRef = useRef(perfRenderStats.renderCount);
@@ -129,8 +140,22 @@ export function PerfHud() {
                   confirm: handPerfStats.rotateDiagConfirmCount,
                   kill: handPerfStats.rotateDiagKillCount,
                   slow: handPerfStats.rotateDiagSlowFrames,
+                  // V56-fix: P₀ hồ sơ tay + valid + hệ số chậm k.
+                  p0:
+                    handPerfStats.rotateDiagProfileP0 === null
+                      ? '—'
+                      : String(Math.round(handPerfStats.rotateDiagProfileP0 * 1000) / 1000),
+                  valid: handPerfStats.rotateDiagProfileValid ? 'yes' : 'no',
+                  slowFactor: String(
+                    Math.round(handPerfStats.rotateDiagSlowFactor * 100) / 100,
+                  ),
                 }
               : null,
+        });
+        // Vòng 62 (§2.2): bộ đếm chuột can thiệp (cùng nhịp 1 s).
+        setMouse({
+          count: getMouseInterventionCount(),
+          session: getMouseInterventionSession(),
         });
         frames = 0;
         lastT = t;
@@ -178,6 +203,10 @@ export function PerfHud() {
       )}
       {/* Vòng 56 (bước 0): dòng chẩn đoán xoay khung nhìn 2 tay. */}
       {hand.rotateDiag && <div>{t('perf.handRotate', { ...hand.rotateDiag })}</div>}
+      {/* Vòng 62 (§2.2): dòng bộ đếm chuột can thiệp (chỉ hiện khi đã có phiên đo). */}
+      {mouse.session !== null && (
+        <div>{t('perf.mouse', { count: mouse.count, workflow: mouse.session })}</div>
+      )}
       {Object.keys(timings).length > 0 && (
         <div>
           {Object.entries(timings)

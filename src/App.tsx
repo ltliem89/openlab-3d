@@ -16,8 +16,8 @@ import {
   environmentRepository,
   experimentRepository,
   sceneRepository,
-  loadCatalogMeta,
-  resetCatalogMetaForRetry,
+  loadCatalogMeta, loadCatalogAssets,
+  resetCatalogMetaForRetry, resetCatalogAssetsForRetry,
 } from './repositories/CatalogRepository';
 import {
   TopNavBar,
@@ -59,13 +59,14 @@ const LabViewport3D = lazy(() =>
   })),
 );
 // Vòng 5 (B): g live từ kho môi trường cho các công thức P = m·g.
-import { getGravityMps2 } from './three-runtime/environmentStore';
+import { getEnvironmentVariable, getGravityMps2 } from './three-runtime/environmentStore';
 // Vòng 9 (1): clamp bàn theo MÉP bbox.
-import { clampToBench, rotatedHalfExtentM } from './three-runtime/benchMath';
-import type { BenchHalfExtentM } from './three-runtime/benchMath';
+import { clampToBench, rotatedHalfExtentM, SHELF_TIER2_Y_M, SHELF_Y_M, type BenchHalfExtentM } from './three-runtime/benchMath'; import { assignPopulatedShelfSlots, assignShelfSlots } from './three-runtime/shelfSlots';
 import { invalidateGauzeAttachments } from './three-runtime/gauzeSnap';
-// Vòng 16 §1 (1b): verdict thả tay vào ống đong — chỉ import TYPE (bị xóa
-// lúc biên dịch) nên không kéo code vào chunk chính.
+import { checkWf11HeatingStack } from './experiments/wf11HeatingStack'; // Vòng 62 (D-4): predicate stack đun WF-11 (module nhỏ — import TRỰC TIẾP, không qua barrel './experiments': barrel re-export engine có side-effect top-level nên Rollup kéo cả dataset 111 KB vào chunk chính, đã đo +117 KB).
+import { findBeakerDockedOnPan } from './experiments/guardHelpers'; import { getActiveWorkflowId } from './experiments/activeWorkflowStore'; // Vòng 71 (§2.2): vị ngữ dock dùng chung cho TARE stamp (module thuần, import trực tiếp như wf11HeatingStack — không qua barrel; đặt cùng dòng import kề để không lệch khóa số dòng App của script cũ). // Vòng 62 (D-1): id workflow đang chạy (mirror do engine ghi).
+import { recordMouseInterventionIfRealMouse, recordWf11TapRejection } from './experiments/mouseIntervention'; // Vòng 62 (D-2): bộ đếm chuột can thiệp cho M8. Vòng 63 (QĐ-36(f)): đếm tap châm lửa bị từ chối.
+// Vòng 16 §1 (1b): verdict thả tay vào ống đong — chỉ import TYPE (bị xóa lúc biên dịch), không kéo code vào chunk chính.
 import type { HandDropVerdictEventDetail } from './three-runtime/cylinderDropCheck';
 // Vòng 7 (A5): màn hình Home chỉ render khi studentScreen === 'home' — lazy.
 const StudentHomeView = lazy(() =>
@@ -92,8 +93,7 @@ const StudentBottomPanelsRow = lazy(() =>
     default: m.StudentBottomPanelsRow,
   })),
 );
-// Vòng 7 (A5): các màn hình/modal học sinh chỉ render theo điều kiện — lazy để
-// kéo EquipmentThumbnailSvg ra khỏi chunk chính.
+// Vòng 7 (A5): các màn hình/modal học sinh chỉ render theo điều kiện — lazy để kéo EquipmentThumbnailSvg ra khỏi chunk chính.
 const StudentKitsView = lazy(() =>
   import('./components/student/StudentModalsAndSubViews').then((m) => ({
     default: m.StudentKitsView,
@@ -180,6 +180,7 @@ import type {
   HandSessionEffect,
   HandSessionState,
 } from './hand-tracking/handSession';
+import type { HandButtonAnchor } from './hand-tracking/handButtons';
 // Vòng 30a (GĐ5a): verdict gắn lại tay — kiểu verdict viewport dispatch
 // (check chạy trong LabViewport3D, App chỉ đọc verdict qua ref).
 import type { HandRedockVerdict } from './hand-tracking/handRedockCheck';
@@ -242,6 +243,7 @@ import { labSoundEngine } from './three-runtime/LabSoundEngine';
 import {
   assemblyGraph,
   AssemblyRelationType,
+  getTerminalWorldPosition,
   LAMP_IGNITION_THRESHOLD_VOLTAGE_V,
   solveWiredCircuit,
 } from './three-runtime/AssemblySystem';
@@ -324,13 +326,12 @@ export default function App() {
   const [isTeacherCameraDisabled, setIsTeacherCameraDisabled] = useState<boolean>(() =>
     typeof window === 'undefined' ? false : isTeacherCameraDisabledFlag(window.localStorage),
   );
-  // Vòng 32 (KT-01): MỘT state phiên tay duy nhất thay 3 ref rời
-  // (handGrabRef / handRotateRef / handLastReleasedRef) — trạng thái sống
-  // trong module thuần handSession.ts, App chỉ giữ ref tới nó. Lý do:
-  // 3 ref rời + closure đọc snapshot là gốc của race xoay/cầm (nhánh move
-  // commit yaw cũ ghi đè yaw mới của nhánh rotate). Xem thiết kế
-  // INTL_VONG32_ROTATE_RACE_DESIGN.md §2.2.
+  // Vòng 32 (KT-01): MỘT state phiên tay duy nhất thay 3 ref rời (handGrabRef /
+  // handRotateRef / handLastReleasedRef) — trạng thái sống trong module thuần
+  // handSession.ts, App chỉ giữ ref tới nó (3 ref rời + closure đọc snapshot là
+  // gốc của race xoay/cầm: nhánh move commit yaw cũ ghi đè yaw mới của nhánh rotate). Xem INTL_VONG32_ROTATE_RACE_DESIGN.md §2.2.
   const handSessionRef = useRef<HandSessionState>(createHandSessionState());
+  const [handButtonAnchors, setHandButtonAnchors] = useState<HandButtonAnchor[]>([]);
   const handDropRafRef = useRef<number>(0);
   // Vòng 32: vòng rơi chạy theo map drops (nhiều vật rơi đồng thời) nên
   // vỏ rAF là MỘT vòng lặp duy nhất tick tất cả drop — cờ này tránh lên
@@ -562,10 +563,10 @@ export default function App() {
 
   // Vòng 8 (A7 phương án 1): metadata kit + thí nghiệm tải sau mount (dynamic
   // import) — bench và cảnh demo 6 vật render ngay lần sơn đầu, không chờ meta.
-  const [catalogMetaReady, setCatalogMetaReady] = useState(false);
+  const [catalogMetaReady, setCatalogMetaReady] = useState(false); const [catalogAssetsReady, setCatalogAssetsReady] = useState(false); // Vòng (b): catalog assets nạp lazy sau mount (mẫu catalogMeta Vòng 8).
   // Vòng 9 (3): lỗi tải catalogMeta — hiện banner + nút thử lại trong header
   // thí nghiệm thay vì để steps rỗng; bàn demo 6 vật vẫn dùng được.
-  const [catalogMetaError, setCatalogMetaError] = useState(false);
+  const [catalogMetaError, setCatalogMetaError] = useState(false); const [catalogAssetsError, setCatalogAssetsError] = useState(false); // Vòng (b): lỗi tải catalogAssets — banner + nút thử lại ở đầu trang.
   /**
    * Vòng 9 (5): phiên LTI đã xác thực (chỉ khi URL có ?lti=1 và cookie
    * session hợp lệ). Dùng để hiện badge "Đã kết nối LMS" ở TopNavBar và
@@ -583,24 +584,24 @@ export default function App() {
     expiresAt?: string | null;
   } | null>(null);
   const handleRetryCatalogMeta = useCallback(() => {
-    resetCatalogMetaForRetry();
-    setCatalogMetaError(false);
-    loadCatalogMeta()
-      .then(() => setCatalogMetaReady(true))
-      .catch(() => setCatalogMetaError(true));
+    resetCatalogMetaForRetry(); setCatalogMetaError(false);
+    loadCatalogMeta().then(() => setCatalogMetaReady(true)).catch(() => setCatalogMetaError(true));
+  }, []);
+  // Vòng (b): thử lại nạp catalogAssets sau lỗi tải (xóa cache promise rồi nạp lại).
+  const handleRetryCatalogAssets = useCallback(() => {
+    resetCatalogAssetsForRetry(); setCatalogAssetsError(false);
+    loadCatalogAssets().then(() => setCatalogAssetsReady(true)).catch(() => setCatalogAssetsError(true));
   }, []);
   useEffect(() => {
     let alive = true;
     loadCatalogMeta()
-      .then(() => {
-        if (alive) setCatalogMetaReady(true);
-      })
-      .catch(() => {
-        if (alive) setCatalogMetaError(true);
-      });
-    return () => {
-      alive = false;
-    };
+      .then(() => { if (alive) setCatalogMetaReady(true); })
+      .catch(() => { if (alive) setCatalogMetaError(true); });
+    // Vòng (b): nạp catalogAssets sau mount cùng nhịp catalogMeta; scene demo vẫn render đồng bộ.
+    loadCatalogAssets()
+      .then(() => { if (alive) setCatalogAssetsReady(true); })
+      .catch(() => { if (alive) setCatalogAssetsError(true); });
+    return () => { alive = false; };
   }, []);
 
   // Vòng 9 (5) + Vòng 10 (4): launch LTI redirect về /?lti=1 — kiểm tra cookie
@@ -956,7 +957,7 @@ export default function App() {
   // Repository queries (refreshes automatically when new .html modules are registered)
   const allAssets = useMemo(
     () => equipmentRepository.list(),
-    [moduleRegistryRevision],
+    [moduleRegistryRevision, catalogAssetsReady],
   );
   const assetsMap = useMemo(() => {
     const map = new Map<string, AssetDefinition>();
@@ -1073,7 +1074,7 @@ export default function App() {
       selectedCategory,
       selectedVerification,
       selectedFormat,
-      moduleRegistryRevision,
+      moduleRegistryRevision, catalogAssetsReady,
     ],
   );
 
@@ -1082,7 +1083,7 @@ export default function App() {
     () => (catalogMetaReady ? kitRepository.list() : []),
     [catalogMetaReady],
   );
-  const environments = useMemo(() => environmentRepository.list(), []);
+  const environments = useMemo(() => environmentRepository.list(), [catalogAssetsReady]);
   const experiments = useMemo(
     () => (catalogMetaReady ? experimentRepository.list() : []),
     [catalogMetaReady],
@@ -1354,7 +1355,7 @@ export default function App() {
       suggestedAssetIds: string[],
       topicLabelVi: string,
       clearActiveBench = false,
-    ) => {
+    ) => { let shelfDropped = 0;
       setScene((prev) => {
         const keptBenchInstances = clearActiveBench
           ? []
@@ -1367,12 +1368,11 @@ export default function App() {
           (id) => !benchAssetIds.has(id) && assetsMap.has(id),
         );
 
-        const slotY = 0.138;
-        const totalCount = uniqueShelfIds.length;
-        const stepX = Math.min(0.16, 1.24 / Math.max(1, totalCount));
+        const shelfAssignments = assignPopulatedShelfSlots(prev.instances, uniqueShelfIds);
+        shelfDropped = uniqueShelfIds.length - shelfAssignments.size;
 
         const shelfInstances: SceneInstance[] = uniqueShelfIds.map(
-          (assetId, idx) => {
+          (assetId, idx): SceneInstance | null => {
             const asset = assetsMap.get(assetId)!;
             const arch = asset.geometry.proceduralArchetype;
             const defaultCap =
@@ -1383,9 +1383,8 @@ export default function App() {
                   : asset.scientificProperties.capacity
                     ? asset.scientificProperties.capacity.value * 0.5
                     : undefined;
-            const slotX = Number(
-              ((idx - (totalCount - 1) / 2) * stepX).toFixed(3),
-            );
+            const assignment = shelfAssignments.get(assetId);
+            if (!assignment) return null;
             const bboxH = asset.geometry.boundingBoxM.height ?? 0.14;
             const symbolicScale = Number(
               Math.min(0.52, Math.max(0.28, 0.125 / Math.max(0.05, bboxH))).toFixed(3),
@@ -1398,7 +1397,7 @@ export default function App() {
               customLabel: asset.name.vi,
               parentZone: 'bench-main',
               transform: {
-                positionM: [slotX, slotY, -0.45],
+                positionM: [assignment.slotX, assignment.tier === 2 ? SHELF_TIER2_Y_M : SHELF_Y_M, -0.45],
                 rotationRad: [0, 0, 0],
                 displayScale: [symbolicScale, symbolicScale, symbolicScale],
               },
@@ -1407,6 +1406,7 @@ export default function App() {
               labelVisible: true,
               instanceState: {
                 attachmentSlot: 'shelf',
+                shelfSlotX: assignment.slotX, shelfTier: assignment.tier,
                 liquidLevelMl: defaultCap,
                 baseLiquidLevelMl: defaultCap,
                 measuredMassG: 0,
@@ -1432,7 +1432,7 @@ export default function App() {
               },
             };
           },
-        );
+        ).filter((i): i is SceneInstance => i !== null);
 
         return {
           ...prev,
@@ -1442,6 +1442,7 @@ export default function App() {
         };
       });
 
+      if (shelfDropped > 0) notify(translate(lang, 'layout.shelfFull'), 'info');
       notify(
         `Đã xếp bộ thiết bị gợi ý của "${topicLabelVi}" lên Kệ trưng bày — Hãy kéo từng chi tiết xuống bàn để lắp ráp hoặc bấm "⚡ Lắp bộ Thấu kính".`,
         'info',
@@ -1559,7 +1560,7 @@ export default function App() {
       const shelfItems = rawInstances.filter(
         (inst) => inst.visible && inst.instanceState.attachmentSlot === 'shelf',
       );
-      const shelfRaisedTierLocalY = 0.138;
+      const shelfSlotMap = assignShelfSlots(shelfItems); // V73 D-1: đóng băng slot theo claim shelfSlotX/shelfTier
 
       // Pre-scan active workbench Optical Bench components (Hình 8.12 SGK KHTN 9)
       const activeBenchItem = (archTarget: string) =>
@@ -1595,6 +1596,69 @@ export default function App() {
       const isLampLit = hasPsuOnBench
         ? wiredState.lampVoltageV >= LAMP_IGNITION_THRESHOLD_VOLTAGE_V && isLampSwitchOn
         : isLampSwitchOn;
+
+      // Vòng 66 (C2, QĐ-29): ghi trạng thái mạch thật (luật A) vào
+      // instanceState để inspector/solver phụ đọc cùng một sự thật thay vì
+      // tự suy từ công tắc. Độ sáng tương đối dùng cùng kẹp 0,08..1,0 như
+      // CircuitSolver (voltageAtLampV / 12). Không PSU: đèn sáng theo công
+      // tắc là trạng thái lỗi có chủ đích (detectLampNoPower) nên độ sáng
+      // = 1 khi sáng nhưng circuitIsClosed vẫn false (sáng theo công tắc
+      // không phải mạch kín).
+      const circuitRelativeIllumination = isLampLit
+        ? hasPsuOnBench
+          ? Math.min(1.0, Math.max(0.08, wiredState.lampVoltageV / 12.0))
+          : 1
+        : 0;
+      // Dòng mạch chính; vòng đèn WF-05 (K-loop) kín mà backbone hở thì
+      // lấy dòng nhánh bóng lớn nhất (mạch nối tiếp: mọi nhánh cùng I).
+      const circuitCurrentA = wiredState.isCircuitClosed
+        ? wiredState.currentA
+        : wiredState.lampLoopClosed
+          ? Math.max(0, ...Object.values(wiredState.branches).map((b) => b.currentA))
+          : 0;
+      const circuitPsuOn = optPsu?.instanceState.isPoweredOn === true;
+      // Khoảng cách dây đèn: độ dài dây dài nhất chạm cọc đèn (cùng cách
+      // đo cọc-đến-cọc của solver — một nguồn số); chưa có dây đèn thì
+      // khoảng cách tâm PSU↔đèn; thiếu cặp PSU–đèn thì -1.
+      const circuitCableDistanceM = (() => {
+        if (!optLamp) return -1;
+        const lampArch =
+          assetsMap.get(optLamp.assetId)?.geometry.proceduralArchetype ?? '';
+        const lampPos = getTerminalWorldPosition(optLamp, 'pos', lampArch);
+        const lampNeg = getTerminalWorldPosition(optLamp, 'neg', lampArch);
+        let maxLampWireM = -1;
+        for (const w of circuitWiresRef.current) {
+          const touchesLamp =
+            (w.from.instanceId === optLamp.instanceId &&
+              (w.from.terminalId === 'pos' || w.from.terminalId === 'neg')) ||
+            (w.to.instanceId === optLamp.instanceId &&
+              (w.to.terminalId === 'pos' || w.to.terminalId === 'neg'));
+          if (!touchesLamp) continue;
+          const fromInst = rawInstances.find((i) => i.instanceId === w.from.instanceId);
+          const toInst = rawInstances.find((i) => i.instanceId === w.to.instanceId);
+          if (!fromInst || !toInst) continue;
+          const pa = getTerminalWorldPosition(
+            fromInst,
+            w.from.terminalId,
+            assetsMap.get(fromInst.assetId)?.geometry.proceduralArchetype,
+          );
+          const pb = getTerminalWorldPosition(
+            toInst,
+            w.to.terminalId,
+            assetsMap.get(toInst.assetId)?.geometry.proceduralArchetype,
+          );
+          if (!pa || !pb) continue;
+          const len = Math.hypot(pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]);
+          if (len > maxLampWireM) maxLampWireM = len;
+        }
+        if (maxLampWireM >= 0) return maxLampWireM;
+        if (optPsu && lampPos && lampNeg) {
+          const [px, py, pz] = optPsu.transform.positionM;
+          const [lx, ly, lz] = optLamp.transform.positionM;
+          return Math.hypot(px - lx, py - ly, pz - lz);
+        }
+        return -1;
+      })();
       const psuVoltageSettingV =
         typeof optPsu?.instanceState.voltageStepV === 'number' && optPsu.instanceState.voltageStepV > 0
           ? optPsu.instanceState.voltageStepV
@@ -1731,16 +1795,14 @@ export default function App() {
 
         // 0. Nếu thiết bị đang nằm trong Khu trưng bày 1 tầng nâng cao ('shelf'), tự động xếp gọn trên tầng 1 (Y = 0.138m) sát mép sau bàn (Z = -0.450m)
         if (inst.instanceState.attachmentSlot === 'shelf') {
-          const inShelfIdx = Math.max(
-            0,
-            shelfItems.findIndex((s) => s.instanceId === inst.instanceId),
-          );
-          const shelfCount = shelfItems.length;
-          const stepX = Math.min(0.16, 1.24 / Math.max(1, shelfCount));
-          const slotX = Number(
-            ((inShelfIdx - (shelfCount - 1) / 2) * stepX).toFixed(3),
-          );
-          const slotY = shelfRaisedTierLocalY;
+          // Vòng 73 (D-1): đọc ô đóng băng từ shelfSlotMap (lưới 8 ô +
+          // tầng 2 kho tràn); vắng mặt = overflow (>16 vật, save cũ)
+          // → giữ nguyên transform vật đó, không dời vật có ô. Ghi
+          // shelfSlotX/shelfTier để lượt reconcile sau tôn trọng claim.
+          const shelfSlot = shelfSlotMap.get(inst.instanceId);
+          if (!shelfSlot) return inst;
+          const slotX = shelfSlot.slotX;
+          const slotY = shelfSlot.tier === 2 ? SHELF_TIER2_Y_M : SHELF_Y_M;
           const bboxH = instAsset?.geometry.boundingBoxM.height ?? 0.14;
           const symbolicScale = Number(
             Math.min(0.52, Math.max(0.28, 0.125 / Math.max(0.05, bboxH))).toFixed(3),
@@ -1757,6 +1819,8 @@ export default function App() {
               ...inst.instanceState,
               attachedToInstanceId: null,
               attachmentSlot: 'shelf',
+              shelfSlotX: shelfSlot.slotX,
+              shelfTier: shelfSlot.tier,
             },
           };
         }
@@ -1827,6 +1891,18 @@ export default function App() {
         const sharedOpticalState = {
           isLampLit,
           supplyVoltageV: activeSupplyVoltageV,
+          // Vòng 66 (C2): trạng thái mạch thật từ luật A (xem khối tính
+          // circuit* cạnh wiredState) — inspector/solver phụ đọc các
+          // trường này, không tự suy sáng/tắt từ công tắc nữa.
+          circuitCurrentA,
+          circuitVoltageV: wiredState.lampVoltageV,
+          circuitRelativeIllumination,
+          circuitIsClosed: wiredState.isCircuitClosed,
+          circuitLampConnected: wiredState.lampConnected,
+          circuitLampLoopClosed: wiredState.lampLoopClosed,
+          circuitCableDistanceM,
+          circuitPsuOn,
+          circuitResistanceOhms: wiredState.resistanceTotalOhms,
           experimentMode: activeExperimentMode,
           beamMode: activeBeamMode,
           lensProfileId: selectedLensProfileId,
@@ -1948,6 +2024,18 @@ export default function App() {
               voltageStepV: effectivePsuV,
               voltageSetting: effectivePsuV,
               wiredCircuit: wiredSummary,
+              // Vòng 66 (C2): cùng bộ trường circuit* như nhánh quang học
+              // để suy luận Ohm (neuralConnectionEngine) và inspector PSU
+              // đọc trạng thái mạch thật từ instance nguồn.
+              circuitCurrentA,
+              circuitVoltageV: wiredState.lampVoltageV,
+              circuitRelativeIllumination,
+              circuitIsClosed: wiredState.isCircuitClosed,
+              circuitLampConnected: wiredState.lampConnected,
+              circuitLampLoopClosed: wiredState.lampLoopClosed,
+              circuitCableDistanceM,
+              circuitPsuOn,
+              circuitResistanceOhms: wiredState.resistanceTotalOhms,
             },
           };
         }
@@ -2053,7 +2141,7 @@ export default function App() {
             const vZ = parentVessel.transform.positionM[2];
             const vY =
               parentVessel.instanceState.attachmentSlot === 'shelf'
-                ? shelfRaisedTierLocalY
+                ? (shelfSlotMap.get(parentVessel.instanceId)?.tier === 2 ? SHELF_TIER2_Y_M : SHELF_Y_M)
                 : 0;
             const subY = arch === 'thermometer' ? 0.035 : 0.016;
             inst = {
@@ -2077,7 +2165,7 @@ export default function App() {
           if (parentDyn) {
             const dY =
               parentDyn.instanceState.attachmentSlot === 'shelf'
-                ? shelfRaisedTierLocalY
+                ? (shelfSlotMap.get(parentDyn.instanceId)?.tier === 2 ? SHELF_TIER2_Y_M : SHELF_Y_M)
                 : 0;
             inst = {
               ...inst,
@@ -2400,6 +2488,9 @@ export default function App() {
               branchCurrentA: Number(branch.currentA.toFixed(2)),
               isLampLit: branch.isLit,
               branchTopology: branch.topology,
+              // Vòng 66 (C2): cùng luật A cho inspector đui đèn.
+              circuitCurrentA: branch.currentA,
+              circuitVoltageV: branch.voltageV,
             },
           };
         }
@@ -2558,7 +2649,7 @@ export default function App() {
   // App.tsx:1758); reconcile ở đây là thừa và có thể ghi đè vị trí trước
   // khi commit-position kịp chạy.
   const commitHandSlot = useCallback(
-    (instanceId: string, slot: 'bench' | 'shelf') =>
+    (instanceId: string, slot: 'bench' | 'shelf' | 'staging') =>
       setScene((prev) => ({
         ...prev,
         sceneRevision: prev.sceneRevision + 1,
@@ -2677,10 +2768,10 @@ export default function App() {
         assetsMap.get(inst.assetId)?.geometry.proceduralArchetype,
       resolveFootprint: resolveCatalogFootprint,
       selectedInstanceId,
+      buttonAnchors: handButtonAnchors, // Vòng 61 (tap-3D): neo nút 3D (viewport tính).
       translateFn: (key: string, params?: Record<string, string | number>) =>
         translate(lang, key, params),
-      // Tên hiển thị (customLabel → tên vi → assetId) — cùng mẫu toast
-      // của dock handler; đọc instances từ mirror ref (tươi nhất).
+      // Tên hiển thị (customLabel → tên vi → assetId) — cùng mẫu toast của dock handler; đọc instances từ mirror ref (tươi nhất).
       displayNameOf: (instanceId: string | null): string => {
         if (!instanceId) return '';
         const found = sceneInstancesRef.current.find((x) => x.instanceId === instanceId);
@@ -2688,7 +2779,7 @@ export default function App() {
         return found.customLabel || assetsMap.get(found.assetId)?.name.vi || found.assetId;
       },
     };
-  }, [requiredExperimentAssetIdsSet, assetsMap, resolveCatalogFootprint, selectedInstanceId, lang]);
+  }, [requiredExperimentAssetIdsSet, assetsMap, resolveCatalogFootprint, selectedInstanceId, lang, handButtonAnchors]);
 
   // Vòng 32: áp effects reducer trả về — switch duy nhất nối quyết định
   // thuần với side effect App (setScene qua 3 wrapper / dock / notify /
@@ -2726,10 +2817,22 @@ export default function App() {
               }),
             );
             break;
+          case 'dispatch-rotate-blocked-sign':
+            // Vòng 59 (RS-S-9): dấu hiệu chặn xoay VẬT tại vật (A3) —
+            // viewport vẽ vòng + nhãn tại vật bị chặn, null = ẩn.
+            window.dispatchEvent(
+              new CustomEvent('openlab:hand-rotate-blocked-sign', {
+                detail: { instanceId: fx.instanceId, reason: fx.reason },
+              }),
+            );
+            break;
           case 'dispatch-neural-modal':
             window.dispatchEvent(
               new CustomEvent('openlab:open-neural-modal', { detail: { deviceId: fx.deviceId } }),
             );
+            break;
+          case 'dispatch-button-press':
+            dispatchHandButtonPress(fx.buttonId, fx.instanceId);
             break;
           case 'undock':
             handlePhysicalDockInteractionRef.current?.(
@@ -2750,6 +2853,15 @@ export default function App() {
             break;
           case 'notify':
             notify(fx.message, fx.level);
+            // Vòng 70 (D1): phản hồi dụng cụ từ tay (near-miss) → viewport
+            // ghi INSTRUMENT_FEEDBACK_SHOWN (0 điểm) qua CustomEvent.
+            if (fx.instrumentFeedback) {
+              window.dispatchEvent(
+                new CustomEvent('openlab:instrument-feedback', {
+                  detail: fx.instrumentFeedback,
+                }),
+              );
+            }
             break;
         }
       }
@@ -2757,13 +2869,10 @@ export default function App() {
     [commitHandPosition, commitHandYaw, commitHandIncidentAngle, commitHandSlot, handleSelectSceneInstance, notify],
   );
 
-  // Vòng 32: vỏ rAF cho vòng rơi — thay dropStep closure. MỘT vòng lặp duy
-  // nhất tick TẤT CẢ drop đang chạy (mỗi drop có session riêng trong
-  // state.drops); mỗi tick gọi reducer thuần stepHandDrop với ctx tươi
-  // (instances từ mirror ref). Drop nào landed/xóa thì reducer gỡ khỏi
-  // map; hết drop thì vòng lặp dừng. Không hủy rAF giữa chừng (Vòng 36
-  // sửa KT-02: grab xóa drop, stepHandDrop bỏ qua drop đang cầm — vòng
-  // rAF tự dừng khi map rỗng).
+  // Vòng 32: vỏ rAF cho vòng rơi — thay dropStep closure. MỘT vòng lặp duy nhất
+  // tick TẤT CẢ drop đang chạy (mỗi drop có session riêng trong state.drops);
+  // mỗi tick gọi reducer thuần stepHandDrop với ctx tươi; drop landed/xóa thì
+  // reducer gỡ khỏi map, hết drop thì vòng lặp dừng (Vòng 36: grab xóa drop, stepHandDrop bỏ qua drop đang cầm).
   const tickHandDrop = useCallback(() => {
     const s = handSessionRef.current;
     if (Object.keys(s.drops).length === 0) {
@@ -3041,7 +3150,11 @@ export default function App() {
           ? (targetArch === 'porcelain-dish' ||
               targetArch === 'distillation-flask') &&
             Boolean(targetInst?.instanceState.isHeating === true)
-            ? (targetInst?.instanceState.temperatureC ?? 78.5)
+            ? (targetInst?.instanceState.temperatureC ??
+              // Vòng 74 (§1.3 W-3): field thiếu thì đáp án là nhiệt độ
+              // phòng thật, không phải 78,5 °C ghi cứng.
+              getEnvironmentVariable('airTemperatureC') ??
+              25.0)
             : 25.0
           : draggedInst.instanceState.temperatureC;
 
@@ -3312,6 +3425,11 @@ export default function App() {
             transform: {
               ...inst.transform,
               positionM: effectiveFinalPosM,
+              // Vòng 75: cổng quang dock vào khấc phải xoay theo yaw máng
+              // (tia cổng vuông góc mặt máng; s = 0,50 m theo khấc).
+              rotationRad: slot.startsWith('photogate-notch')
+                ? [0, targetInst?.transform.rotationRad[1] ?? 0, 0]
+                : inst.transform.rotationRad,
               displayScale: slot === 'shelf' ? inst.transform.displayScale : [1, 1, 1],
             },
             instanceState: {
@@ -3328,7 +3446,7 @@ export default function App() {
                   ? null
                   : targetInstanceId,
               attachmentSlot:
-                slot === 'pour-liquid' ? 'bench' : slot,
+                slot === 'pour-liquid' ? 'bench' : slot, shelfSlotX: slot === 'shelf' ? effectiveFinalPosM[0] : undefined, shelfTier: slot === 'shelf' ? (effectiveFinalPosM[1] > 0.2 ? 2 : 1) : undefined, // V73: dock ghi tươi ô kệ; slot khác xóa claim
             },
           };
         }
@@ -3613,6 +3731,10 @@ export default function App() {
         } else if (slot === 'optical-bench-rail') {
           targetConnId = 'CONN_OPTICAL_BENCH_RAIL';
           relType = 'optical_alignment';
+        } else if (slot.startsWith('photogate-')) {
+          // Vòng 75: gắn cơ học cổng/bi vào máng nghiêng.
+          targetConnId = 'CONN_PHOTOGATE_TRACK_NOTCH';
+          relType = 'mechanical_dock';
         }
         assemblyGraph.attach(
           draggedInstanceId,
@@ -4072,15 +4194,37 @@ export default function App() {
             list.map((i) => {
               const a = assetsMap.get(i.assetId)?.geometry.proceduralArchetype;
               const offShelf = i.instanceState.attachmentSlot === 'shelf';
+              // Vòng 74 (§1.4, sửa C-1): mode 'heating'/'boiling' đặt
+              // stack coupled vô điều kiện — lưới [0.13, 0, 0.08], đèn
+              // dưới vòng cùng XZ, đáy cốc trên mặt lưới y = 0,093
+              // (GAUZE_SURFACE_Y_M) → d tâm lửa (0,084, QĐ-49) → đáy
+              // cốc = 0,009 m, P ≈ 207 W > tổn hao sôi 123,75 W nên
+              // solver duy trì sôi, preset 'boiling' không tự tắt.
+              // Mode 'ambient' giữ hành vi cũ.
+              const coupled = mode !== 'ambient';
+              if (a === 'wire-gauze') {
+                if (!coupled) return i;
+                return {
+                  ...i,
+                  transform: { ...i.transform, positionM: [0.13, 0, 0.08] as [number, number, number], displayScale: [1, 1, 1] as [number, number, number] },
+                  instanceState: {
+                    ...i.instanceState,
+                    attachedToInstanceId: null,
+                    attachmentSlot: 'bench' as const,
+                  },
+                };
+              }
               if (a === 'alcohol-burner') {
                 return {
                   ...i,
-                  transform: offShelf
-                    ? { ...i.transform, positionM: [0.0, 0, 0.08] as [number, number, number], displayScale: [1, 1, 1] as [number, number, number] }
-                    : i.transform,
+                  transform: coupled
+                    ? { ...i.transform, positionM: [0.13, 0, 0.08] as [number, number, number], displayScale: [1, 1, 1] as [number, number, number] }
+                    : offShelf
+                      ? { ...i.transform, positionM: [0.0, 0, 0.08] as [number, number, number], displayScale: [1, 1, 1] as [number, number, number] }
+                      : i.transform,
                   instanceState: {
                     ...i.instanceState,
-                    ...(offShelf ? { attachedToInstanceId: null, attachmentSlot: 'bench' as const } : {}),
+                    ...(coupled || offShelf ? { attachedToInstanceId: null, attachmentSlot: 'bench' as const } : {}),
                     isFlameLit: mode !== 'ambient',
                     isHeating: mode !== 'ambient',
                   },
@@ -4089,14 +4233,18 @@ export default function App() {
               if (a === 'beaker-250') {
                 return {
                   ...i,
-                  transform: offShelf
-                    ? { ...i.transform, positionM: [0.13, 0, 0.08] as [number, number, number], displayScale: [1, 1, 1] as [number, number, number] }
-                    : i.transform,
+                  transform: coupled
+                    ? { ...i.transform, positionM: [0.13, 0.093, 0.08] as [number, number, number], displayScale: [1, 1, 1] as [number, number, number] }
+                    : offShelf
+                      ? { ...i.transform, positionM: [0.13, 0, 0.08] as [number, number, number], displayScale: [1, 1, 1] as [number, number, number] }
+                      : i.transform,
                   instanceState: {
                     ...i.instanceState,
-                    ...(offShelf ? { attachedToInstanceId: null, attachmentSlot: 'bench' as const } : {}),
+                    ...(coupled || offShelf ? { attachedToInstanceId: null, attachmentSlot: 'bench' as const } : {}),
                     liquidLevelMl: i.instanceState.liquidLevelMl ?? 100,
                     baseLiquidLevelMl: i.instanceState.baseLiquidLevelMl ?? 100,
+                    // 'boiling' 100,0 là điều kiện đầu của demo — động
+                    // học sau đó do solver tick quyết (dời cốc thì nguội dần).
                     temperatureC:
                       mode === 'ambient'
                         ? 25.0
@@ -4119,9 +4267,11 @@ export default function App() {
                   : 0.08;
                 return {
                   ...i,
-                  transform: offShelf
-                    ? { ...i.transform, positionM: [bx, 0.035, bz] as [number, number, number], displayScale: [1, 1, 1] as [number, number, number] }
-                    : i.transform,
+                  transform: coupled
+                    ? { ...i.transform, positionM: [0.13, 0.128, 0.08] as [number, number, number], displayScale: [1, 1, 1] as [number, number, number] }
+                    : offShelf
+                      ? { ...i.transform, positionM: [bx, 0.035, bz] as [number, number, number], displayScale: [1, 1, 1] as [number, number, number] }
+                      : i.transform,
                   instanceState: {
                     ...i.instanceState,
                     ...(beakerInst
@@ -4221,10 +4371,34 @@ export default function App() {
 
   // Quick Thermal Actions (Burner Toggle & Cool Water)
   const handleQuickToggleBurnerFlame = useCallback(() => {
+    // Vòng 62 (§2.2 điểm gắn 2): bấm nút DOM châm lửa bằng chuột thật → +1.
+    // (Tap tay-3D đi đường CustomEvent, không có pointerdown trước đó nên
+    // không bị đếm; lần bấm bị guard từ chối vẫn đếm — học sinh đã dùng chuột
+    // để thao tác nút workflow, xem doc V62 §7.)
+    recordMouseInterventionIfRealMouse('dom-control');
     const curBurner = scene.instances.find(
       (i) => assetsMap.get(i.assetId)?.geometry.proceduralArchetype === 'alcohol-burner',
     );
     const nextLit = !Boolean(curBurner?.instanceState.isFlameLit || curBurner?.instanceState.isHeating);
+    // Vòng 62 (D-1/D-3): guard thứ tự ở tầng hành động — chỉ khi WF-11
+    // đang chạy VÀ đang châm lửa (nextLit === true). Tắt lửa không bao giờ
+    // bị chặn (dập lửa là hành động an toàn). Fail → notify lý do đầu tiên
+    // + return: không lật lửa, không tự đặt đồ (tác dụng phụ §1.2 không
+    // kích hoạt trên đường WF-11). Ngoài WF-11 giữ nguyên hành vi cũ.
+    // Q1 đã ký ở Phiên 20: đèn cháy TRƯỚC khi bắt đầu WF-11 thì pass theo
+    // trạng thái (caveat ghi ở doc V62 §7). Đọc id qua kho mirror
+    // (activeWorkflowStore — engine ghi; App không import engine để khỏi
+    // kéo dataset workflow vào chunk chính).
+    if (nextLit && getActiveWorkflowId() === 'WF-11') {
+      const stack = checkWf11HeatingStack(scene.instances);
+      if (!stack.ok) {
+        // Vòng 63 (QĐ-36(f)): đếm tap bị từ chối + key lý do đầu tiên cho
+        // M8 (đọc bằng script) — hành vi học sinh thấy không đổi.
+        recordWf11TapRejection(stack.reasonKey);
+        notify(`${stack.reasonVi} — ${stack.hintVi}`, 'error');
+        return;
+      }
+    }
     setScene((prev) => {
       const beakerInst = prev.instances.find(
         (x) => assetsMap.get(x.assetId)?.geometry.proceduralArchetype === 'beaker-250',
@@ -4545,6 +4719,9 @@ export default function App() {
   // Quick Physical Lab Action Handler (Triggered from the contextual 3D bottom bar)
   const handleQuickLabAction = useCallback(
     (action: QuickLabActionType, instanceId: string) => {
+      // Vòng 62 (§2.2 điểm gắn 2): bấm nút DOM workflow bằng chuột thật → +1.
+      // (V53/tap tay không tới được choke này — xem doc V62 §7 bước 0 mục 3.)
+      recordMouseInterventionIfRealMouse('dom-control');
       const inst = scene.instances.find((i) => i.instanceId === instanceId);
       const asset = inst ? assetsMap.get(inst.assetId) : null;
       const balance = scene.instances.find(
@@ -4582,21 +4759,48 @@ export default function App() {
         const currentTare = balance.instanceState.tareOffsetG ?? 0;
         // Nếu đĩa cân trống (currentRaw === 0) mà đang có trừ bì âm (currentTare > 0), bấm TARE sẽ reset trừ bì về 0 (Re-zero)
         const nextTare = currentRaw === 0 && currentTare > 0 ? 0 : currentRaw;
-        setScene((prev) => ({
-          ...prev,
-          sceneRevision: prev.sceneRevision + 1,
-          instances: prev.instances.map((item) =>
-            item.instanceId === balance.instanceId
-              ? {
-                  ...item,
-                  instanceState: {
-                    ...item.instanceState,
-                    tareOffsetG: nextTare,
-                  },
-                }
-              : item,
-          ),
-        }));
+        setScene((prev) => {
+          // Vòng 71 (§2.2): stamp mực lỏng của cốc dock trên đĩa cùng lúc
+          // trừ bì — guard WF-01 s4 so delta sau TARE. Không có cốc dock
+          // trên đĩa của đúng cân này (trừ bì sai vật) hoặc re-zero
+          // (nextTare === 0) → stamp null (guard s4 fail s4e). Mực đọc
+          // baseLiquidLevelMl (mực thật), không đọc liquidLevelMl.
+          const dock = findBeakerDockedOnPan(prev.instances);
+          const dockedBaseMl =
+            dock && dock.balance.instanceId === balance.instanceId
+              ? dock.beaker.instanceState.baseLiquidLevelMl
+              : undefined;
+          const tareLiquidLevelMl =
+            nextTare !== 0 &&
+            typeof dockedBaseMl === 'number' &&
+            Number.isFinite(dockedBaseMl)
+              ? dockedBaseMl
+              : null;
+          return {
+            ...prev,
+            sceneRevision: prev.sceneRevision + 1,
+            instances: prev.instances.map((item) =>
+              item.instanceId === balance.instanceId
+                ? {
+                    ...item,
+                    instanceState: {
+                      ...item.instanceState,
+                      tareOffsetG: nextTare,
+                      tareLiquidLevelMl,
+                    },
+                  }
+                : item,
+            ),
+          };
+        });
+        // Vòng 67: tare thật sự áp dụng → phát sự kiện cho cạnh self-loop
+        // SYN-BAL-TAR sáng 1,5 s (modal + viewport nghe openlab:tare).
+        // Handler này là điểm hội tụ duy nhất của tap tay + chuột nút cân.
+        window.dispatchEvent(
+          new CustomEvent('openlab:tare', {
+            detail: { instanceId: balance.instanceId, atMs: Date.now() },
+          }),
+        );
         labSoundEngine.play('scale-tare');
         notify(
           nextTare > 0
@@ -5368,7 +5572,7 @@ export default function App() {
         return;
       }
 
-      if (action === 'toggle-burner-flame' && inst && asset) {
+      if (action === 'toggle-dish-flame' && inst && asset) {
         const nextHeat = !(inst.instanceState.isHeating || inst.instanceState.isFlameLit);
         setScene((prev) => ({
           ...prev,
@@ -5469,41 +5673,6 @@ export default function App() {
         labSoundEngine.play('mechanical-click', { value: mag });
         notify(
           `Đã xoay mâm vật kính kính hiển vi sang độ phóng đại ${mag}×. Bạn có thể bấm "Soi thị kính" để quan sát chi tiết tiêu bản.`,
-          'success',
-        );
-        return;
-      }
-
-      if (
-        (action === 'temp-room-25' ||
-          action === 'temp-warm-78' ||
-          action === 'temp-boil-100') &&
-        inst
-      ) {
-        const tempC =
-          action === 'temp-room-25'
-            ? 25.0
-            : action === 'temp-warm-78'
-              ? 78.5
-              : 100.0;
-        setScene((prev) => ({
-          ...prev,
-          sceneRevision: prev.sceneRevision + 1,
-          instances: prev.instances.map((item) =>
-            item.instanceId === inst.instanceId
-              ? {
-                  ...item,
-                  instanceState: {
-                    ...item.instanceState,
-                    temperatureC: tempC,
-                  },
-                }
-              : item,
-          ),
-        }));
-        labSoundEngine.play('probe-measure', { value: tempC });
-        notify(
-          `Nhiệt kế rượu hiển thị: T = ${tempC.toFixed(1)} °C (Cột chất lỏng dâng theo nhiệt độ thực tế).`,
           'success',
         );
         return;
@@ -6160,6 +6329,21 @@ export default function App() {
   );
   handleQuickLabActionRef.current = handleQuickLabAction;
 
+  // Vòng 61 (tap-3D): châm lửa đi đường đèn — App nghe sự kiện nút tay của
+  // chính mình. Lý do không gọi trực tiếp trong applyHandSessionEffects
+  // (:2787): handleQuickToggleBurnerFlame là useCallback ở :4373, đổi mỗi
+  // lần scene đổi — gọi trực tiếp sẽ TDZ ở deps, giữ bản đầu thì stale
+  // (nextLit tính từ scene.instances cũ → chỉ bật, không bao giờ tắt).
+  // Viewport bỏ qua 'burner-flame' (xem listener 'openlab:hand-button-press').
+  useEffect(() => {
+    const onHandButtonPress = (e: Event) => {
+      const d = (e as CustomEvent<{ buttonId?: string }>).detail;
+      if (d?.buttonId === 'burner-flame') handleQuickToggleBurnerFlame();
+    };
+    window.addEventListener('openlab:hand-button-press', onHandButtonPress);
+    return () => window.removeEventListener('openlab:hand-button-press', onHandButtonPress);
+  }, [handleQuickToggleBurnerFlame]);
+
   const handleUpdateInstanceState = useCallback(
     (
       instanceId: string,
@@ -6475,6 +6659,9 @@ export default function App() {
           'OL3D-EQP-STD-0001',
           'OL3D-EQP-SLD-0001',
           'OL3D-EQP-WGT-0001',
+          'OL3D-EQP-TRK-0001',
+          'OL3D-EQP-PHO-0001',
+          'OL3D-EQP-PHO-0002',
         ],
         'thermal-equipment': [
           'OL3D-EQP-STD-0001',
@@ -6686,6 +6873,20 @@ export default function App() {
         recentLogs={recentLogs}
       />
 
+      {/* Vòng (b): trạng thái nạp catalogAssets lần sơn đầu — skeleton khi đang tải, banner + nút thử lại khi lỗi; cảnh demo 6 vật vẫn render đồng bộ. */}
+      {!catalogAssetsReady && (catalogAssetsError ? (
+        <div role="alert" className="mx-2 mt-2 rounded-[10px] border-[1.5px] border-[#DC2626]/60 bg-white text-[#051630] p-3 space-y-1.5 shrink-0">
+          <p className="text-[13.5px] font-extrabold leading-snug">Không tải được danh mục dụng cụ — kiểm tra mạng rồi thử lại</p>
+          <p className="text-[12.5px] leading-snug">Couldn&apos;t load the equipment catalog — check your connection and try again. Bàn demo vẫn hiển thị.</p>
+          <button type="button" onClick={handleRetryCatalogAssets} className="py-2 px-4 rounded-[8px] bg-[#1D63E8] hover:bg-[#1552C7] text-white font-extrabold text-[13.5px] cursor-pointer">Thử lại / Retry</button>
+        </div>
+      ) : (
+        <div role="status" aria-live="polite" className="mx-2 mt-2 rounded-[10px] border-[1.5px] border-[#9BBBE0] bg-white/80 text-[#152E4D] p-3 space-y-2 shrink-0">
+          <p className="text-[13px] font-bold">Đang tải danh mục dụng cụ… / Loading equipment catalog…</p>
+          <div aria-hidden="true" className="flex gap-2"><span className="h-3.5 flex-1 rounded animate-pulse motion-reduce:animate-none bg-[#CFE2FA]" /><span className="h-3.5 flex-1 rounded animate-pulse motion-reduce:animate-none bg-[#CFE2FA]" /><span className="h-3.5 flex-1 rounded animate-pulse motion-reduce:animate-none bg-[#CFE2FA]" /></div>
+        </div>
+      ))}
+
       {/* Vòng 6 (D) — HUD FPS ẩn, chỉ hiện khi URL có ?perf=1. */}
       {typeof window !== 'undefined' &&
         new URLSearchParams(window.location.search).get('perf') === '1' && (
@@ -6736,6 +6937,15 @@ export default function App() {
               setCurriculumMinimized(false);
             }}
             onMinimize={() => setCurriculumMinimized(true)}
+            onSelectWorkflow={(workflowId) => {
+              // Vòng 64 (F1): viewport sở hữu engine — App chỉ phát event
+              // + đóng modal (không import engine/barrel vào chunk chính).
+              window.dispatchEvent(
+                new CustomEvent('openlab:start-workflow', { detail: { workflowId } }),
+              );
+              setShowCurriculumMap(false);
+              setCurriculumMinimized(false);
+            }}
           />
         </Suspense>
       )}
@@ -6819,6 +7029,7 @@ export default function App() {
               {/* B. Left Column: Thư viện (290 px, thu gọn tự động trên điện thoại) */}
               {!isViewportFullscreen && (
                 <Suspense fallback={null}>
+                {catalogAssetsReady ? (
                 <StudentEquipmentSidebar
                   assets={allAssets}
                   presentAssetIds={presentAssetIdsSet}
@@ -6855,6 +7066,12 @@ export default function App() {
                     )
                   }
                 />
+                ) : (
+                  <div role="status" aria-live="polite" className="fixed inset-x-2 bottom-2 z-40 md:static md:z-20 md:w-[274px] lg:w-[292px] md:border md:rounded-[12px] p-3.5 safe-bottom flex flex-col h-full shrink-0 select-none space-y-2.5 border-[#41D9F5]/25 bg-[#071326] text-[#E8F2FF]">
+                    <p className="text-[13px] font-bold">Đang tải danh mục dụng cụ… / Loading equipment catalog…</p>
+                    <div aria-hidden="true" className="space-y-2"><div className="h-9 rounded-[8px] animate-pulse motion-reduce:animate-none bg-[#10223D]" /><div className="h-9 rounded-[8px] animate-pulse motion-reduce:animate-none bg-[#10223D]" /><div className="h-9 rounded-[8px] animate-pulse motion-reduce:animate-none bg-[#10223D]" /></div>
+                  </div>
+                )}
                 </Suspense>
               )}
 
@@ -6926,6 +7143,8 @@ export default function App() {
                       onQuickLabAction={handleQuickLabAction}
                       onDeleteInstance={handleDeleteInstance}
                       onUpdateInstanceState={handleUpdateInstanceState}
+                      onHandButtonAnchors={setHandButtonAnchors}
+                      handWorkflowAssetIds={requiredExperimentAssetIdsSet}
                       circuitWires={scene.circuitWires ?? []}
                       onUpdateCircuitWires={handleUpdateCircuitWires}
                       onDispenseWaterVolume={handleDispenseWaterVolume}
@@ -7054,6 +7273,7 @@ export default function App() {
         <div className="flex-1 flex min-h-0 overflow-hidden relative bg-[#0B0F17] text-slate-100">
           {!isViewportFullscreen && (
             <Suspense fallback={null}>
+            {catalogAssetsReady ? (
             <AssetExplorerPanel
               activeTab={explorerTab}
               onTabChange={setExplorerTab}
@@ -7109,6 +7329,12 @@ export default function App() {
               onLoadKitToScene={handleLoadKitToScene}
               onSelectEnvironment={handleSelectEnvironment}
             />
+            ) : (
+              <div role="status" aria-live="polite" className="w-80 xl:w-86 bg-[#0E1420] border-r border-slate-800/90 flex flex-col h-full shrink-0 select-none z-20 p-3 space-y-2.5">
+                <p className="text-[13px] font-bold text-slate-300">Đang tải danh mục dụng cụ… / Loading equipment catalog…</p>
+                <div aria-hidden="true" className="space-y-2"><div className="h-9 rounded-[8px] animate-pulse motion-reduce:animate-none bg-slate-800" /><div className="h-9 rounded-[8px] animate-pulse motion-reduce:animate-none bg-slate-800" /><div className="h-9 rounded-[8px] animate-pulse motion-reduce:animate-none bg-slate-800" /></div>
+              </div>
+            )}
             </Suspense>
           )}
 
@@ -7167,6 +7393,8 @@ export default function App() {
               onQuickLabAction={handleQuickLabAction}
               onDeleteInstance={handleDeleteInstance}
               onUpdateInstanceState={handleUpdateInstanceState}
+              onHandButtonAnchors={setHandButtonAnchors}
+              handWorkflowAssetIds={requiredExperimentAssetIdsSet}
               circuitWires={scene.circuitWires ?? []}
               onUpdateCircuitWires={handleUpdateCircuitWires}
               onDispenseWaterVolume={handleDispenseWaterVolume}
@@ -7518,6 +7746,8 @@ export default function App() {
           {showNeuralNetworkModal && neuralModalMinimized && (
             <MinimizedModalPill
               title={t('layout.modalNeuralTitle')}
+              handRestoreKey="neural-restore"
+              handCloseKey="neural-close"
               onRestore={() => setNeuralModalMinimized(false)}
               onClose={() => {
                 setShowNeuralNetworkModal(false);
@@ -7540,5 +7770,18 @@ export default function App() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+// Vòng 61 (tap-3D): phát sự kiện nút bấm tay cho viewport — hàm module
+// (chỉ dùng window.dispatchEvent nên không cần closure/component; khai báo
+// hàm được hoisted nên case 'dispatch-button-press' ở :2834 dùng được mà
+// không cần thêm dep). Châm lửa cũng đi qua sự kiện này: App nghe lại bằng
+// useEffect ở :6338 để gọi handleQuickToggleBurnerFlame (đường đèn).
+function dispatchHandButtonPress(buttonId: string, instanceId: string): void {
+  window.dispatchEvent(
+    new CustomEvent('openlab:hand-button-press', {
+      detail: { buttonId, instanceId },
+    }),
   );
 }

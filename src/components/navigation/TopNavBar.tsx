@@ -794,7 +794,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                 </button>
 
                 {onOpenNeuralModal && (
-                  <button
+                  <button data-hand-clickable="neural-open"
                     type="button"
                     onClick={() => {
                       setShowMobileMenuPopover(false);
@@ -1033,7 +1033,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
           {/* Full Neural Map open button (Planetary Cosmos Map) */}
           {onOpenNeuralModal && (
-            <button
+            <button data-hand-clickable="neural-open"
               type="button"
               onClick={onOpenNeuralModal}
               className="h-8 2xl:h-9 px-2 2xl:px-2.5 rounded-[8px] bg-gradient-to-r from-[#10223D] to-[#1E1B4B] hover:from-[#19335A] hover:to-[#2E296E] border border-[#9B83FF]/65 text-[#E8F2FF] shadow-[0_0_16px_rgba(155,131,255,0.28)] flex items-center gap-1 2xl:gap-1.5 transition-all cursor-pointer text-xs font-extrabold whitespace-nowrap"
@@ -1232,7 +1232,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
       <div className="flex items-center gap-1.5 2xl:gap-2 shrink-0">
         {onOpenNeuralModal && (
-          <button
+          <button data-hand-clickable="neural-open"
             type="button"
             onClick={onOpenNeuralModal}
             className="px-2.5 2xl:px-3.5 py-1.5 2xl:py-2 rounded-lg bg-gradient-to-r from-[#4D8DFF] to-[#9B83FF] hover:brightness-110 border border-[#41D9F5]/50 text-[13px] 2xl:text-[14px] font-extrabold text-white flex items-center gap-1 2xl:gap-1.5 transition-all whitespace-nowrap cursor-pointer"

@@ -131,14 +131,87 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
   const liveEnv = useSyncExternalStore(subscribeEnvironment, getEnvironmentSnapshot);
 
   // Đánh giá đầu ra khoa học theo chu trình nhân quả
+  // Vòng 66 (C2, QĐ-29): nạp trạng thái dây thật cho solver — reconcile
+  // (luật A solveWiredCircuit) ghi circuit* vào instanceState; truyền qua
+  // topology để CircuitSolver không còn mặc định "coi như đã cắm dây".
+  // Thiết bị không có trường circuit* (chưa reconcile mạch điện) thì
+  // topology undefined -> solver fail-closed, không bịa mạch kín.
   const scientificOutputs = useMemo(() => {
     if (!profile) return {};
+    const hasCircuitState =
+      currentState.circuitIsClosed !== undefined ||
+      currentState.circuitLampConnected !== undefined;
+    const circuitTopology = hasCircuitState
+      ? {
+          isCircuitClosed: currentState.circuitIsClosed === true,
+          isCablesConnected: currentState.circuitLampConnected === true,
+          // Luật A chỉ phơi bày tính hợp lệ của cả 2 dây đèn
+          // (lampConnected) — nạp cùng giá trị cho từng dây.
+          wirePosConnected: currentState.circuitLampConnected === true,
+          wireNegConnected: currentState.circuitLampConnected === true,
+          cableDistanceM:
+            typeof currentState.circuitCableDistanceM === 'number' &&
+            currentState.circuitCableDistanceM >= 0
+              ? currentState.circuitCableDistanceM
+              : undefined,
+          circuitPsuOn: currentState.circuitPsuOn === true,
+          lampSwitchOn: currentState.isPoweredOn !== false,
+        }
+      : undefined;
+    // Vòng 74 (§1.1 mục 8–9, sửa Đ-3): tính d thật tâm lửa→đáy bình cho
+    // nhóm archetype solver nhiệt (cùng điều kiện dispatch
+    // ScientificSolverRegistry) để "Nhiệt độ dừng dự báo" là số của
+    // setup thật, không phải mặc định giả định 5 cm của solver.
+    // Tâm lửa = vị trí đèn + 0,084 m (QĐ-49, khớp
+    // ProceduralLabModels outerFlame.position.y = 0.084); đáy bình =
+    // positionM của instance (anchor base-center). Gộp vào topology
+    // mạch điện sẵn có — không thay thế, không mất trường mạch nào.
+    const arch = selectedAsset.geometry.proceduralArchetype.toLowerCase();
+    const isThermalArch =
+      arch.includes('thermometer') ||
+      arch.includes('alcohol') ||
+      arch.includes('burner') ||
+      arch.includes('graduated-cylinder') ||
+      arch.includes('beaker') ||
+      arch.includes('overflow') ||
+      arch.includes('vessels') ||
+      arch.includes('dish') ||
+      arch.includes('flask') ||
+      arch.includes('separatory') ||
+      arch.includes('distillation') ||
+      arch.includes('water-dispenser') ||
+      arch.includes('test-tube');
+    let distanceToHeatSourceM: number | undefined;
+    if (isThermalArch) {
+      const [vx, vy, vz] = selectedInstance.transform.positionM;
+      let best = Number.POSITIVE_INFINITY;
+      for (const inst of allSceneInstances ?? []) {
+        if (inst.instanceId === selectedInstance.instanceId) continue;
+        const burnerArch = assetsMap
+          ?.get(inst.assetId)
+          ?.geometry.proceduralArchetype.toLowerCase();
+        if (burnerArch !== 'alcohol-burner') continue;
+        if (!inst.instanceState.isFlameLit && !inst.instanceState.isHeating) continue;
+        const [bx, by, bz] = inst.transform.positionM;
+        const dx = bx - vx;
+        const dy = by + 0.084 - vy;
+        const dz = bz - vz;
+        const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (d < best) best = d;
+      }
+      if (Number.isFinite(best)) distanceToHeatSourceM = best;
+    }
+    const topology =
+      distanceToHeatSourceM !== undefined
+        ? { ...(circuitTopology ?? {}), distanceToHeatSourceM }
+        : circuitTopology;
     return deviceControlEngine.evaluateOutputs(
       profile.deviceId,
       currentState,
       liveEnv as unknown as Record<string, number>,
+      topology,
     );
-  }, [profile, currentState, liveEnv]);
+  }, [profile, currentState, liveEnv, selectedAsset, selectedInstance, allSceneInstances, assetsMap]);
 
   // Vòng 7 (E): R = U/I + lan truyền GUM — chỉ khi đang chọn DMM
   // (digital-multimeter). U lấy từ số đọc DMM thang V; nếu DMM đang ở thang A
@@ -552,6 +625,7 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
           <div className="flex gap-1.5">
             <button
               type="button"
+              data-hand-clickable="stopwatch-start"
               disabled={currentState.isTimerRunning === true}
               onClick={() =>
                 onUpdateInstanceState(selectedInstance.instanceId, { isTimerRunning: true })
@@ -562,6 +636,7 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
             </button>
             <button
               type="button"
+              data-hand-clickable="stopwatch-stop"
               disabled={currentState.isTimerRunning !== true}
               onClick={() =>
                 onUpdateInstanceState(selectedInstance.instanceId, { isTimerRunning: false })
@@ -572,6 +647,7 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
             </button>
             <button
               type="button"
+              data-hand-clickable="stopwatch-reset"
               onClick={() =>
                 onUpdateInstanceState(selectedInstance.instanceId, {
                   recordedTimeS: 0,
@@ -585,6 +661,94 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
           </div>
         </div>
       )}
+
+      {/* Vòng 75 (B4): hồ sơ lượt đo photogate — đọc từ instance máng
+          (hợp đồng I-2 photogateBreakTimeS); không hiện vận tốc (V76). */}
+      {(selectedAsset.geometry.proceduralArchetype === 'inclined-track' ||
+        selectedAsset.geometry.proceduralArchetype === 'photogate-sensor') &&
+        (() => {
+          const trackInst =
+            selectedAsset.geometry.proceduralArchetype === 'inclined-track'
+              ? selectedInstance
+              : (allSceneInstances?.find(
+                  (i) => i.instanceId === selectedInstance.instanceState.attachedToInstanceId,
+                ) ??
+                allSceneInstances?.find(
+                  (i) => i.assetId === 'OL3D-EQP-TRK-0001' && i.visible,
+                ));
+          const rec = trackInst?.instanceState ?? currentState;
+          const phase = rec.photogateRunPhase ?? 'idle';
+          const phaseText =
+            phase === 'armed'
+              ? t('photogate.runArmed')
+              : phase === 'rolling'
+                ? t('photogate.runRolling')
+                : phase === 'done'
+                  ? t('photogate.runDone')
+                  : t('photogate.runIdle');
+          const fmtS = (v?: number) =>
+            typeof v === 'number' && Number.isFinite(v) ? v.toFixed(3) : '--.---';
+          return (
+            <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/15 backdrop-blur-md space-y-1.5 shadow-xs">
+              <div className="text-[11px] font-black uppercase tracking-wider text-sky-300">
+                {t('photogate.title')}
+              </div>
+              <div className="text-[13px] font-mono font-black text-cyan-300">
+                {t('photogate.deltaT', { p0: fmtS(rec.photogateDeltaTS) })}
+              </div>
+              <div className="text-[11px] font-mono text-slate-300 space-y-0.5">
+                <div>
+                  tA = {fmtS(rec.photogateBreakTimeS?.A)} s · tB ={' '}
+                  {fmtS(rec.photogateBreakTimeS?.B)} s
+                </div>
+                <div>
+                  {t('photogate.sFixed', { p0: '0.50' })} ·{' '}
+                  {t('photogate.runIndex', { p0: String(rec.photogateRunIndex ?? 0) })}
+                </div>
+              </div>
+              <div className="text-[10px] text-slate-400 leading-relaxed">{phaseText}</div>
+              {rec.photogateLowFrame === true && (
+                <div className="text-[10px] font-bold text-amber-300">
+                  ⚠️ {t('photogate.lowFrame')}
+                </div>
+              )}
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  data-hand-clickable="photogate-release"
+                  disabled={phase !== 'armed' || !trackInst}
+                  onClick={() =>
+                    trackInst &&
+                    window.dispatchEvent(
+                      new CustomEvent('openlab:photogate-release', {
+                        detail: { trackInstanceId: trackInst.instanceId },
+                      }),
+                    )
+                  }
+                  className="flex-1 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-xs font-bold disabled:opacity-40"
+                >
+                  ▶ {t('photogate.release')}
+                </button>
+                <button
+                  type="button"
+                  data-hand-clickable="photogate-reset"
+                  disabled={!trackInst || (phase === 'idle' && rec.photogateDeltaTS === undefined)}
+                  onClick={() =>
+                    trackInst &&
+                    window.dispatchEvent(
+                      new CustomEvent('openlab:photogate-reset', {
+                        detail: { trackInstanceId: trackInst.instanceId },
+                      }),
+                    )
+                  }
+                  className="flex-1 h-8 rounded-lg bg-slate-500/20 border border-slate-400/50 text-slate-200 text-xs font-bold disabled:opacity-40"
+                >
+                  ↺ {t('photogate.timerReset')}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
       {/* 3. BẢNG THAO TÁC THỰC HÀNH (PARTS CONTROLS) */}
       <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/15 backdrop-blur-md space-y-2.5 shadow-xs">

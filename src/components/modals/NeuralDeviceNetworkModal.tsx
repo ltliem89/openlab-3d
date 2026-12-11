@@ -12,7 +12,10 @@ import {
   ExperimentMacroCluster,
   ThcsGrade
 } from '../../domain/neuralNetworkTopology';
-import { PHYSICAL_LAW_MAPPINGS } from '../../domain/neuralConnectionEngine';
+import { PHYSICAL_LAW_MAPPINGS, neuralConnectionEngine } from '../../domain/neuralConnectionEngine';
+import { computeLiveEdgeIds, edgeStateOf, LiveEdgeResult } from '../../domain/liveEdgeState';
+import { HAND_BUTTON_SYNAPSE_EDGES } from '../../hand-tracking/handButtonAnchors';
+import type { HandButtonId } from '../../hand-tracking/handButtons';
 import { EquipmentThumbnailSvg } from '../common/EquipmentThumbnailSvg';
 import { ProceduralArchetype } from '../../domain/types';
 import { MathFormula, RichMathText } from '../common/MathFormula';
@@ -467,6 +470,117 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
     selectedEdgeRef.current = selectedEdge;
   }, [selectedEdge]);
 
+  // Vòng 67 §2.1: trạng thái cạnh LIVE đọc từ bus thật. Vòng vẽ đọc ref
+  // (không setState mỗi nhịp); chỉ popup cạnh đang chọn dùng state khi
+  // chữ ký (edgeId + trạng thái + giá trị tín hiệu + gợi ý) đổi.
+  const liveEdgeResultRef = useRef<LiveEdgeResult>({
+    live: new Set(),
+    ready: new Set(),
+    liveSignalByEdgeId: new Map(),
+    hintByEdgeId: new Map(),
+  });
+  const prevLiquidLevelRef = useRef<Map<string, number>>(new Map());
+  const lastTareAtRef = useRef<Map<string, number>>(new Map());
+  const prevLiveEdgeIdsRef = useRef<Set<string>>(new Set());
+  const flashEdgeRef = useRef<{ edgeIds: Set<string>; untilMs: number }>({
+    edgeIds: new Set(),
+    untilMs: 0,
+  });
+  const [selectedEdgeLiveInfo, setSelectedEdgeLiveInfo] = useState<{
+    edgeId: string;
+    text: string;
+    state: 'off' | 'ready' | 'live';
+  } | null>(null);
+  const selectedEdgeLiveSigRef = useRef<string>('');
+
+  useEffect(() => {
+    const onTare = (e: Event) => {
+      const d = (e as CustomEvent<{ instanceId?: string; atMs?: number }>).detail;
+      if (d?.instanceId) lastTareAtRef.current.set(d.instanceId, d.atMs ?? Date.now());
+    };
+    const onHandPress = (e: Event) => {
+      const d = (e as CustomEvent<{ buttonId?: HandButtonId }>).detail;
+      const edges = d?.buttonId ? HAND_BUTTON_SYNAPSE_EDGES[d.buttonId] : undefined;
+      if (edges && edges.length > 0) {
+        flashEdgeRef.current = { edgeIds: new Set(edges), untilMs: Date.now() + 1500 };
+      }
+    };
+    window.addEventListener('openlab:tare', onTare);
+    window.addEventListener('openlab:hand-button-press', onHandPress);
+    const unsubscribe = neuralConnectionEngine.subscribeToBus((signals) => {
+      const instances = neuralConnectionEngine.getLastSyncedInstances();
+      const result = computeLiveEdgeIds(signals, instances, null, {
+        nowMs: Date.now(),
+        lastTareAtMsByInstanceId: lastTareAtRef.current,
+        prevLiquidLevelMlByInstanceId: prevLiquidLevelRef.current,
+      });
+      // Cạnh vừa lên LIVE ngoài bảng nút vừa tap cũng được nhấn mạnh 1,5 s
+      // (vd châm lửa burner-flame do App xử lý, chuột bật PSU).
+      const newlyLive = [...result.live].filter((id) => !prevLiveEdgeIdsRef.current.has(id));
+      if (newlyLive.length > 0) {
+        const cur = flashEdgeRef.current;
+        const merged = new Set([...cur.edgeIds, ...newlyLive]);
+        flashEdgeRef.current = { edgeIds: merged, untilMs: Date.now() + 1500 };
+      }
+      prevLiveEdgeIdsRef.current = new Set(result.live);
+      liveEdgeResultRef.current = result;
+      // Snapshot chất lỏng nhịp này cho nhịp sau (tính delta trước, cập nhật sau).
+      const nextPrev = new Map<string, number>();
+      for (const inst of instances) {
+        const v = inst.instanceState.liquidLevelMl;
+        if (typeof v === 'number') nextPrev.set(inst.instanceId, v);
+      }
+      prevLiquidLevelRef.current = nextPrev;
+
+      const sel = selectedEdgeRef.current;
+      if (sel) {
+        const state = edgeStateOf(result, sel.id);
+        const sig = result.liveSignalByEdgeId.get(sel.id);
+        let text: string;
+        if (state === 'live') {
+          text = sig ? `LIVE — ${sig.labelVi}` : 'LIVE — nguyên nhân đang chạy thật';
+          // Cạnh điện LIVE = nguồn cấp áp; mạch chưa kín thì nói rõ (C2).
+          if (sig?.signalType === 'VOLTAGE_VOLT' && sig.circuitClosed === false) {
+            text += ' · mạch chưa kín: chưa nối dây tới thiết bị';
+          }
+        } else if (state === 'ready') {
+          const tgtNode = NEURAL_DEVICE_NODES.find((n) => n.id === sel.target);
+          const tgtInst = tgtNode
+            ? instances.find((i) => i.assetId === tgtNode.assetId && i.visible)
+            : undefined;
+          let hint: string | undefined;
+          if (tgtInst) {
+            const checklist = neuralConnectionEngine.getCausalChecklistWithState(
+              tgtInst,
+              instances,
+              new Map(),
+              result,
+            );
+            hint = checklist.dendritesInput.find(
+              (d) => d.synapseId === sel.id,
+            )?.missingStateHintVi;
+          }
+          text = hint ? `READY — đủ đồ, chưa kích hoạt. ${hint}` : 'READY — đủ đồ, chưa kích hoạt';
+        } else {
+          text = 'OFF — thiếu thiết bị trên bàn';
+        }
+        const signature = `${sel.id}|${state}|${text}`;
+        if (signature !== selectedEdgeLiveSigRef.current) {
+          selectedEdgeLiveSigRef.current = signature;
+          setSelectedEdgeLiveInfo({ edgeId: sel.id, text, state });
+        }
+      } else if (selectedEdgeLiveSigRef.current !== '') {
+        selectedEdgeLiveSigRef.current = '';
+        setSelectedEdgeLiveInfo(null);
+      }
+    });
+    return () => {
+      window.removeEventListener('openlab:tare', onTare);
+      window.removeEventListener('openlab:hand-button-press', onHandPress);
+      unsubscribe();
+    };
+  }, []);
+
   const edgeClickCandidateRef = useRef<{ edge: NeuralSynapseEdge; startX: number; startY: number } | null>(null);
   const [edgePopupPos, setEdgePopupPos] = useState<{ x: number; y: number } | null>(null);
   const edgePopupPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -519,6 +633,8 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
   const dragStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const cameraStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const lastClickTimeRef = useRef<number>(0);
+  // Vòng 79 (10-A): đếm khung để ghi kênh dataset cho cầu nối tay (mỗi 3 khung).
+  const handCanvasFrameRef = useRef<number>(0);
 
   const nodesRef = useRef<NodeSimulationState[]>([]);
   const particlesRef = useRef<SynapseParticle[]>([]);
@@ -1055,6 +1171,28 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
         n.y += (n.ty - n.y) * (prefersReducedMotion ? 0.35 : 0.08);
       });
 
+      // Vòng 79 (10-A): ghi kênh dữ liệu cho cầu nối tay — vị trí màn
+      // hình + bán kính + cờ lọc từng nút + cạnh đã lọc + camera vào
+      // canvas.dataset, mỗi 3 khung (N=3 chốt M0-6; settle được ghi
+      // trong tối đa 3 khung). Chuột không đọc kênh này.
+      handCanvasFrameRef.current += 1;
+      if (handCanvasFrameRef.current % 3 === 0) {
+        const r1 = (v: number) => Math.round(v * 10) / 10;
+        canvas.dataset.handCanvasData = JSON.stringify({
+          n: nodesRef.current.map(n => [
+            n.device.id,
+            r1((n.x - cam.x) * cam.zoom + w / 2),
+            r1((n.y - cam.y) * cam.zoom + h / 2),
+            r1(n.radius * cam.zoom),
+            filteredNodeIds.has(n.device.id) ? 0 : 1,
+          ]),
+          e: filteredEdges.map(e => [e.source, e.target]),
+          c: [r1(cam.x), r1(cam.y), Math.round(cam.zoom * 1000) / 1000],
+          w,
+          h,
+        });
+      }
+
       const maxParticles =
         prefersReducedMotion || qualityMode === 'performance'
           ? 0
@@ -1199,6 +1337,14 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
 
         const meta = SYNAPSE_META[edge.type] || { color: strokeColor };
 
+        // Vòng 67 §2.1: trạng thái cạnh thật (OFF/READY/LIVE) từ bus.
+        const liveResult = liveEdgeResultRef.current;
+        const edgeState = edgeStateOf(liveResult, edge.id);
+        const isFlashing =
+          edgeState === 'live' &&
+          flashEdgeRef.current.edgeIds.has(edge.id) &&
+          time < flashEdgeRef.current.untilMs;
+
         const isHighlighted =
           isEdgeSelected ||
           isEdgeHovered ||
@@ -1218,10 +1364,27 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
         const cx = midX - (dy / dist) * curvature;
         const cy = midY + (dx / dist) * curvature;
 
-        ctx.moveTo(sPos.x, sPos.y);
-        ctx.quadraticCurveTo(cx, cy, tPos.x, tPos.y);
+        // Vòng 67: self-loop (SYN-BAL-TAR) vẽ cung tròn quanh nút — đường
+        // quadratic suy biến thành điểm khi sPos ≡ tPos.
+        const isSelfLoop = edge.source === edge.target;
+        const loopCx = sPos.x;
+        const loopCy = sPos.y - 18 * cam.zoom;
+        const loopR = 14 * cam.zoom;
+        if (isSelfLoop) {
+          ctx.arc(loopCx, loopCy, loopR, Math.PI * 0.15, Math.PI * 1.85);
+        } else {
+          ctx.moveTo(sPos.x, sPos.y);
+          ctx.quadraticCurveTo(cx, cy, tPos.x, tPos.y);
+        }
 
-        if (meta.dash && !isEdgeSelected) ctx.setLineDash(meta.dash);
+        // Nét theo trạng thái thật — đọc được khi tắt màu:
+        // LIVE liền đậm màu loại, READY đứt, OFF mảnh mờ. Cạnh chọn/hover
+        // giữ ưu tiên màu cao nhất như cũ.
+        if (!isEdgeSelected && edgeState === 'ready') {
+          ctx.setLineDash(meta.dash ?? [5, 5]);
+        } else if (meta.dash && !isEdgeSelected && edgeState === 'off') {
+          ctx.setLineDash(meta.dash);
+        }
 
         if (isEdgeSelected) {
           ctx.strokeStyle = strokeColor;
@@ -1231,6 +1394,14 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
             ctx.shadowBlur = 16;
           }
           ctx.globalAlpha = 1.0;
+        } else if (edgeState === 'live') {
+          ctx.strokeStyle = meta.color;
+          ctx.lineWidth = (isFlashing ? 4.2 : 2.8) * cam.zoom;
+          if (qualityMode !== 'performance') {
+            ctx.shadowColor = meta.color;
+            ctx.shadowBlur = isFlashing ? 14 : 8;
+          }
+          ctx.globalAlpha = 1.0;
         } else if (isHighlighted) {
           ctx.strokeStyle = strokeColor;
           ctx.lineWidth = (isEdgeHovered ? 3.1 : 2.4) * cam.zoom;
@@ -1238,7 +1409,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
             ctx.shadowColor = strokeColor;
             ctx.shadowBlur = qualityMode === 'cinematic' ? 14 : 9;
           }
-          ctx.globalAlpha = 1.0;
+          ctx.globalAlpha = edgeState === 'ready' ? 0.85 : 1.0;
         } else {
           ctx.strokeStyle = strokeColor;
           ctx.lineWidth = 1.2 * cam.zoom;
@@ -1246,17 +1417,56 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
             ctx.shadowColor = strokeColor;
             ctx.shadowBlur = 4;
           }
-          ctx.globalAlpha = selectedNode || selectedExperiment || selectedEdge ? 0.12 : 0.36;
+          ctx.globalAlpha =
+            edgeState === 'ready'
+              ? 0.85
+              : selectedNode || selectedExperiment || selectedEdge
+                ? 0.12
+                : 0.36;
         }
         ctx.stroke();
 
-        // Mũi tên nhỏ tinh tế
+        // Vòng 67: xung sáng chạy dọc cạnh LIVE (hệ số 0,0002 khởi điểm
+        // chưa đo; flash chạy nhanh gấp đôi). Đọc được khi tắt màu nhờ
+        // chuyển động + nét liền đậm.
+        if (edgeState === 'live' && qualityMode !== 'performance') {
+          const speed = 0.0002 * (edge.signalSpeed || 1) * (isFlashing ? 2 : 1);
+          const pt = (time * speed) % 1;
+          let px: number;
+          let py: number;
+          if (isSelfLoop) {
+            const ang = Math.PI * 0.15 + pt * Math.PI * 1.7;
+            px = loopCx + Math.cos(ang) * loopR;
+            py = loopCy + Math.sin(ang) * loopR;
+          } else {
+            px = (1 - pt) * (1 - pt) * sPos.x + 2 * (1 - pt) * pt * cx + pt * pt * tPos.x;
+            py = (1 - pt) * (1 - pt) * sPos.y + 2 * (1 - pt) * pt * cy + pt * pt * tPos.y;
+          }
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.arc(px, py, 3 * cam.zoom, 0, Math.PI * 2);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.shadowColor = meta.color;
+          ctx.shadowBlur = 10;
+          ctx.globalAlpha = 1.0;
+          ctx.fill();
+        }
+
+        // Mũi tên nhỏ tinh tế (self-loop: đầu mũi tên trên cung tròn)
         const t = 0.65;
-        const ax = (1 - t) * (1 - t) * sPos.x + 2 * (1 - t) * t * cx + t * t * tPos.x;
-        const ay = (1 - t) * (1 - t) * sPos.y + 2 * (1 - t) * t * cy + t * t * tPos.y;
+        const ax = isSelfLoop
+          ? loopCx + Math.cos(Math.PI * 1.85) * loopR
+          : (1 - t) * (1 - t) * sPos.x + 2 * (1 - t) * t * cx + t * t * tPos.x;
+        const ay = isSelfLoop
+          ? loopCy + Math.sin(Math.PI * 1.85) * loopR
+          : (1 - t) * (1 - t) * sPos.y + 2 * (1 - t) * t * cy + t * t * tPos.y;
         const nextT = t + 0.02;
-        const nax = (1 - nextT) * (1 - nextT) * sPos.x + 2 * (1 - nextT) * nextT * cx + nextT * nextT * tPos.x;
-        const nay = (1 - nextT) * (1 - nextT) * sPos.y + 2 * (1 - nextT) * nextT * cy + nextT * nextT * tPos.y;
+        const nax = isSelfLoop
+          ? loopCx + Math.cos(Math.PI * 1.85 + 0.12) * loopR
+          : (1 - nextT) * (1 - nextT) * sPos.x + 2 * (1 - nextT) * nextT * cx + nextT * nextT * tPos.x;
+        const nay = isSelfLoop
+          ? loopCy + Math.sin(Math.PI * 1.85 + 0.12) * loopR
+          : (1 - nextT) * (1 - nextT) * sPos.y + 2 * (1 - nextT) * nextT * cy + nextT * nextT * tPos.y;
         const adx = nax - ax;
         const ady = nay - ay;
         const adist = Math.sqrt(adx * adx + ady * ady) || 1;
@@ -1278,8 +1488,12 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
         // Nhãn tóm tắt Mối liên kết tại trung điểm đường cong khi chọn hoặc rê chuột
         if ((isEdgeSelected || isEdgeHovered) && cam.zoom > 0.4) {
           const mt = 0.5;
-          const mxCurve = (1 - mt) * (1 - mt) * sPos.x + 2 * (1 - mt) * mt * cx + mt * mt * tPos.x;
-          const myCurve = (1 - mt) * (1 - mt) * sPos.y + 2 * (1 - mt) * mt * cy + mt * mt * tPos.y;
+          const mxCurve = isSelfLoop
+            ? loopCx
+            : (1 - mt) * (1 - mt) * sPos.x + 2 * (1 - mt) * mt * cx + mt * mt * tPos.x;
+          const myCurve = isSelfLoop
+            ? loopCy - loopR - 10 * cam.zoom
+            : (1 - mt) * (1 - mt) * sPos.y + 2 * (1 - mt) * mt * cy + mt * mt * tPos.y;
           const lawInfo = PHYSICAL_LAW_MAPPINGS[edge.type];
           const pillLabel = lawInfo ? `${meta.studentName}` : edge.id;
           ctx.font = `700 ${Math.max(10, 10.5 * cam.zoom)}px system-ui, -apple-system, sans-serif`;
@@ -1914,7 +2128,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
 
             {/* NÚT MỞ BẢNG ĐIỀU HƯỚNG BÀI HỌC KHI ĐANG THU GỌN */}
             {!isSidebarOpen && (
-              <button
+              <button data-hand-clickable="neural-sidebar-open"
                 type="button"
                 onClick={() => setIsSidebarOpen(true)}
                 className="px-2.5 py-1 rounded-lg bg-[#10223D] hover:bg-[#163056] border border-[#41D9F5]/40 text-[#E8F2FF] text-[11px] font-semibold shadow-xs flex items-center gap-1 transition-all cursor-pointer shrink-0 ml-1"
@@ -1937,7 +2151,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
               role="tablist"
               aria-label="Chế độ hiển thị mạng thiết bị"
             >
-              <button
+              <button data-hand-clickable="neural-view-canvas"
                 type="button"
                 role="tab"
                 aria-selected={viewPresentation === 'cosmos_canvas'}
@@ -1952,7 +2166,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                 <span>🌌</span>
                 <span className="hidden sm:inline">Bản đồ</span>
               </button>
-              <button
+              <button data-hand-clickable="neural-view-table"
                 type="button"
                 role="tab"
                 aria-selected={viewPresentation === 'accessible_table'}
@@ -1987,7 +2201,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
             </div>
 
             {/* 3. DUAL-MODE HỌC SINH / CHUYÊN GIA (TOGGLE 1-CLICK) */}
-            <button
+            <button data-hand-clickable="neural-mode"
               type="button"
               onClick={() => setUserMode(prev => (prev === 'student' ? 'expert' : 'student'))}
               className={`px-2 py-1 rounded-lg border text-[11px] font-medium flex items-center gap-1 transition-all cursor-pointer ${
@@ -2002,7 +2216,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
             </button>
 
             {/* 4. MINI GAME THỬ THÁCH NỐI MẠCH */}
-            <button
+            <button data-hand-clickable="neural-challenge"
               type="button"
               onClick={() => {
                 setChallengeMode(prev => !prev);
@@ -2020,7 +2234,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
             </button>
 
             {/* 5. NÚT PHÓNG TO TOÀN MÀN HÌNH / THU NHỎ (ICON NHỎ) */}
-            <button
+            <button data-hand-clickable="neural-fullscreen"
               type="button"
               onClick={handleToggleFullScreen}
               aria-label={isFullScreen ? 'Thu nhỏ bản đồ lại' : 'Phóng to bản đồ toàn màn hình'}
@@ -2036,7 +2250,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
 
             {/* Vòng 19 (§6.8): nút thu nhỏ thành pill (Z3) — modal không chặn. */}
             {onMinimize ? (
-              <button
+              <button data-hand-clickable="neural-minimize"
                 type="button"
                 onClick={onMinimize}
                 aria-label={t('layout.minimize')}
@@ -2048,7 +2262,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
             ) : null}
 
             {/* 6. NÚT ĐÓNG MẠNG LƯỚI TINH GỌN */}
-            <button
+            <button data-hand-clickable="neural-close"
               type="button"
               onClick={onClose}
               aria-label="Đóng hệ thống mạng lưới thiết bị"
@@ -2075,7 +2289,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                 <span>🪐</span>
                 <span>Chòm Sao Bài Học SGK</span>
               </span>
-              <button
+              <button data-hand-clickable="neural-sidebar-close"
                 onClick={() => setIsSidebarOpen(false)}
                 className="text-[10px] text-[#A8BCD5] hover:text-white px-2 py-0.5 rounded-lg bg-[#0B1930] border border-[rgba(130,180,230,0.2)] hover:bg-[#10223D] flex items-center gap-1 transition-all cursor-pointer"
                 title="Thu gọn bảng để mở rộng sơ đồ"
@@ -2094,7 +2308,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                 className="w-full px-3 py-1.5 text-xs rounded-xl bg-[#0B1930] border border-[rgba(130,180,230,0.22)] text-[#E8F2FF] placeholder-[#6E86A6] focus:outline-none focus:border-[#41D9F5]"
               />
               {searchKeyword && (
-                <button
+                <button data-hand-clickable="neural-search-clear"
                   onClick={() => setSearchKeyword('')}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#A8BCD5] hover:text-white text-xs cursor-pointer"
                 >
@@ -2110,7 +2324,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                   Danh Mục Bài Học ({filteredExperiments.length})
                 </span>
                 {selectedExperiment && (
-                  <button
+                  <button data-hand-clickable="neural-experiment-clear"
                     onClick={() => setSelectedExperiment(null)}
                     className="text-[10px] text-rose-400 hover:text-rose-300 underline cursor-pointer"
                   >
@@ -2123,7 +2337,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                 {filteredExperiments.map(cluster => {
                   const isActive = selectedExperiment?.id === cluster.id;
                   return (
-                    <div
+                    <div data-hand-clickable="neural-experiment"
                       key={cluster.id}
                       onClick={() => {
                         if (isActive) {
@@ -2155,7 +2369,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                         </span>
                       </div>
                       {isActive && onTriggerMacroCluster && (
-                        <button
+                        <button data-hand-clickable="neural-deploy-cluster"
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
@@ -2210,7 +2424,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                       const isSel = selectedNode?.id === dev.id;
                       const inScene = activeSceneDeviceIds.includes(dev.id);
                       return (
-                        <div
+                        <div data-hand-clickable="neural-device-card"
                           key={dev.id}
                           tabIndex={0}
                           role="button"
@@ -2258,7 +2472,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                           </div>
 
                           {onSelectDevice && (
-                            <button
+                            <button data-hand-clickable="neural-device-add"
                               type="button"
                               onClick={e => {
                                 e.stopPropagation();
@@ -2278,6 +2492,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
             ) : (
               <canvas
                 ref={canvasRef}
+                data-hand-canvas="neural-network"
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
@@ -2287,6 +2502,24 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                 onContextMenu={handleContextMenu}
                 className="w-full h-full block"
               />
+            )}
+
+            {/* Vòng 67: chú giải 3 trạng thái cạnh (đọc được khi tắt màu) */}
+            {viewPresentation === 'cosmos_canvas' && (
+              <div className="absolute bottom-14 left-3 z-20 flex flex-col gap-1 px-2.5 py-1.5 rounded-xl bg-[#050B18]/85 border border-[rgba(130,180,230,0.2)] backdrop-blur-md text-[10px] text-[#A8BCD5] pointer-events-none">
+                <span className="flex items-center gap-1.5">
+                  <span className="inline-block w-5 border-t-[3px] border-solid border-emerald-300" />
+                  <span>{t('nav.neural.legendLive')}</span>
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="inline-block w-5 border-t-2 border-dashed border-amber-300" />
+                  <span>{t('nav.neural.legendReady')}</span>
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="inline-block w-5 border-t border-solid border-slate-500 opacity-60" />
+                  <span>{t('nav.neural.legendOff')}</span>
+                </span>
+              </div>
             )}
 
             {/* CHÚ GIẢI HỆ HÀNH TINH (PLANETARY COSMOS LEGEND) — ĐẶT GÓC TRÊN TRÁI ĐỂ KHÔNG ĐÈ THANH ĐIỀU KHIỂN ĐÁY */}
@@ -2341,7 +2574,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                   </span>
                 </div>
                 {onTriggerMacroCluster && (
-                  <button
+                  <button data-hand-clickable="neural-deploy-cluster"
                     type="button"
                     onClick={() => {
                       audioFX.playSuccessChime();
@@ -2353,7 +2586,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                     <span>Đưa {selectedExperiment.deviceIds.length} thiết bị ra Bàn 3D</span>
                   </button>
                 )}
-                <button
+                <button data-hand-clickable="neural-experiment-dismiss"
                   type="button"
                   onClick={() => setSelectedExperiment(null)}
                   className="w-6 h-6 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center text-xs cursor-pointer"
@@ -2378,7 +2611,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                     {selectedNodeDetails.outgoing.length} tác động ra · {selectedNodeDetails.incoming.length} nhận vào
                   </span>
                 </div>
-                <button
+                <button data-hand-clickable="neural-detail-open"
                   onClick={() => {
                     setShowDetailDrawer(true);
                     audioFX.playNodeClick();
@@ -2389,7 +2622,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                   <span>📋</span>
                   <span>Chi tiết</span>
                 </button>
-                <button
+                <button data-hand-clickable="neural-node-deselect"
                   onClick={() => {
                     setSelectedNode(null);
                     audioFX.playNodeClick();
@@ -2508,7 +2741,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                   className="absolute z-40 w-[350px] sm:w-[380px] max-w-[calc(100vw-24px)] rounded-2xl bg-[#071326]/38 border border-[#FACC15]/65 backdrop-blur-xl p-2.5 shadow-[0_20px_50px_rgba(0,0,0,0.65)] space-y-2 pointer-events-auto animate-in fade-in zoom-in-95 duration-150 select-none cursor-grab active:cursor-grabbing"
                 >
                   {/* Hộp 1: Tiêu đề Popup (Thanh nắm kéo di chuyển) & Nút nghe lại / tắt */}
-                  <div
+                  <div data-hand-drag="neural-popup"
                     className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#071326]/95 border border-[#FACC15]/80 backdrop-blur-xl shadow-md cursor-grab active:cursor-grabbing"
                     title="Giữ chuột tại đây hoặc trên khung để kéo di chuyển hộp thông tin"
                   >
@@ -2518,7 +2751,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                       <span className="truncate">{userMode === 'student' ? sMeta?.studentName : sMeta?.name}</span>
                     </span>
                     <div className="flex items-center gap-1 shrink-0">
-                      <button
+                      <button data-hand-clickable="neural-popup-listen"
                         type="button"
                         onPointerDown={(e) => e.stopPropagation()}
                         onClick={() => {
@@ -2533,7 +2766,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                       >
                         🔊
                       </button>
-                      <button
+                      <button data-hand-clickable="neural-popup-close"
                         type="button"
                         onPointerDown={(e) => e.stopPropagation()}
                         onClick={() => {
@@ -2590,9 +2823,24 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                     </div>
                   )}
 
+                  {/* Vòng 67: trạng thái cạnh thật + số đo thật từ tín hiệu */}
+                  {selectedEdgeLiveInfo && selectedEdgeLiveInfo.edgeId === selectedEdge.id && (
+                    <div
+                      className={`px-3 py-2 rounded-xl backdrop-blur-xl shadow-md text-[11px] font-semibold leading-snug border ${
+                        selectedEdgeLiveInfo.state === 'live'
+                          ? 'bg-[#052e1b]/95 border-emerald-400/60 text-emerald-200'
+                          : selectedEdgeLiveInfo.state === 'ready'
+                            ? 'bg-[#2a2105]/95 border-amber-400/50 text-amber-200'
+                            : 'bg-[#1a2233]/95 border-slate-500/40 text-slate-300'
+                      }`}
+                    >
+                      {selectedEdgeLiveInfo.text}
+                    </div>
+                  )}
+
                   {/* Hộp 5: Nút thao tác đưa trọn cặp ra bàn 3D */}
                   {onSelectDevice && src && tgt && (
-                    <button
+                    <button data-hand-clickable="neural-popup-deploy"
                       type="button"
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={() => {
@@ -2613,7 +2861,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
 
             {/* THANH ĐIỀU KHIỂN DƯỚI ĐÁY */}
             <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 p-1 rounded-2xl bg-[#050B18]/90 border border-[rgba(130,180,230,0.22)] backdrop-blur-xl shadow-2xl text-xs pointer-events-auto">
-              <button
+              <button data-hand-clickable="neural-zoom-in"
                 type="button"
                 onClick={handleZoomIn}
                 className="w-8 h-8 rounded-xl bg-[#0B1930] hover:bg-[#10223D] text-[#E8F2FF] border border-[rgba(130,180,230,0.2)] flex items-center justify-center text-sm font-bold transition-all hover:scale-105 active:scale-95 cursor-pointer"
@@ -2621,7 +2869,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
               >
                 ➕
               </button>
-              <button
+              <button data-hand-clickable="neural-zoom-out"
                 type="button"
                 onClick={handleZoomOut}
                 className="w-8 h-8 rounded-xl bg-[#0B1930] hover:bg-[#10223D] text-[#E8F2FF] border border-[rgba(130,180,230,0.2)] flex items-center justify-center text-sm font-bold transition-all hover:scale-105 active:scale-95 cursor-pointer"
@@ -2629,14 +2877,14 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
               >
                 ➖
               </button>
-              <button
+              <button data-hand-clickable="neural-reset"
                 onClick={handleResetCamera}
                 className="w-8 h-8 rounded-xl bg-[#0B1930] hover:bg-[#10223D] text-[#E8F2FF] border border-[rgba(130,180,230,0.2)] flex items-center justify-center text-sm transition-all hover:scale-105 active:scale-95 cursor-pointer"
                 title="Căn giữa sơ đồ (Nhấp đúp chuột lên màn hình)"
               >
                 🎯
               </button>
-              <button
+              <button data-hand-clickable="neural-fullscreen"
                 type="button"
                 onClick={handleToggleFullScreen}
                 className={`h-8 px-2.5 rounded-xl border flex items-center justify-center gap-1 text-xs font-semibold whitespace-nowrap transition-all hover:scale-105 active:scale-95 cursor-pointer ${
@@ -2649,7 +2897,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                 <span>{isFullScreen ? '🗗' : '⛶'}</span>
                 <span className="hidden sm:inline whitespace-nowrap">{isFullScreen ? 'Thu lại' : 'Toàn màn hình'}</span>
               </button>
-              <button
+              <button data-hand-clickable="neural-drawer-toggle"
                 onClick={() => {
                   if (selectedNode) {
                     setShowDetailDrawer(prev => !prev);
@@ -2674,7 +2922,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
               >
                 📋
               </button>
-              <button
+              <button data-hand-clickable="neural-signal"
                 onClick={() => setIsFiringSignal(prev => !prev)}
                 className={`w-8 h-8 rounded-xl flex items-center justify-center text-sm transition-all hover:scale-105 active:scale-95 cursor-pointer ${
                   isFiringSignal
@@ -2685,7 +2933,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
               >
                 ⚡
               </button>
-              <button
+              <button data-hand-clickable="neural-sound"
                 onClick={handleToggleSound}
                 className={`w-8 h-8 rounded-xl flex items-center justify-center text-sm transition-all hover:scale-105 active:scale-95 cursor-pointer ${
                   !isSoundMuted
@@ -2696,14 +2944,14 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
               >
                 {!isSoundMuted ? '🔊' : '🔇'}
               </button>
-              <button
+              <button data-hand-clickable="neural-export-png"
                 onClick={handleExportDiagramPng}
                 className="w-8 h-8 rounded-xl bg-[#0B1930] hover:bg-[#10223D] text-[#E8F2FF] border border-[rgba(130,180,230,0.2)] flex items-center justify-center text-sm transition-all hover:scale-105 active:scale-95 cursor-pointer"
                 title="Lưu ảnh chụp sơ đồ nơ-ron PNG"
               >
                 📸
               </button>
-              <button
+              <button data-hand-clickable="neural-theme"
                 onClick={() => {
                   setMapTheme(prev => prev === 'dark' ? 'light' : prev === 'light' ? 'transparent' : 'dark');
                   audioFX.playNodeClick();
@@ -2725,7 +2973,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
               >
                 {mapTheme === 'dark' ? '🌙' : mapTheme === 'light' ? '☀️' : '🪟'}
               </button>
-              <button
+              <button data-hand-clickable="neural-layout"
                 onClick={() => {
                   const nextMode = layoutMode === 'circular' ? 'neural_layers' : 'circular';
                   setLayoutMode(nextMode);
@@ -2737,13 +2985,13 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                 🔄
               </button>
               <div className="h-4 w-px bg-[rgba(130,180,230,0.2)] mx-0.5" />
-              <button
+              <button data-hand-clickable="neural-help"
                 className="w-8 h-8 rounded-xl bg-[#0B1930]/70 hover:bg-[#10223D] text-[#A8BCD5] border border-[rgba(130,180,230,0.18)] flex items-center justify-center text-xs transition-all cursor-help"
                 title={`Hướng dẫn: Cuộn chuột để Thu/Phóng · Giữ chuột trái trên thiết bị và kéo ra ngoài để đặt xuống bàn 3D · Nhấp đúp để Căn giữa (${filteredNodes.length} thiết bị, ${filteredEdges.length} khớp nối)`}
               >
                 ℹ️
               </button>
-              <button
+              <button data-hand-clickable="neural-close"
                 type="button"
                 onClick={onClose}
                 title="Đóng hệ thống mạng lưới và quay lại bàn thí nghiệm 3D (Esc)"
@@ -2773,7 +3021,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                     </p>
                   </div>
                 </div>
-                <button
+                <button data-hand-clickable="neural-drawer-close"
                   onClick={() => {
                     setShowDetailDrawer(false);
                     audioFX.playNodeClick();
@@ -2899,7 +3147,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                           <div className="pt-0.5 flex items-center justify-between gap-1 text-[9px]">
                             <span className="text-[#41D9F5]/70 truncate">📚 {edge.experimentContext}</span>
                             {tgt && (
-                              <button
+                              <button data-hand-clickable="neural-drawer-edge"
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -2975,7 +3223,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
                           <div className="pt-0.5 flex items-center justify-between gap-1 text-[9px]">
                             <span className="text-[#9B83FF]/70 truncate">📚 {edge.experimentContext}</span>
                             {src && (
-                              <button
+                              <button data-hand-clickable="neural-drawer-edge"
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -2999,7 +3247,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
               {/* Nút nạp vào phòng lab 3D */}
               {onSelectDevice && (
                 <div className="mt-4 pt-3 border-t border-[rgba(130,180,230,0.18)]">
-                  <button
+                  <button data-hand-clickable="neural-device-add"
                     onClick={() => onSelectDevice(selectedNode.id)}
                     className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-[#4D8DFF] to-[#9B83FF] hover:from-[#3b7be8] hover:to-[#886ef5] text-white font-semibold text-[11px] shadow-lg shadow-[#4D8DFF]/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
                   >

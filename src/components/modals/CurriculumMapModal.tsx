@@ -23,12 +23,20 @@ export interface CurriculumMapModalProps {
    * mở lại. Không truyền = không có nút thu nhỏ (hành vi cũ).
    */
   onMinimize?: () => void;
+  /**
+   * Vòng 64 (F1): nút "Bắt đầu bài" ở mỗi dòng — App nhận callback này,
+   * phát CustomEvent 'openlab:start-workflow' cho viewport (nơi duy nhất
+   * sở hữu engine) rồi đóng modal. Modal KHÔNG import engine (tránh 2 bản
+   * sao singleton ở chunk lazy). Không truyền = chỉ xem bảng (hành vi cũ).
+   */
+  onSelectWorkflow?: (workflowId: string) => void;
 }
 
 export const CurriculumMapModal: React.FC<CurriculumMapModalProps> = ({
   isOpen,
   onClose,
   onMinimize,
+  onSelectWorkflow,
 }) => {
   const { t, lang } = useLanguage();
   if (!isOpen) return null;
@@ -97,6 +105,18 @@ export const CurriculumMapModal: React.FC<CurriculumMapModalProps> = ({
                     <td className="py-2 pr-2">
                       <span className="font-bold text-white">{row.workflowId}</span>
                       <span className="block text-xs text-slate-300">{title}</span>
+                      {/* Vòng 64 (F1): mở bài từ bảng đối chiếu — mọi dòng
+                          cùng 1 nút tham số row.workflowId (startWorkflow
+                          trả false với id lạ, không đổi trạng thái). Key
+                          workflow-select vào allowlist con trỏ-tay V53. */}
+                      <button
+                        type="button"
+                        data-hand-clickable="workflow-select"
+                        onClick={() => onSelectWorkflow?.(row.workflowId)}
+                        className="mt-1.5 px-2 py-1 rounded-lg bg-sky-500/20 border border-sky-400/50 text-sky-200 text-xs font-bold hover:bg-sky-500/30 cursor-pointer"
+                      >
+                        {t('curriculum.startWorkflow')}
+                      </button>
                     </td>
                     <td className="py-2 pr-2 text-slate-200">{row.gdptLessonVi}</td>
                     <td className="py-2 pr-2">

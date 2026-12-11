@@ -57,6 +57,7 @@ import {
   benchPointFromHand,
   calibrateDepthReference,
   classifyFingerPose,
+  computeHandProfile,
   computePinchRatio,
   DEFAULT_HAND_SIZE_REF_RATIO,
   DepthTrustTracker,
@@ -64,8 +65,11 @@ import {
   HAND_LANDMARK_CONNECTIONS,
   HandIntentMachine,
   HandVelocityTracker,
+  handOpenness01,
   handSizePx,
+  HAND_TWO_HANDS_GATE_MEDIAN_MS,
   HAND_VIEWPORT_ROTATE_ENTER,
+  HAND_VIEWPORT_ROTATE_EXIT,
   HAND_VIEWPORT_ROTATE_SLOW_MEDIAN_MS,
   isDepthFreezeOverridable,
   isGrabPinch,
@@ -85,8 +89,12 @@ import {
   TwoHandViewportRotateTracker,
   TwoHandZoomTracker,
   validateTwoPointCalibration,
+  viewportSlowFactor,
 } from '../../hand-tracking/handMath';
 import { handPerfStats, updateHandPerfStats } from '../../three-runtime/perfStats';
+// Vòng 67 §2.4: tracker exploded view + sự kiện mức tách cho viewport.
+import { createExplodeTracker, stepExplodeTracker } from '../../hand-tracking/explodeTracker';
+import { EXPLODE_EVENT, ExplodeEventDetail } from '../../domain/explodeView';
 // Vòng 53: con trỏ-tay→DOM (chế độ riêng, màu tím — xem handCursor.ts).
 import {
   HAND_CURSOR_DWELL_MS,
@@ -94,11 +102,18 @@ import {
   HandCursorModeTracker,
   screenPointFromHand,
 } from '../../hand-tracking/handCursor';
+// Vòng 79: cầu nối tay → canvas mạng nơ-ron (handCanvasBridge.ts).
+import {
+  HandCanvasBridge,
+  parseHandCanvasData,
+  type HandCanvasEvent,
+} from '../../hand-tracking/handCanvasBridge';
 import type {
   BenchPoint,
   DepthCalibrationTwoPoint,
   FingerPose,
   HandIntentEmission,
+  HandProfile,
   HandSide,
   HandVelocity,
   Landmark,
@@ -199,21 +214,25 @@ export interface HandViewportRotateDetail {
  * → p-low → slow. Điều kiện twist-idle không có mã riêng: twist đòi 2 tay
  * chụm nên đã bị 'not-open' bao (pose chụm loại trừ pose mở).
  */
-const ROTATE_BLOCK_LABELS: Record<string, string> = {
-  holding: 'đang cầm — không xoay',
-  'gate-closed': 'cổng 2 tay chưa mở',
-  lost: 'mất dấu tay',
-  'zoom-lock': 'zoom đang giữ khóa',
-  'freeze-both': 'đóng băng Z cả 2 tay',
-  'freeze-right': 'đóng băng Z tay phải',
-  'freeze-left': 'đóng băng Z tay trái',
-  'not-open-both': 'cả 2 tay chưa mở đủ',
-  'not-open-right': 'tay phải chưa mở đủ',
-  'not-open-left': 'tay trái chưa mở đủ',
-  'p-low': 'P chưa tới 0,12',
-  slow: 'máy chậm (median > 50 ms)',
-  freeze: 'đóng băng Z 1 tay',
-  'not-open': '1 tay chưa mở đủ',
+// Vòng 69 (KT-04): hậu tố key i18n cho mã lý do chặn (nhãn ở
+// perf.handRotateBlock.* trong bảng dịch vi/en). Mã lạ không có hậu tố
+// thì chip hiện đúng mã gốc (không gọi translate với key rỗng hậu tố).
+const BLOCK_KEY_SUFFIX: Record<string, string> = {
+  holding: 'holding',
+  'gate-closed': 'gateClosed',
+  lost: 'lost',
+  'zoom-lock': 'zoomLock',
+  'freeze-both': 'freezeBoth',
+  'freeze-right': 'freezeRight',
+  'freeze-left': 'freezeLeft',
+  'not-open-both': 'notOpenBoth',
+  'not-open-right': 'notOpenRight',
+  'not-open-left': 'notOpenLeft',
+  'p-low': 'pLow',
+  'slow-degraded': 'slowDegraded',
+  'slow-stop': 'slowStop',
+  freeze: 'freeze',
+  'not-open': 'notOpen',
 };
 
 /** Trạng thái riêng của một slot tay (GĐ3: slot A + slot B song song). */
@@ -254,7 +273,7 @@ function newHandSlotState(): HandSlotState {
 
 interface Props {
   onHandEvent: (e: HandEvent) => void;
-  onError: (messageVi: string) => void;
+  onError: (message: string) => void;
   /** Vòng 47: danh sách cột X của vật trên kệ (từ App — scene.instances đã
    *  reconcile, filter slot 'shelf' → map positionM[0]); panel dùng để
    *  dính kệ theo X+cao (NCKH #3 §4.3). Không có thì luật cũ V46 (Z sâu). */
@@ -265,7 +284,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
   const { t, lang } = useLanguage();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [status, setStatus] = useState<string>('Đang nạp mô hình nhận diện tay…');
+  const [status, setStatus] = useState<string>(() => t('layout.handLoadingModel'));
   const [modelSource, setModelSource] = useState<string>('');
   const [grabbing, setGrabbing] = useState(false);
   // Vòng 19 (§6.4): thu nhỏ thành mini preview 96×72 px (video vẫn chạy để
@@ -298,6 +317,9 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
   const [calibrating, setCalibrating] = useState(false);
   const [calibStep, setCalibStep] = useState<1 | 2>(1);
   const [calibLine, setCalibLine] = useState<string | null>(null);
+  // V56-fix (đòn 2): dòng trạng thái hồ sơ tay (đang đo / xong kèm P₀ /
+  // chưa hiệu chuẩn được) — đổi hiếm nên qua React state như calibLine.
+  const [profileLine, setProfileLine] = useState<string | null>(null);
   // GĐ3: 2 tay có đang bật không (cổng hiệu năng) — đổi dòng gợi ý cuối panel.
   const [twoHands, setTwoHands] = useState(false);
   // Vòng 53: con trỏ-tay→DOM (chế độ riêng, màu tím). Máy trạng thái chế
@@ -307,6 +329,12 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
   const [cursorMode, setCursorMode] = useState(false);
   const cursorModeRef = useRef(new HandCursorModeTracker());
   const cursorDwellRef = useRef(new HandCursorDwellTracker());
+  // Vòng 79: cầu nối canvas nơ-ron + tracker zoom 2 tay riêng cho modal
+  // + trạng thái kéo popup bằng tay (chụm-giữ thanh tiêu đề).
+  const handCanvasBridgeRef = useRef(new HandCanvasBridge());
+  const handCanvasElRef = useRef<HTMLCanvasElement | null>(null);
+  const handCanvasZoomRef = useRef(new TwoHandZoomTracker());
+  const popupDragRef = useRef<{ el: HTMLElement; pinchStartMs: number | null; down: boolean } | null>(null);
   const cursorDotRef = useRef<HTMLDivElement | null>(null);
   const cursorArcRef = useRef<SVGCircleElement | null>(null);
   const cursorLabelRef = useRef<HTMLSpanElement | null>(null);
@@ -316,6 +344,29 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
   };
   const exitCursorModeUI = () => {
     cursorDwellRef.current.reset();
+    // Vòng 79: thoát chế độ con trỏ → reset cầu nối canvas (phát
+    // pointerup chống kẹt kéo) + bỏ trạng thái kéo popup.
+    if (handCanvasElRef.current) {
+      const rect = handCanvasElRef.current.getBoundingClientRect();
+      for (const ev of handCanvasBridgeRef.current.reset(rect.left, rect.top)) {
+        handCanvasElRef.current.dispatchEvent(
+          new PointerEvent(ev.type, {
+            clientX: ev.clientX,
+            clientY: ev.clientY,
+            bubbles: true,
+            cancelable: true,
+            pointerId: 79,
+            pointerType: 'touch',
+            isPrimary: true,
+            button: 0,
+            buttons: 0,
+          }),
+        );
+      }
+      handCanvasElRef.current = null;
+    }
+    popupDragRef.current = null;
+    handCanvasZoomRef.current.reset();
     setCursorMode(false);
   };
   // Vòng 53: vào chế độ bằng nút DOM (đường vào thứ hai cho người dùng
@@ -359,18 +410,54 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     const pMaxTxt = Number.isFinite(st.rotatePMax)
       ? String(Math.round(st.rotatePMax * 100) / 100)
       : '—';
-    const gateTxt = st.gateEnabled ? 'MỞ' : 'ĐÓNG';
+    const gateTxt = translate(
+      langRef.current,
+      st.gateEnabled ? 'perf.handRotateGateOpen' : 'perf.handRotateGateClosed',
+    );
     const lockTxt = st.rotateLock ?? '—';
+    const blockSuffix = st.rotateBlockReason
+      ? BLOCK_KEY_SUFFIX[st.rotateBlockReason]
+      : undefined;
     const blockTxt = st.rotateBlockReason
-      ? (ROTATE_BLOCK_LABELS[st.rotateBlockReason] ?? st.rotateBlockReason)
+      ? blockSuffix
+        ? translate(langRef.current, 'perf.handRotateBlock.' + blockSuffix)
+        : st.rotateBlockReason
       : '—';
+    // V56-fix (đòn 5): phản hồi intent thấy ngay — thanh P hiện từ khung
+    // vào intent (không chờ rotating) + hệ số chậm k + P₀ hồ sơ/valid +
+    // mã chặn mới chữ người đọc được. Không thêm nhãn 3D mới.
+    const slowFactor = viewportSlowFactor(median);
+    const slowTxt = String(Math.round(slowFactor * 100) / 100);
+    const pBarBlocks = Number.isFinite(st.rotatePCurrent)
+      ? Math.max(0, Math.min(10, Math.round((st.rotatePCurrent / 0.3) * 10)))
+      : 0;
+    const pBar = '█'.repeat(pBarBlocks) + '░'.repeat(10 - pBarBlocks);
+    const profile = st.handProfile;
+    const p0Txt = profile
+      ? String(Math.round(profile.p0 * 1000) / 1000)
+      : '—';
+    const profileValidTxt = translate(
+      langRef.current,
+      profile?.valid ? 'perf.handRotateProfileValidYes' : 'perf.handRotateProfileValidNo',
+    );
     if (el) {
-      el.textContent =
-        'Xoay khung nhìn 2 tay — chẩn đoán\n' +
-        `P: ${pTxt} (max lần này ${pMaxTxt}) · Trạng thái: ${st.rotateState}\n` +
-        `Cổng 2 tay: ${gateTxt} · median: ${medianTxt} ms\n` +
-        `Khóa: ${lockTxt} · Chặn: ${blockTxt}\n` +
-        `Intent: ${st.rotateIntentCount} · Confirm: ${st.rotateConfirmCount} · Giết (G12): ${st.rotateKillCount} · Khung chậm >50ms: ${st.rotateSlowFrames}`;
+      el.textContent = translate(langRef.current, 'perf.handRotateDiagTemplate', {
+        p: pTxt,
+        pmax: pMaxTxt,
+        state: st.rotateState,
+        pbar: pBar,
+        gate: gateTxt,
+        median: medianTxt,
+        slowfactor: slowTxt,
+        p0: p0Txt,
+        valid: profileValidTxt,
+        lock: lockTxt,
+        block: blockTxt,
+        intent: st.rotateIntentCount,
+        confirm: st.rotateConfirmCount,
+        kill: st.rotateKillCount,
+        slow: st.rotateSlowFrames,
+      });
     }
     updateHandPerfStats({
       rotateDiagState: st.rotateState,
@@ -383,6 +470,9 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       rotateDiagConfirmCount: st.rotateConfirmCount,
       rotateDiagKillCount: st.rotateKillCount,
       rotateDiagSlowFrames: st.rotateSlowFrames,
+      rotateDiagProfileP0: profile ? profile.p0 : null,
+      rotateDiagProfileValid: profile?.valid ?? false,
+      rotateDiagSlowFactor: slowFactor,
     });
   };
   // Vòng 53: Esc thoát chế độ con trỏ (fail-safe — không kẹt ở chế độ).
@@ -454,6 +544,18 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     // là fallback 1 điểm (sau bước 1, sRef = mốc gần).
     sRef: null as number | null,
     depthCal: null as DepthCalibrationTwoPoint | null,
+    // V56-fix (đòn 2): hồ sơ tay 3 giây — cỡ nghỉ riêng từng tay cho đường
+    // P (depthLogRatio). ĐỘC LẬP với depthCal 2 điểm ở trên: làm cái này
+    // không xóa cái kia; đường Z (sRefMid/depthCal) giữ nguyên từng chữ.
+    // Chỉ sống trong phiên (ref), không ghi bộ nhớ trình duyệt. Thu tự
+    // động khi bật camera (cả 2 tay mở); nút "Đo lại hồ sơ tay" thu lại.
+    handProfile: null as HandProfile | null,
+    profileSamplesLeft: [] as number[],
+    profileSamplesRight: [] as number[],
+    profileCollecting: true,
+    profileStartMs: 0,
+    profileFrameCount: 0,
+    profileLineShown: '',
     // GĐ2: thu mẫu hiệu chuẩn — active khi user bấm nút, đủ 15 mẫu thì tính.
     // Vòng 49: 2 bước — step 1 lưu mốc gần (sNear), step 2 lưu mốc xa.
     calib: { active: false, step: 1 as 1 | 2, samples: [] as number[], sNear: null as number | null },
@@ -483,6 +585,23 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     viewportFirstHintShown: false,
     viewportEdgeHintShown: false,
     viewportSlowHintShown: false,
+    // V56-fix (đòn 1): hint dừng hẳn median > 60 ms — riêng với hint suy
+    // giảm ở trên, mỗi loại 1 lần/phiên camera.
+    viewportSlowStopHintShown: false,
+    // Vòng 59 (RS-S-9, G6): dấu hiệu tại vật đang cầm khi thử xoay KHUNG
+    // NHÌN lúc đang cầm — true = đang hiện (edge-trigger, 1 lần mỗi lần
+    // thử; ẩn khi buông vật hoặc cử chỉ thử kết thúc).
+    viewportBlockedSignShown: false,
+    // Vòng 59 (RS-S-9, G6): dấu hiệu hiện vì cầm vật giữa lúc đang xoay
+    // KHUNG NHÌN (grab làm dừng xoay) thì giữ tới khi buông vật, không
+    // ẩn theo cử chỉ thử kết thúc như đường thử-lúc-đang-cầm.
+    viewportBlockedSignFromGrab: false,
+    // V56-fix (đòn 4b): mốc span đầu cử chỉ zoom (span thô + hệ số chiều
+    // sâu tại khung zoom idle → intent) để zoomSignal thách thức sống sót
+    // qua reset tracker khi viewport đang giữ khóa. 0 = chưa có mốc.
+    zoomAnchorSpan: 0,
+    zoomAnchorFactor: 1,
+    zoomPrevState: 'idle' as 'idle' | 'intent' | 'zooming',
     // Vòng 56 (bước 0 — HUD chẩn đoán xoay khung nhìn 2 tay): trạng thái
     // hiển thị + bộ đếm + P_max + mã lý do chặn cho HUD (xem thiết kế §3).
     // Chỉ đo, KHÔNG đổi ngưỡng/gain — mọi hằng số xoay giữ nguyên (§6).
@@ -513,6 +632,9 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     // Vòng 50 (C5): đã gợi ý "đang cầm nên chưa phóng to được" trong lần cầm
     // này chưa — 1 lần mỗi lần cầm, xóa ở endHold.
     holdingZoomHintShown: false,
+    // Vòng 67: tracker exploded view + mức tách đã dispatch gần nhất.
+    explode: createExplodeTracker(),
+    explodeDispatchedT: 0,
   });
 
   useEffect(() => {
@@ -528,6 +650,19 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     st.viewportFirstHintShown = false;
     st.viewportEdgeHintShown = false;
     st.viewportSlowHintShown = false;
+    st.viewportSlowStopHintShown = false;
+    // V56-fix (đòn 2): phiên camera mới → thu hồ sơ tay lại từ đầu.
+    st.handProfile = null;
+    st.profileSamplesLeft = [];
+    st.profileSamplesRight = [];
+    st.profileCollecting = true;
+    st.profileStartMs = 0;
+    st.profileFrameCount = 0;
+    st.profileLineShown = '';
+    st.zoomAnchorSpan = 0;
+    st.zoomAnchorFactor = 1;
+    st.zoomPrevState = 'idle';
+    setProfileLine(translate(langRef.current, 'layout.handProfileCollecting'));
     // Vòng 56 (bước 0 — HUD chẩn đoán): reset bộ đếm + P_max + lý do chặn
     // mỗi phiên camera để phiên sau đo lại từ đầu.
     st.viewportPrevState = 'idle';
@@ -575,6 +710,16 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     // GĐ3: kết thúc cầm vật (release/place/tracking-lost/rơi do tracker) —
     // dọn trạng thái giữ + áp dụng 2 tay đang hoãn (nếu cổng đã bật).
     const endHold = () => {
+      // Vòng 59 (RS-S-9, G6): buông vật → ẩn dấu hiệu chặn xoay khung nhìn.
+      if (st.viewportBlockedSignShown) {
+        st.viewportBlockedSignShown = false;
+        st.viewportBlockedSignFromGrab = false;
+        window.dispatchEvent(
+          new CustomEvent('openlab:hand-viewport-rotate-blocked', {
+            detail: { blocked: false },
+          }),
+        );
+      }
       st.holding = false;
       st.guideSlot = null;
       st.grab2.reset();
@@ -704,13 +849,15 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       slot: HandSlotState,
       lm: Landmark[],
       nowMs: number,
-      opts: { calibrate: boolean; speedScale: number },
+      opts: { calibrate: boolean; speedScale: number; side: HandSide | null },
     ): {
       point: BenchPoint;
       rawPoint: BenchPoint;
       pose: FingerPose;
       ratio: number;
       depthLogRatio: number;
+      /** V56-fix (đòn 2): cỡ tay thô (px) — frame callback thu mẫu hồ sơ. */
+      sizePx: number;
       /** Vòng 51 (G4): chiều sâu tay này có đang tin được không (không freezeZ). */
       trusted: boolean;
     } => {
@@ -830,9 +977,20 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       // d_phải − d_trái cho HUD xoay khung nhìn (V51 mới dùng P để xoay).
       // Vòng 49: tỉ lệ theo sRefMid (trung bình nhân 2 mốc) khi hiệu
       // chuẩn 2 điểm; P vẫn tính trên ln(s) nên dấu Z lật không đổi P.
+      // V56-fix (đòn 2): hồ sơ tay valid → d dùng cỡ nghỉ của ĐÚNG tay đó
+      // (P₀ về ~0); chưa valid → ln(sizePx/sRefMid) như cũ. sRefMid/
+      // depthCal cho đường Z ở trên giữ nguyên từng chữ — điểm tay Z
+      // không đổi hành vi ở V56.
+      const profileSRef =
+        st.handProfile?.valid && opts.side !== null
+          ? opts.side === 'Left'
+            ? st.handProfile.sRefLeft
+            : st.handProfile.sRefRight
+          : null;
+      const depthRef = profileSRef !== null && profileSRef > 0 ? profileSRef : sRefMid;
       const depthLogRatio =
-        Number.isFinite(sizePx) && sizePx > 0 && sRefMid > 0 ? Math.log(sizePx / sRefMid) : 0;
-      return { point, rawPoint: raw, pose, ratio, depthLogRatio, trusted: trust.trusted };
+        Number.isFinite(sizePx) && sizePx > 0 && depthRef > 0 ? Math.log(sizePx / depthRef) : 0;
+      return { point, rawPoint: raw, pose, ratio, depthLogRatio, sizePx, trusted: trust.trusted };
     };
 
     controller
@@ -842,8 +1000,20 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
           controller.stop();
           return;
         }
-        setModelSource(source === 'local' ? 'Mô hình: máy chủ local' : 'Mô hình: CDN (Vòng 3 sẽ đưa về local)');
-        setStatus('Đang mở camera…');
+        setModelSource(
+          translate(
+            langRef.current,
+            source === 'local' ? 'layout.handModelLocal' : 'layout.handModelCdn',
+          ),
+        );
+        // GĐ4 (thắng 6): setStatus chỉ khi chuỗi đổi — như mọi chỗ khác
+        // trong panel (trước đây gọi trực tiếp; mở camera chỉ 1 lần nên
+        // không lộ, nhưng V28 khóa lại cho đúng luật).
+        const openingText = translate(langRef.current, 'layout.handOpeningCamera');
+        if (openingText !== st.lastStatus) {
+          st.lastStatus = openingText;
+          setStatus(openingText);
+        }
         const video = videoRef.current;
         if (!video) return;
         return controller.start(
@@ -872,6 +1042,8 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               st.slotB.depthTrust.reset();
               st.zoom.reset();
               st.zooming = false;
+              st.zoomAnchorSpan = 0;
+              st.zoomPrevState = 'idle';
               // Vòng 30b (GĐ5b, G8): mất tay — tracker xoay đếm grace
               // 300 ms (như GĐ1) rồi mới kết thúc; hết grace thì phát
               // 'rotate-end' để App commit góc cuối (góc vẫn giữ nguyên).
@@ -1079,11 +1251,18 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
             // GĐ3: tay dẫn (đang cầm) đi chậm một nửa khi cầm 2 tay.
             const guideSpeedScale =
               st.holding && st.grabMode === 'two-hand' ? 0.5 : 1;
+            const sideB: HandSide | null =
+              st.primarySide === 'Right'
+                ? 'Left'
+                : st.primarySide === 'Left'
+                  ? 'Right'
+                  : null;
             const resA =
               lmA && lm9A
                 ? trackHand(st.slotA, lmA, nowMs, {
                     calibrate: true,
                     speedScale: st.guideSlot === 'A' ? guideSpeedScale : 1,
+                    side: st.primarySide,
                   })
                 : null;
             const resB =
@@ -1091,6 +1270,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 ? trackHand(st.slotB, lmB, nowMs, {
                     calibrate: false,
                     speedScale: st.guideSlot === 'B' ? guideSpeedScale : 1,
+                    side: sideB,
                   })
                 : null;
             const pointA = resA?.point ?? null;
@@ -1105,11 +1285,74 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
             // Vòng 51: tính pDiff cùng chỗ để khỏi nhân đôi công thức (P từ
             // s thô; tracker tự lọc One Euro trên P đã trừ + zero P₀).
             let pDiff = NaN;
+            // V56-fix (đòn 4a-1): hệ số chiều sâu bù phối cảnh cho span
+            // zoom = (e^dR + e^dL)/2 từ chính depthLogRatio đã tính cho P
+            // (e^d = s/sRef). Hồ sơ valid thì d dùng sRef từng tay — tỉ lệ
+            // hệ số theo thời gian vẫn đúng (hằng số từng tay triệt tiêu
+            // gần hết; sai số trọng số ≤ ~1,3% ở lệch tay 13%).
+            let depthSpanFactor = 1;
+            let spanRawCurrent = 0;
             if (resA && resB && st.primarySide !== null) {
               const dRight = st.primarySide === 'Right' ? resA.depthLogRatio : resB.depthLogRatio;
               const dLeft = st.primarySide === 'Right' ? resB.depthLogRatio : resA.depthLogRatio;
               pDiff = dRight - dLeft;
               updateHandPerfStats({ rotateDepthDiff: pDiff });
+              const factor = (Math.exp(dRight) + Math.exp(dLeft)) / 2;
+              depthSpanFactor = Number.isFinite(factor) && factor > 0 ? factor : 1;
+            }
+            // V56-fix (đòn 2): thu mẫu hồ sơ tay khi cả 2 tay đều mở — mỗi
+            // khung 1 mẫu sizePx cho mỗi tay theo phía Left/Right. Kiểm
+            // tra chấp nhận mỗi 15 khung thu (không chạy mỗi khung). Đạt
+            // → áp dụng ngay cho đường P; hết 10 s mà dự phòng cũng không
+            // đạt (đủ 45 mẫu) → dừng thu, HUD hiện chưa hiệu chuẩn, user
+            // bấm nút đo lại để thu tiếp.
+            if (
+              st.profileCollecting &&
+              resA &&
+              resB &&
+              lmA &&
+              lmB &&
+              st.primarySide !== null &&
+              isZoomOpenPose(lmA) &&
+              isZoomOpenPose(lmB)
+            ) {
+              if (st.profileStartMs === 0) st.profileStartMs = nowMs;
+              const sizeRight = st.primarySide === 'Right' ? resA.sizePx : resB.sizePx;
+              const sizeLeft = st.primarySide === 'Right' ? resB.sizePx : resA.sizePx;
+              if (Number.isFinite(sizeLeft) && sizeLeft > 0) st.profileSamplesLeft.push(sizeLeft);
+              if (Number.isFinite(sizeRight) && sizeRight > 0) st.profileSamplesRight.push(sizeRight);
+              st.profileFrameCount += 1;
+              if (st.profileFrameCount % 15 === 0) {
+                const elapsedMs = nowMs - st.profileStartMs;
+                const prof = computeHandProfile(
+                  st.profileSamplesLeft,
+                  st.profileSamplesRight,
+                  elapsedMs,
+                );
+                if (prof.valid) {
+                  st.handProfile = prof;
+                  st.profileCollecting = false;
+                  const s = translate(langRef.current, 'layout.handProfileDone', {
+                    p0: String(Math.round(prof.p0 * 1000) / 1000),
+                  });
+                  if (s !== st.profileLineShown) {
+                    st.profileLineShown = s;
+                    setProfileLine(s);
+                  }
+                } else if (elapsedMs >= 10000 && prof.sampleCount >= 45) {
+                  // V56-fix (P2-01): Failed KHÔNG gán st.handProfile —
+                  // prof.valid = false; gán vào sẽ xóa hồ sơ valid cũ
+                  // khi đo lại thất bại (P₀ về 0 giữa phiên). Hồ sơ cũ
+                  // giữ hiệu lực tới khi hồ sơ mới valid thay thế ở
+                  // nhánh trên; chưa có hồ sơ nào thì vẫn null như cũ.
+                  st.profileCollecting = false;
+                  const s = translate(langRef.current, 'layout.handProfileFailed');
+                  if (s !== st.profileLineShown) {
+                    st.profileLineShown = s;
+                    setProfileLine(s);
+                  }
+                }
+              }
             }
 
             // Vòng 53: chế độ con trỏ-tay→DOM (xem handCursor.ts) — chạy
@@ -1143,6 +1386,170 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               const cursorPinching = lmA ? isGrabPinch(lmA) : lmB ? isGrabPinch(lmB) : false;
               if (raw) {
                 const el = document.elementFromPoint(raw.x, raw.y);
+                // Vòng 79 (B3/B6): con trỏ trên canvas mạng nơ-ron → đi
+                // đường cầu nối (thay dwell tracker); trên thanh tiêu đề
+                // popup → kéo popup bằng chụm-giữ. Ngoài hai vùng này,
+                // đường V53 cũ giữ nguyên từng dòng.
+                const canvasEl =
+                  el instanceof HTMLCanvasElement && el.dataset.handCanvas === 'neural-network'
+                    ? el
+                    : null;
+                const popupDragEl = !canvasEl
+                  ? (el?.closest?.('[data-hand-drag="neural-popup"]') as HTMLElement | null)
+                  : null;
+                const dispatchCanvasEvents = (evs: HandCanvasEvent[], target: HTMLElement) => {
+                  for (const ev of evs) {
+                    if (ev.type === 'wheel') {
+                      target.dispatchEvent(
+                        new WheelEvent('wheel', {
+                          clientX: ev.clientX,
+                          clientY: ev.clientY,
+                          deltaY: ev.deltaY ?? 0,
+                          bubbles: true,
+                          cancelable: true,
+                        }),
+                      );
+                    } else {
+                      target.dispatchEvent(
+                        new PointerEvent(ev.type, {
+                          clientX: ev.clientX,
+                          clientY: ev.clientY,
+                          bubbles: true,
+                          cancelable: true,
+                          pointerId: 79,
+                          pointerType: 'touch',
+                          isPrimary: true,
+                          button: 0,
+                          buttons: ev.type === 'pointerup' ? 0 : 1,
+                        }),
+                      );
+                    }
+                  }
+                };
+                if (canvasEl) {
+                  if (handCanvasElRef.current && handCanvasElRef.current !== canvasEl) {
+                    const prevRect = handCanvasElRef.current.getBoundingClientRect();
+                    dispatchCanvasEvents(
+                      handCanvasBridgeRef.current.reset(prevRect.left, prevRect.top),
+                      handCanvasElRef.current,
+                    );
+                  }
+                  handCanvasElRef.current = canvasEl;
+                  cursorDwellRef.current.reset();
+                  const rect = canvasEl.getBoundingClientRect();
+                  const data = parseHandCanvasData(canvasEl.dataset.handCanvasData);
+                  if (data) {
+                    const input = {
+                      x: raw.x - rect.left,
+                      y: raw.y - rect.top,
+                      pinching: cursorPinching,
+                      nowMs,
+                      data,
+                      rectLeft: rect.left,
+                      rectTop: rect.top,
+                    };
+                    dispatchCanvasEvents(handCanvasBridgeRef.current.update(input), canvasEl);
+                    // B6: zoom 2 tay trong modal — span vào tracker V50
+                    // (cổng 60 ms + grace V56-fix), factor dịch thành
+                    // WheelEvent theo bước có tích lũy (11-A).
+                    if (lm9A && lm9B && lmA && lmB) {
+                      const zu = handCanvasZoomRef.current.update(
+                        spanBetweenLm9(lm9A, lm9B),
+                        isZoomOpenPose(lmA) && isZoomOpenPose(lmB),
+                        nowMs,
+                        depthSpanFactor,
+                      );
+                      if (zu.state === 'zooming' && zu.factor !== 1) {
+                        dispatchCanvasEvents(
+                          handCanvasBridgeRef.current.wheelEvents(zu.factor, input),
+                          canvasEl,
+                        );
+                      }
+                    } else {
+                      handCanvasZoomRef.current.reset();
+                    }
+                  }
+                  updateCursorDot(
+                    raw.x,
+                    raw.y,
+                    0,
+                    translate(langRef.current, 'layout.handCanvasHint'),
+                  );
+                  window.dispatchEvent(
+                    new CustomEvent<HandScreenCursorDetail>('openlab:hand-screen-cursor', {
+                      detail: {
+                        clientX: raw.x,
+                        clientY: raw.y,
+                        pinching: cursorPinching,
+                        dwellMs: 0,
+                      },
+                    }),
+                  );
+                } else if (popupDragEl && !el?.closest?.('[data-hand-clickable]')) {
+                  // B6: kéo popup — chụm-giữ ≥ 150 ms trên thanh tiêu đề
+                  // → pointerdown tổng hợp (listener window của modal kẹp
+                  // popup trong bounds); buông → pointerup.
+                  if (handCanvasElRef.current) {
+                    const prevRect = handCanvasElRef.current.getBoundingClientRect();
+                    dispatchCanvasEvents(
+                      handCanvasBridgeRef.current.reset(prevRect.left, prevRect.top),
+                      handCanvasElRef.current,
+                    );
+                    handCanvasElRef.current = null;
+                  }
+                  cursorDwellRef.current.reset();
+                  const pd = popupDragRef.current;
+                  if (cursorPinching) {
+                    if (!pd || pd.el !== popupDragEl) {
+                      popupDragRef.current = { el: popupDragEl, pinchStartMs: nowMs, down: false };
+                    } else if (!pd.down && pd.pinchStartMs !== null && nowMs - pd.pinchStartMs >= 150) {
+                      pd.down = true;
+                      dispatchCanvasEvents(
+                        [{ type: 'pointerdown', clientX: raw.x, clientY: raw.y }],
+                        popupDragEl,
+                      );
+                    } else if (pd.down) {
+                      dispatchCanvasEvents(
+                        [{ type: 'pointermove', clientX: raw.x, clientY: raw.y }],
+                        popupDragEl,
+                      );
+                    }
+                  } else if (pd?.down) {
+                    dispatchCanvasEvents(
+                      [{ type: 'pointerup', clientX: raw.x, clientY: raw.y }],
+                      pd.el,
+                    );
+                    popupDragRef.current = null;
+                  } else {
+                    popupDragRef.current = null;
+                  }
+                  updateCursorDot(raw.x, raw.y, 0, 'neural-popup');
+                  window.dispatchEvent(
+                    new CustomEvent<HandScreenCursorDetail>('openlab:hand-screen-cursor', {
+                      detail: {
+                        clientX: raw.x,
+                        clientY: raw.y,
+                        pinching: cursorPinching,
+                        dwellMs: 0,
+                      },
+                    }),
+                  );
+                } else {
+                  if (handCanvasElRef.current) {
+                    const prevRect = handCanvasElRef.current.getBoundingClientRect();
+                    dispatchCanvasEvents(
+                      handCanvasBridgeRef.current.reset(prevRect.left, prevRect.top),
+                      handCanvasElRef.current,
+                    );
+                    handCanvasElRef.current = null;
+                  }
+                  if (popupDragRef.current?.down) {
+                    dispatchCanvasEvents(
+                      [{ type: 'pointerup', clientX: raw.x, clientY: raw.y }],
+                      popupDragRef.current.el,
+                    );
+                  }
+                  popupDragRef.current = null;
                 const clickable = el?.closest?.('[data-hand-clickable]') as HTMLElement | null;
                 const targetKey = clickable?.getAttribute('data-hand-clickable') ?? null;
                 const rect = clickable?.getBoundingClientRect();
@@ -1183,6 +1590,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                     },
                   }),
                 );
+                              }
               }
               // Tay ảo ẩn trong chế độ con trỏ (dispatch point null như
               // nhánh mất tay) để handSession không nhận move/grab.
@@ -1224,10 +1632,33 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
             if (st.holding) {
               st.zoom.reset();
               st.zooming = false;
+              st.zoomAnchorSpan = 0;
+              st.zoomPrevState = 'idle';
               // Vòng 50 (C5): đang cầm vật thì zoom bị reset — gợi ý 1 lần
               // mỗi lần cầm, khi tay KHÔNG dẫn (tay tự do) xòe để zoom
               // (tay dẫn đang chụm giữ vật nên không bao giờ "mở" — phải
               // xét tay tự do, không xét cả 2 tay).
+              // Vòng 67 §2.4: cử chỉ exploded — tay tự do xòe giữ 400 ms
+              // (cổng chống tách nhầm, ngưỡng khởi điểm chưa đo M0-2).
+              // Viewport tự gắn mức tách vào vật đang cầm (handHeld) và chỉ
+              // áp cho 2 archetype cân/đèn quang học.
+              {
+                const freeLmExplode = lmA && lmB ? (st.guideSlot === 'A' ? lmB : lmA) : null;
+                st.explode = stepExplodeTracker(
+                  st.explode,
+                  'held',
+                  freeLmExplode ? handOpenness01(freeLmExplode) : 0,
+                  nowMs,
+                );
+                if (Math.abs(st.explode.t - st.explodeDispatchedT) > 0.004) {
+                  st.explodeDispatchedT = st.explode.t;
+                  window.dispatchEvent(
+                    new CustomEvent<ExplodeEventDetail>(EXPLODE_EVENT, {
+                      detail: { instanceId: null, t: st.explode.t },
+                    }),
+                  );
+                }
+              }
               if (!st.holdingZoomHintShown && lmA && lmB) {
                 const freeLm = st.guideSlot === 'A' ? lmB : lmA;
                 if (isZoomOpenPose(freeLm)) {
@@ -1243,14 +1674,41 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 }
               }
             } else if (lm9A && lm9B) {
+              // Vòng 67: không cầm vật → exploded về 0 (snap lắp lại).
+              if (st.explode.t !== 0 || st.explodeDispatchedT !== 0) {
+                st.explode = stepExplodeTracker(st.explode, null, 0, nowMs);
+                st.explodeDispatchedT = 0;
+                window.dispatchEvent(
+                  new CustomEvent<ExplodeEventDetail>(EXPLODE_EVENT, {
+                    detail: { instanceId: null, t: 0 },
+                  }),
+                );
+              }
               const span = spanBetweenLm9(lm9A, lm9B);
+              spanRawCurrent = span;
               // Vòng 47 (HUD): span 2 tay lúc zoom (giá trị đo cuối — chỉ
               // xóa khi tắt camera).
               updateHandPerfStats({ zoomSpan: span });
               // Vòng 50 (cửa 2): cửa "mở" nới thành ≥ 4/5 ngón xòe
               // (isZoomOpenPose) thay cho pose 'open' = cả 5 ngón.
-              zu = st.zoom.update(span, isZoomOpenPose(lmA) && isZoomOpenPose(lmB), nowMs);
+              // V56-fix (đòn 4a-1): truyền hệ số chiều sâu — tracker chia
+              // span cho hệ số trước spanAtIntent (thang đã bù phối cảnh).
+              zu = st.zoom.update(
+                span,
+                isZoomOpenPose(lmA) && isZoomOpenPose(lmB),
+                nowMs,
+                depthSpanFactor,
+              );
               st.zooming = zu.state === 'zooming';
+              // V56-fix (đòn 4b): giữ mốc span đầu cử chỉ (idle → intent)
+              // để zoomSignal thách thức sống sót qua reset tracker khi
+              // viewport giữ khóa — chỉ bắt mốc khi chưa có mốc của đợt
+              // cử chỉ này (reset mỗi khung không được bắt lại mốc mới).
+              if (st.zoomPrevState === 'idle' && zu.state === 'intent' && st.zoomAnchorSpan === 0) {
+                st.zoomAnchorSpan = span;
+                st.zoomAnchorFactor = depthSpanFactor;
+              }
+              st.zoomPrevState = zu.state;
               // Vòng 51: khóa chéo — viewport-rotate đang giữ khóa thì zoom
               // không dispatch (tracker zoom sẽ bị reset ở block viewport
               // dưới; khóa đọc ở đây là khóa của khung trước, đủ vì confirm
@@ -1273,6 +1731,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               // thay cho reset() ngay như trước.
               zu = st.zoom.update(0, false, nowMs);
               st.zooming = zu.state === 'zooming';
+              st.zoomPrevState = zu.state;
             }
 
             // Vòng 50 (P6): cổng 2 tay đóng — camera đã bật ≥ 30 s, đã thấy
@@ -1358,6 +1817,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               // Đang cầm vật thì không xoay khung nhìn — reset tracker.
               endViewportRotate();
               st.viewport.reset();
+              st.zoomAnchorSpan = 0;
               st.viewportRotating = false;
               st.viewportDir = null;
               st.viewportEdgeHintShown = false;
@@ -1369,7 +1829,58 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               st.rotatePCurrent = NaN;
               st.rotateLock = null;
               st.rotateBlockReason = 'holding';
+              // Vòng 59 (RS-S-9, G6): dấu hiệu tại vật đang cầm khi học
+              // sinh THỬ xoay KHUNG NHÌN lúc đang cầm — "thử" = 2 tay xòe
+              // + độ sâu tin cậy + |P| chạm ngưỡng vào của tracker xoay
+              // khung nhìn (cùng tín hiệu G6 đã chặn ở trên; luật G6 giữ
+              // nguyên, chỉ thêm phản hồi tại vật). Edge-trigger: hiện 1
+              // lần mỗi lần thử, ẩn khi pose/P rời vùng thử (hysteresis
+              // ngưỡng ra) hoặc buông vật (endHold + nhánh else ở dưới).
+              const blockedAttemptOpen =
+                (lmA ? isZoomOpenPose(lmA) : false) && (lmB ? isZoomOpenPose(lmB) : false);
+              const blockedAttemptTrusted =
+                (resA?.trusted ?? false) && (resB?.trusted ?? false);
+              const blockedAttempt =
+                blockedAttemptOpen &&
+                blockedAttemptTrusted &&
+                Number.isFinite(pDiff) &&
+                Math.abs(pDiff) >= HAND_VIEWPORT_ROTATE_ENTER;
+              const blockedAttemptEnded =
+                !blockedAttemptOpen ||
+                !blockedAttemptTrusted ||
+                !Number.isFinite(pDiff) ||
+                Math.abs(pDiff) < HAND_VIEWPORT_ROTATE_EXIT;
+              if (blockedAttempt && !st.viewportBlockedSignShown) {
+                st.viewportBlockedSignShown = true;
+                window.dispatchEvent(
+                  new CustomEvent('openlab:hand-viewport-rotate-blocked', {
+                    detail: { blocked: true },
+                  }),
+                );
+              } else if (
+                blockedAttemptEnded &&
+                st.viewportBlockedSignShown &&
+                !st.viewportBlockedSignFromGrab
+              ) {
+                st.viewportBlockedSignShown = false;
+                window.dispatchEvent(
+                  new CustomEvent('openlab:hand-viewport-rotate-blocked', {
+                    detail: { blocked: false },
+                  }),
+                );
+              }
             } else {
+              // Vòng 59 (RS-S-9, G6): hết cầm → dấu hiệu chặn xoay khung
+              // nhìn ẩn ngay (lần thử sau hiện lại từ đầu).
+              if (st.viewportBlockedSignShown) {
+                st.viewportBlockedSignShown = false;
+                st.viewportBlockedSignFromGrab = false;
+                window.dispatchEvent(
+                  new CustomEvent('openlab:hand-viewport-rotate-blocked', {
+                    detail: { blocked: false },
+                  }),
+                );
+              }
               const bothOpenViewport =
                 (lmA ? isZoomOpenPose(lmA) : false) && (lmB ? isZoomOpenPose(lmB) : false);
               const viewportTrusted = (resA?.trusted ?? false) && (resB?.trusted ?? false);
@@ -1390,11 +1901,14 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 allowed: viewportAllowed,
                 nowMs,
                 dtMs: dtMsViewport,
+                // V56-fix (đòn 1): hệ số suy giảm máy chậm — tracker nhân
+                // vào ω thay cho kill-switch G12 cũ.
+                speedScale: viewportSlowFactor(handPerfStats.inferenceMedianMs),
               });
-              // Vòng 56 (bước 0 — HUD chẩn đoán): đếm khung rotating có
-              // median > 50 ms (ngưỡng G12 cũ) — đếm TRƯỚC khi kill-switch
-              // reset, để sau này dù nâng ngưỡng kill-switch thì vẫn đo
-              // được "đáng lẽ đã bị giết bao nhiêu lần".
+              // V56-fix (đòn 1): đếm khung rotating có median > 50 ms —
+              // nay là khung SUY GIẢM (xoay chậm lại theo k), giữ nguyên
+              // cách đếm của bước 0. Đếm trước nhánh dừng hẳn để khung
+              // dừng hẳn cũng được tính là khung chậm.
               if (
                 vu.state === 'rotating' &&
                 Number.isFinite(handPerfStats.inferenceMedianMs) &&
@@ -1402,19 +1916,25 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               ) {
                 st.rotateSlowFrames += 1;
               }
-              // G12: máy yếu — median inference > 50 ms trong lúc xoay →
-              // dừng phiên (giữ góc) + 1 hint mỗi phiên camera. Vu này bị
-              // ép về idle để các nhánh dưới (end event, khóa chéo) xử lý
-              // như một lần kết thúc bình thường.
+              // V56-fix (đòn 1): slow-switch thay kill-switch G12 — phiên
+              // chỉ dừng hẳn khi median > 60 ms (cổng 2 tay vốn đã đóng
+              // với phiên mới ở mức đó); 50 < median ≤ 60 giữ phiên, xoay
+              // chậm lại theo k đã truyền vào tracker. Mỗi loại hint 1
+              // lần/phiên camera. Vu bị ép về idle khi dừng hẳn để các
+              // nhánh dưới (end event, khóa chéo) xử lý như kết thúc
+              // bình thường; rotateKillCount nay chỉ đếm dừng hẳn > 60 ms.
               if (
                 vu.state === 'rotating' &&
                 Number.isFinite(handPerfStats.inferenceMedianMs) &&
-                handPerfStats.inferenceMedianMs > HAND_VIEWPORT_ROTATE_SLOW_MEDIAN_MS
+                handPerfStats.inferenceMedianMs > HAND_TWO_HANDS_GATE_MEDIAN_MS
               ) {
-                // Vòng 56 (bước 0 — HUD chẩn đoán): đếm lần kill-switch
-                // G12 giết phiên (ngưỡng 50 ms giữ nguyên — chỉ đếm).
                 st.rotateKillCount += 1;
-                st.viewport.reset();
+                // V56-fix (P2-02, master chốt KHÓA): latchSlowStop
+                // thay reset thường — khóa không cho vào intent lại
+                // tới khi |P| < EXIT 0,06, chặn chu kỳ confirm→dừng
+                // ~230 ms khi median > 60 bền. Ngữ nghĩa dừng giữ
+                // nguyên (vu ép idle ngay dưới, hint 1 lần/phiên).
+                st.viewport.latchSlowStop();
                 vu = {
                   state: 'idle',
                   deltaYawDeg: 0,
@@ -1422,31 +1942,63 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                   atEdge: false,
                   signalAbs: vu.signalAbs,
                 };
-                if (!st.viewportSlowHintShown) {
-                  st.viewportSlowHintShown = true;
+                if (!st.viewportSlowStopHintShown) {
+                  st.viewportSlowStopHintShown = true;
                   window.dispatchEvent(
                     new CustomEvent<HandToastDetail>('openlab:toast', {
                       detail: {
-                        message: translate(langRef.current, 'layout.handViewportRotateSlow'),
+                        message: translate(langRef.current, 'layout.handViewportRotateSlowStop'),
                         tone: 'warning',
                       },
                     }),
                   );
                 }
+              } else if (
+                vu.state === 'rotating' &&
+                Number.isFinite(handPerfStats.inferenceMedianMs) &&
+                handPerfStats.inferenceMedianMs > HAND_VIEWPORT_ROTATE_SLOW_MEDIAN_MS &&
+                !st.viewportSlowHintShown
+              ) {
+                st.viewportSlowHintShown = true;
+                window.dispatchEvent(
+                  new CustomEvent<HandToastDetail>('openlab:toast', {
+                    detail: {
+                      message: translate(langRef.current, 'layout.handViewportRotateSlow'),
+                      tone: 'warning',
+                    },
+                  }),
+                );
               }
               st.viewportRotating = vu.state === 'rotating';
               st.viewportDir = vu.dir;
-              // Khóa chéo zoom ↔ viewport-rotate: confirm trước thì khóa,
-              // hòa cùng khung thì zoom thắng (xem handMath).
+              // Khóa chéo zoom ↔ viewport-rotate (V56-fix đòn 4a/4b):
+              // so độ mạnh lúc lấy khóa + chiếm khóa bền 300 ms (xem
+              // handMath). zoomSignal khi đang có khóa tính từ mốc span
+              // đầu cử chỉ (thang đã bù) để tín hiệu thách thức sống sót
+              // qua reset tracker zoom; chưa có khóa/mốc thì |spanRatio
+              // − 1| như cũ (spanRatio nay đã trên thang bù).
+              const anchorCompensated =
+                st.zoomAnchorSpan > 0 && st.zoomAnchorFactor > 0
+                  ? st.zoomAnchorSpan / st.zoomAnchorFactor
+                  : 0;
+              const zoomSignal =
+                st.arbiter.current !== null && anchorCompensated > 0 && spanRawCurrent > 0
+                  ? Math.abs(spanRawCurrent / depthSpanFactor / anchorCompensated - 1)
+                  : Math.abs((zu?.spanRatio ?? 1) - 1);
               const arb = st.arbiter.update({
                 zoomState: st.zoom.current,
                 viewportState: vu.state,
                 zoomJustConfirmed: !wasZooming && st.zooming,
                 viewportJustConfirmed: !wasViewportRotating && vu.state === 'rotating',
-                zoomSignal: Math.abs((zu?.spanRatio ?? 1) - 1),
+                zoomSignal,
                 viewportSignal: vu.signalAbs,
                 handsPresent: lm9A !== null && lm9B !== null,
+                depthPriorityMinSignal: st.handProfile?.valid ? 0.12 : 0.2,
+                nowMs,
               });
+              // Đợt cử chỉ kết thúc (khóa đã mở) → bỏ mốc span để đợt sau
+              // bắt mốc mới.
+              if (arb.lock === null) st.zoomAnchorSpan = 0;
               if (arb.viewportLockedOut) {
                 st.viewport.reset();
                 vu = {
@@ -1509,9 +2061,14 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 else if (vu.signalAbs < HAND_VIEWPORT_ROTATE_ENTER) blockReason = 'p-low';
                 else if (
                   Number.isFinite(handPerfStats.inferenceMedianMs) &&
+                  handPerfStats.inferenceMedianMs > HAND_TWO_HANDS_GATE_MEDIAN_MS
+                )
+                  blockReason = 'slow-stop';
+                else if (
+                  Number.isFinite(handPerfStats.inferenceMedianMs) &&
                   handPerfStats.inferenceMedianMs > HAND_VIEWPORT_ROTATE_SLOW_MEDIAN_MS
                 )
-                  blockReason = 'slow';
+                  blockReason = 'slow-degraded';
               }
               st.rotateBlockReason = blockReason;
               if (vu.state === 'rotating' && vu.deltaYawDeg !== 0) {
@@ -1610,7 +2167,19 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 // xoay ngay (giữ góc). Bổ sung cho cổng holding ở block
                 // viewport (chạy trước intent machine) — deliver() là nơi
                 // 'grab' được phát nên hủy ở đây là hủy trong cùng khung.
+                const wasViewportRotatingForSign = st.viewportRotating;
                 endViewportRotate();
+                // Vòng 59 (RS-S-9, G6): xoay khung nhìn vừa bị G6 dừng vì
+                // cầm vật → dấu hiệu tại vật đang cầm, giữ tới khi buông.
+                if (wasViewportRotatingForSign) {
+                  st.viewportBlockedSignShown = true;
+                  st.viewportBlockedSignFromGrab = true;
+                  window.dispatchEvent(
+                    new CustomEvent('openlab:hand-viewport-rotate-blocked', {
+                      detail: { blocked: true },
+                    }),
+                  );
+                }
               }
               if (em.type === 'release') {
                 emitHandEvent({
@@ -1765,7 +2334,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
             updateRotateDiagHud();
           },
           (msg) => {
-            if (!cancelled) onError(msg);
+            if (!cancelled) onError(translate(langRef.current, msg));
           },
           // Vòng 16 §6 (HAND-02): máy yếu phải hạ cấp — hiện ở dòng trạng
           // thái của panel (không phải lỗi nên không đi qua onError).
@@ -1774,11 +2343,15 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
           // cấp chỉ 1 lần nên không lộ, nhưng nấc cuối gọi thêm 1 lần nữa
           // nên khóa lại cho đúng luật). Nấc cuối (kind 'ultra') hiện thêm
           // toast "máy yếu" qua 'openlab:toast' (App đẩy vào hàng đợi Z2).
-          (msg, kind) => {
+          (kind) => {
             if (cancelled) return;
-            if (msg !== st.lastStatus) {
-              st.lastStatus = msg;
-              setStatus(msg);
+            const text = translate(
+              langRef.current,
+              kind === 'ultra' ? 'layout.handWeakMachine' : 'layout.handDegradedCpu',
+            );
+            if (text !== st.lastStatus) {
+              st.lastStatus = text;
+              setStatus(text);
             }
             if (kind === 'ultra') {
               window.dispatchEvent(
@@ -1823,7 +2396,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
         });
       })
       .catch(() => {
-        if (!cancelled) onError('Không nạp được mô hình nhận diện tay — kiểm tra mạng rồi thử lại');
+        if (!cancelled) onError(translate(langRef.current, 'layout.handModelLoadFailed'));
       });
 
     return () => {
@@ -1837,6 +2410,16 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       stateRef.current.viewportFirstHintShown = false;
       stateRef.current.viewportEdgeHintShown = false;
       stateRef.current.viewportSlowHintShown = false;
+      stateRef.current.viewportSlowStopHintShown = false;
+      // V56-fix (đòn 2): tắt camera → bỏ hồ sơ/mẫu (chỉ sống trong phiên).
+      stateRef.current.handProfile = null;
+      stateRef.current.profileSamplesLeft = [];
+      stateRef.current.profileSamplesRight = [];
+      stateRef.current.profileCollecting = false;
+      stateRef.current.profileStartMs = 0;
+      stateRef.current.profileFrameCount = 0;
+      stateRef.current.zoomAnchorSpan = 0;
+      stateRef.current.zoomPrevState = 'idle';
       // Vòng 56 (bước 0 — HUD chẩn đoán): tắt camera → reset bộ đếm + P_max
       // + lý do chặn để phiên sau đo lại từ đầu.
       stateRef.current.viewportPrevState = 'idle';
@@ -1874,6 +2457,16 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
         window.dispatchEvent(new CustomEvent('openlab:hand-viewport-rotate-end'));
       } else {
         stateRef.current.arbiter.reset();
+      }
+      // Vòng 59 (RS-S-9, G6): tắt camera/unmount → ẩn dấu hiệu chặn.
+      if (stateRef.current.viewportBlockedSignShown) {
+        stateRef.current.viewportBlockedSignShown = false;
+        stateRef.current.viewportBlockedSignFromGrab = false;
+        window.dispatchEvent(
+          new CustomEvent('openlab:hand-viewport-rotate-blocked', {
+            detail: { blocked: false },
+          }),
+        );
       }
       // GĐ1 (§2.7): tắt camera / unmount giữa lúc cầm → buông nhẹ trước
       // khi dừng track (không để vật lơ lửng). GĐ3: kiểm cả 2 máy trạng thái.
@@ -1936,6 +2529,22 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       st.lastCalibLine = s;
       setCalibLine(s);
     }
+  };
+
+  // V56-fix (đòn 2): đo lại hồ sơ tay — xóa mẫu, thu từ đầu (hồ sơ cũ giữ
+  // nguyên cho tới khi hồ sơ mới valid thay thế). Không đổi luồng hiệu
+  // chuẩn 2 điểm V49 ở trên — hai thao tác độc lập.
+  const startHandProfile = () => {
+    const st = stateRef.current;
+    if (!handSeenRef.current) return;
+    st.profileSamplesLeft = [];
+    st.profileSamplesRight = [];
+    st.profileCollecting = true;
+    st.profileStartMs = 0;
+    st.profileFrameCount = 0;
+    const s = translate(langRef.current, 'layout.handProfileCollecting');
+    st.profileLineShown = s;
+    setProfileLine(s);
   };
 
   // Vòng 53: lớp phủ con trỏ-tay→DOM — chip "Về bàn" + vòng tròn tím +
@@ -2021,7 +2630,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
           )}
           {twoHands && (
             <span className="absolute bottom-1 left-1 rounded-full bg-sky-500/90 px-1 py-0 text-[9px] font-bold text-white">
-              2 TAY
+              {t('layout.handTwoHandsBadge')}
             </span>
           )}
         </div>
@@ -2047,7 +2656,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
         cursorMode ? ' ring-2 ring-purple-400' : ''
       }`}
       role="region"
-      aria-label="Camera nhận diện bàn tay"
+      aria-label={t('layout.handCameraRegion')}
     >
       {cursorOverlay}
       <div className="flex items-center justify-between gap-2 pb-1.5">
@@ -2081,11 +2690,15 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
         )}
         {twoHands && (
           <span className="absolute right-2 top-2 rounded-full bg-sky-500/90 px-2 py-0.5 text-[11px] font-bold text-white">
-            2 TAY
+            {t('layout.handTwoHandsBadge')}
           </span>
         )}
       </div>
-      <p className="mt-2 text-[12px] leading-snug text-[#A8BCD5]">
+      <p
+        role="status"
+        aria-live="polite"
+        className="mt-2 text-[12px] leading-snug text-[#A8BCD5]"
+      >
         {cursorMode ? t('layout.handCursorMode') : status}
       </p>
       {modelSource && <p className="text-[11px] text-[#94A3B8]">{modelSource}</p>}
@@ -2101,6 +2714,17 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
           className="shrink-0 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-bold text-emerald-200 px-2 py-1 cursor-pointer"
         >
           {t(calibStep === 1 ? 'layout.handCalibStep1' : 'layout.handCalibStep2')}
+        </button>
+        {/* V56-fix (đòn 2): đo lại hồ sơ tay 3 giây (độc lập hiệu chuẩn 2 điểm). */}
+        <button
+          type="button"
+          onClick={startHandProfile}
+          disabled={!handSeen}
+          aria-label={t('layout.handProfileButton')}
+          title={t('layout.handProfileButton')}
+          className="shrink-0 rounded-md bg-sky-500/20 hover:bg-sky-500/30 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-bold text-sky-200 px-2 py-1 cursor-pointer"
+        >
+          {t('layout.handProfileButton')}
         </button>
         {/* Vòng 53: vào chế độ con trỏ bằng nút DOM (đường vào thứ hai cho
             người dùng chuột); đang cầm vật thì khóa (không mang vật sang
@@ -2119,8 +2743,11 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
           {calibLine ?? t('layout.handCalibHint')}
         </span>
       </div>
+      {profileLine && (
+        <p className="mt-1 text-[11px] leading-snug text-[#94A3B8]">{profileLine}</p>
+      )}
       <p className="mt-1 text-[11px] leading-snug text-[#94A3B8]">
-        Chụm ngón cái + ngón trỏ để cầm, buông ra để thả rơi. Chụm nhanh để chạm mở thiết bị. Xòe 2 tay rồi mở ra để phóng to khung nhìn (khi máy đủ mạnh). Chụm 2 tay rồi vặn như vô-lăng để xoay vật. Đẩy một tay tới, kéo tay kia lui để xoay khung nhìn. Giơ 1 tay mở lên cao, giữ yên 1 giây để điều khiển con trỏ bấm nút bằng tay. Video chỉ xử lý trên máy, không gửi đi đâu.
+        {t('layout.handGuideLong')}
       </p>
       <p className="mt-1 text-[11px] leading-snug text-[#94A3B8]">
         {twoHands ? t('layout.handTwoHandsOn') : t('layout.handOneHandOnly')}
@@ -2134,7 +2761,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
         aria-live="off"
         className="mt-1 whitespace-pre-line rounded-md bg-black/60 px-2 py-1 font-mono text-[11px] leading-snug text-amber-200"
       >
-        Xoay khung nhìn 2 tay — đang đo…
+        {t('perf.handRotateDiagMeasuring')}
       </div>
     </div>
   );

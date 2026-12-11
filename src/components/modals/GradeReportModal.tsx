@@ -1,8 +1,13 @@
 /**
  * Vòng 16 §3 (C-20) — Modal báo cáo chấm điểm tự động từ LabEventLog.
  *
- * Nhận eventLogs làm prop (log sống trong LabViewport3D), chấm bằng
- * gradeWorkflowFromLogs (module thuần src/packaging/autoGrader.ts).
+ * Vòng 70 (C-20 D2/D3): nhận `attempts` (lịch sử lần thử từ
+ * gradeAccumulator, viewport truyền qua listAttempts) thay vì cửa sổ
+ * 50 event; chấm bằng gradeAttemptFromAccumulator. Báo cáo dạy được:
+ * lý do FAIL đã dịch theo ngôn ngữ hiện tại, khái niệm khoa học của
+ * bước, phân biệt "Chưa làm" / "Đã thử nhưng chưa đạt", chú thích
+ * WF-04 bước 1 dùng điểm thật của hàng (row.score).
+ *
  * Lazy-load theo mẫu PrivacyPolicyModal (Vòng 15) để không vào chunk chính.
  *
  * Xuất PDF mặc định là window.print — KHÔNG thêm jsPDF. Nút "In báo cáo"
@@ -13,13 +18,13 @@
  * lab, giáo viên duyệt" + cờ "rubric đã được duyệt ngày 27/11/2026" —
  * rubric đã được người dùng duyệt số (Vòng 24). Không tuyên bố điểm chính thức.
  */
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { X, Printer } from 'lucide-react';
-import { useLanguage } from '../../i18n/LanguageContext';
-import type { LabEventLog } from '../../three-runtime/LabEnvironmentEngine';
+import { formatLocalizedNumber, useLanguage } from '../../i18n/LanguageContext';
 import { EXPERIMENT_WORKFLOWS } from '../../experiments/ExperimentWorkflows';
 import { SOCRATIC_MISCONCEPTIONS_PRESET } from '../../domain/cognitiveTopology';
-import { gradeWorkflowFromLogs } from '../../packaging/autoGrader';
+import { gradeAttemptFromAccumulator } from '../../packaging/autoGrader';
+import type { AttemptAcc } from '../../packaging/gradeAccumulator';
 
 export interface GradeReportModalProps {
   isOpen: boolean;
@@ -31,8 +36,8 @@ export interface GradeReportModalProps {
   onMinimize?: () => void;
   /** Workflow cần chấm; null = chưa có bài nào đang chạy. */
   workflowId: string | null;
-  /** Toàn bộ LabEventLog hiện có (mới nhất trước, tối đa 50 mục). */
-  eventLogs: LabEventLog[];
+  /** Lịch sử lần thử của workflow (cũ → mới) từ gradeAccumulator. */
+  attempts: AttemptAcc[];
 }
 
 export const GradeReportModal: React.FC<GradeReportModalProps> = ({
@@ -40,13 +45,25 @@ export const GradeReportModal: React.FC<GradeReportModalProps> = ({
   onClose,
   onMinimize,
   workflowId,
-  eventLogs,
+  attempts,
 }) => {
   const { t, lang } = useLanguage();
+  // null = lần thử mới nhất; học sinh bấm chip để xem lần cũ.
+  const [selectedAttemptIndex, setSelectedAttemptIndex] = useState<
+    number | null
+  >(null);
+
+  const selectedAttempt =
+    attempts.find((a) => a.attemptIndex === selectedAttemptIndex) ??
+    attempts[attempts.length - 1] ??
+    null;
 
   const report = useMemo(
-    () => (workflowId ? gradeWorkflowFromLogs(eventLogs, workflowId) : null),
-    [eventLogs, workflowId],
+    () =>
+      workflowId && selectedAttempt
+        ? gradeAttemptFromAccumulator(selectedAttempt)
+        : null,
+    [workflowId, selectedAttempt],
   );
 
   if (!isOpen) return null;
@@ -60,6 +77,25 @@ export const GradeReportModal: React.FC<GradeReportModalProps> = ({
     );
     if (!entry) return condition;
     return lang === 'en' ? entry.hazardTitleEn : entry.hazardTitleVi;
+  };
+
+  // Vòng 70 (D3): lý do FAIL hiện bản dịch theo ngôn ngữ hiện tại; key
+  // lạ (t trả lại chính key) thì hiện chữ vi gốc của guard.
+  const failReasonText = (detail: {
+    key: string;
+    params: Record<string, number | string>;
+    vi: string;
+  }): string => {
+    if (!detail.key) return detail.vi;
+    const translated = t(detail.key, detail.params);
+    return translated === detail.key ? detail.vi : translated;
+  };
+
+  const stepConcept = (stepIndex: number): string => {
+    const step = def?.steps.find((s) => s.stepIndex === stepIndex);
+    if (!step) return '';
+    // Bỏ dấu $ của LaTeX khi hiện text thuần (chưa render KaTeX ở modal).
+    return step.scientificConceptVi.replace(/\$/g, '');
   };
 
   return (
@@ -102,8 +138,10 @@ export const GradeReportModal: React.FC<GradeReportModalProps> = ({
         </div>
 
         <div className="px-5 py-4 overflow-y-auto space-y-4 text-sm leading-relaxed">
-          {!workflowId || !report ? (
+          {!workflowId ? (
             <p className="text-slate-200">{t('grade.noWorkflow')}</p>
+          ) : !report || !selectedAttempt ? (
+            <p className="text-slate-200">{t('grade.noEvents')}</p>
           ) : (
             <>
               <p className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/40 text-amber-100">
@@ -115,6 +153,25 @@ export const GradeReportModal: React.FC<GradeReportModalProps> = ({
                 <h3 className="text-sm font-extrabold text-[#7DD3FC]">
                   {workflowId} — {title}
                 </h3>
+                {attempts.length > 1 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {attempts.map((a) => (
+                      <button
+                        key={a.attemptIndex}
+                        type="button"
+                        aria-pressed={a.attemptIndex === selectedAttempt.attemptIndex}
+                        onClick={() => setSelectedAttemptIndex(a.attemptIndex)}
+                        className={`px-2.5 py-1 rounded-full text-xs font-bold border cursor-pointer ${
+                          a.attemptIndex === selectedAttempt.attemptIndex
+                            ? 'bg-[#38BDF8] text-slate-950 border-[#38BDF8]'
+                            : 'bg-white/10 text-slate-200 border-white/25 hover:bg-white/20'
+                        }`}
+                      >
+                        {t('grade.attempt', { k: a.attemptIndex })}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <p className="mt-2 flex items-baseline gap-2">
                   <span className="text-slate-300">{t('grade.score')}:</span>
                   <span className="text-3xl font-extrabold text-white">
@@ -123,71 +180,103 @@ export const GradeReportModal: React.FC<GradeReportModalProps> = ({
                   </span>
                 </p>
                 <p className="text-xs text-slate-400 mt-1">
-                  {t('grade.eventsNote', { n: report.eventsUsed })}
+                  {t('grade.eventsNote', {
+                    k: report.attemptIndex,
+                    n: report.eventsUsed,
+                  })}
                 </p>
+                {report.feedbackCount > 0 && (
+                  <p className="text-xs text-slate-300 mt-1">
+                    {t('grade.feedbackNotCounted', { n: report.feedbackCount })}
+                  </p>
+                )}
               </section>
 
-              {report.eventsUsed === 0 ? (
-                <p className="text-slate-200">{t('grade.noEvents')}</p>
-              ) : (
-                <>
-                  <section>
-                    <h3 className="text-sm font-extrabold text-[#7DD3FC]">{t('grade.step')}</h3>
-                    <table className="w-full mt-2 text-sm border-collapse">
-                      <thead>
-                        <tr className="text-left text-slate-300 border-b border-white/20">
-                          <th className="py-1 pr-2 font-semibold">{t('grade.step')}</th>
-                          <th className="py-1 pr-2 font-semibold">{t('grade.weight')}</th>
-                          <th className="py-1 pr-2 font-semibold">{t('grade.fails')}</th>
-                          <th className="py-1 font-semibold">{t('grade.stepScore')}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {report.perStep.map((row) => (
-                          <tr key={row.stepIndex} className="border-b border-white/10">
-                            <td className="py-1.5 pr-2">
-                              {row.stepIndex}{' '}
-                              <span className="text-xs text-slate-400">
-                                (
-                                {!row.attempted
-                                  ? t('grade.notAttempted')
-                                  : row.passed
-                                    ? t('grade.passed')
-                                    : t('grade.notPassed')}
-                                )
+              <section>
+                <h3 className="text-sm font-extrabold text-[#7DD3FC]">{t('grade.step')}</h3>
+                <table className="w-full mt-2 text-sm border-collapse">
+                  <thead>
+                    <tr className="text-left text-slate-300 border-b border-white/20">
+                      <th className="py-1 pr-2 font-semibold">{t('grade.step')}</th>
+                      <th className="py-1 pr-2 font-semibold">{t('grade.weight')}</th>
+                      <th className="py-1 pr-2 font-semibold">{t('grade.fails')}</th>
+                      <th className="py-1 font-semibold">{t('grade.stepScore')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.perStep.map((row) => (
+                      <tr key={row.stepIndex} className="border-b border-white/10 align-top">
+                        <td className="py-1.5 pr-2">
+                          {row.stepIndex}{' '}
+                          <span className="text-xs text-slate-400">
+                            (
+                            {!row.attempted
+                              ? t('grade.notAttempted')
+                              : row.passed
+                                ? t('grade.passed')
+                                : t('grade.triedNotPassed')}
+                            )
+                          </span>
+                          {row.failReasonDetails.length > 0 && (
+                            <div className="mt-1 text-xs text-slate-300">
+                              <span className="font-semibold text-slate-200">
+                                {t('grade.failReasons')}
                               </span>
-                            </td>
-                            <td className="py-1.5 pr-2">{row.weight.toFixed(1)}</td>
-                            <td className="py-1.5 pr-2">
-                              {row.failReasons.length === 0 ? '—' : row.failReasons.length}
-                            </td>
-                            <td className="py-1.5 font-semibold">{row.score.toFixed(1)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </section>
+                              <ul className="list-disc pl-4 mt-0.5 space-y-0.5">
+                                {row.failReasonDetails.map((d, i) => (
+                                  <li key={`${d.key}-${i}`}>{failReasonText(d)}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                          {row.attempted && !row.passed && stepConcept(row.stepIndex) && (
+                            <p className="mt-1 text-xs text-slate-400">
+                              <span className="font-semibold text-slate-300">
+                                {t('grade.concept')}
+                              </span>{' '}
+                              {stepConcept(row.stepIndex)}
+                            </p>
+                          )}
+                          {workflowId === 'WF-04' &&
+                            row.stepIndex === 1 &&
+                            row.attempted &&
+                            !row.passed && (
+                              <p className="mt-1 text-xs text-amber-200">
+                                {t('grade.wf04Note', {
+                                  score: formatLocalizedNumber(row.score, 2, lang),
+                                })}
+                              </p>
+                            )}
+                        </td>
+                        <td className="py-1.5 pr-2">{row.weight.toFixed(1)}</td>
+                        <td className="py-1.5 pr-2">
+                          {row.failReasons.length === 0 ? '—' : row.failReasons.length}
+                        </td>
+                        <td className="py-1.5 font-semibold">{row.score.toFixed(1)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
 
-                  {report.deductions.length > 0 && (
-                    <section>
-                      <h3 className="text-sm font-extrabold text-[#7DD3FC]">
-                        {t('grade.deductions')}
-                      </h3>
-                      <ul className="mt-1 space-y-1 text-slate-200">
-                        {report.deductions.map((d, i) => (
-                          <li key={`${d.kind}-${i}`}>
-                            {d.kind === 'misconception'
-                              ? `${t('grade.misconception')}: ${d.label.split(', ').map(misconceptionLabel).join(', ')}`
-                              : d.kind === 'hint'
-                                ? `${t('grade.hint')} × ${d.count}`
-                                : `${t('grade.meniscus')} × ${d.count}`}{' '}
-                            <strong className="text-[#FF647C]">{d.amount}</strong>
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
-                  )}
-                </>
+              {report.deductions.length > 0 && (
+                <section>
+                  <h3 className="text-sm font-extrabold text-[#7DD3FC]">
+                    {t('grade.deductions')}
+                  </h3>
+                  <ul className="mt-1 space-y-1 text-slate-200">
+                    {report.deductions.map((d, i) => (
+                      <li key={`${d.kind}-${i}`}>
+                        {d.kind === 'misconception'
+                          ? `${t('grade.misconception')}: ${d.label.split(', ').map(misconceptionLabel).join(', ')}`
+                          : d.kind === 'hint'
+                            ? `${t('grade.hint')} × ${d.count}`
+                            : `${t('grade.meniscus')} × ${d.count}`}{' '}
+                        <strong className="text-[#FF647C]">{d.amount}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               )}
             </>
           )}
