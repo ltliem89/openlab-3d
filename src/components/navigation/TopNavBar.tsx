@@ -69,6 +69,9 @@ interface TopNavBarProps {
   // 11/12/2026 (lenh user): bang Socrates tu bat mac dinh TAT, bat trong Cai dat.
   isSocraticAutoPopupEnabled?: boolean;
   onToggleSocraticAutoPopup?: () => void;
+  // 12/12/2026: lop chan doan buong vat tren khung camera, mac dinh BAT.
+  isHandDiagEnabled?: boolean;
+  onToggleHandDiag?: () => void;
   isHandCameraEnabled?: boolean;
   onToggleHandCamera?: () => void;
   // Round 15 (C): the teacher disabled the camera for the class
@@ -153,6 +156,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   onToggleNeuralGuide,
   isSocraticAutoPopupEnabled = false,
   onToggleSocraticAutoPopup,
+  isHandDiagEnabled = true,
+  onToggleHandDiag,
   isHandCameraEnabled = false,
   onToggleHandCamera,
   isCameraDisabledByTeacher = false,
@@ -1059,6 +1064,12 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                     <button data-hand-clickable="settings-socratic" type="button" onClick={() => { setShowSettingsPopover(false); onToggleSocraticAutoPopup(); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
                       <span aria-hidden="true">💬</span>
                       <span>{isSocraticAutoPopupEnabled ? t('nav.neural.socraticOn') : t('nav.neural.socraticOff')}</span>
+                    </button>
+                  )}
+                  {onToggleHandDiag && (
+                    <button data-hand-clickable="settings-hand-diag" type="button" onClick={() => { setShowSettingsPopover(false); onToggleHandDiag(); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
+                      <span aria-hidden="true">🖐️</span>
+                      <span>{isHandDiagEnabled ? t('nav.neural.handDiagOn') : t('nav.neural.handDiagOff')}</span>
                     </button>
                   )}
                   {onToggleFullscreen && (

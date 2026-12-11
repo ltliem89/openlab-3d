@@ -7781,6 +7781,16 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           const heldId = handHeldRef.current;
           const heldObj = heldId ? instanceObjectsRef.current.get(heldId) : undefined;
           const hp = hc.heldPoint;
+          // 12/12/2026 (lưới an toàn render): panel không còn báo điểm
+          // tay dẫn (đã buông, khớp vàng→xanh) mà handHeldRef còn kẹt id
+          // thì settle loop bỏ qua vật đó mãi — mesh ở lại độ cao cũ dù
+          // state đã đáp bàn. Xóa cờ cầm trực quan để settle kéo mesh
+          // xuống vị trí logic chạm mặt đỡ.
+          if (heldId && !hp) {
+            handHeldRef.current = null;
+            handGrabAnchorRef.current = null;
+            needsMoreFrames = true;
+          }
           const showGhost =
             !!heldId && !!heldObj && !!hp && hp.heightM > 0.05;
           handAvatar.ghostDisc.visible = showGhost;

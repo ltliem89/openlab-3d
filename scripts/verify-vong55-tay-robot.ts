@@ -271,8 +271,8 @@ console.log('--- §4: Tĩnh — tay 3D + overlay 2D + không đụng ---');
   check(math.includes('export function isGrabPinch'), 'handMath: isGrabPinch còn nguyên');
   check(cursor.includes('HAND_CURSOR_DWELL_MS'), 'handCursor V53 còn nguyên (không đụng cursor)');
   const app = fs.readFileSync('src/App.tsx', 'utf8').split('\n');
-  check(app[2831]?.includes("case 'commit-slot':"), 'địa chỉ chuẩn App.tsx case commit-slot :2832 không dời');
-  check(app[1811]?.includes("if (inst.instanceState.attachmentSlot === 'shelf')"), 'địa chỉ chuẩn reconcile kệ :1812 không dời');
+  check(app[2847]?.includes("case 'commit-slot':"), 'địa chỉ chuẩn App.tsx case commit-slot :2848 không dời');
+  check(app[1827]?.includes("if (inst.instanceState.attachmentSlot === 'shelf')"), 'địa chỉ chuẩn reconcile kệ :1828 không dời');
   const doc = fs.readFileSync('docs/implementation/INTL_VONG55_TAY_ROBOT.md', 'utf8');
   check(
     ['## §1', '## §2', '## §3', '## §4', '## §5', '## §6', '## §7'].every((h) => doc.includes(h)),

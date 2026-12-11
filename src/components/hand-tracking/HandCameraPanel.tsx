@@ -95,6 +95,8 @@ import {
   viewportSlowFactor,
 } from '../../hand-tracking/handMath';
 import { handPerfStats, updateHandPerfStats } from '../../three-runtime/perfStats';
+import { formatHandDiag } from '../../hand-tracking/handSafetyNet';
+import type { HandDiagSnapshot } from '../../hand-tracking/handSafetyNet';
 // Vòng 67 §2.4: tracker exploded view + sự kiện mức tách cho viewport.
 import { createExplodeTracker, stepExplodeTracker } from '../../hand-tracking/explodeTracker';
 import { EXPLODE_EVENT, ExplodeEventDetail } from '../../domain/explodeView';
@@ -295,6 +297,53 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
   const [status, setStatus] = useState<string>(() => t('layout.handLoadingModel'));
   const [modelSource, setModelSource] = useState<string>('');
   const [grabbing, setGrabbing] = useState(false);
+  // 12/12/2026: lớp chẩn đoán buông vật trên khung camera, mặc định BẬT
+  // tới khi user xác nhận hết lỗi lơ lửng — tắt trong Cài đặt (App phát
+  // 'openlab:hand-diag-toggle', khóa ol3d_hand_diag). Nội dung ghi trực
+  // tiếp qua ref mỗi 200 ms theo số liệu App, không setState mỗi khung.
+  const [handDiagEnabled, setHandDiagEnabled] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('ol3d_hand_diag') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const handDiagRef = useRef<HTMLDivElement | null>(null);
+  const handDiagPanelRef = useRef({
+    holding: false,
+    grabMode: 'single',
+    guideSlot: null as string | null,
+    poseA: 'other',
+    poseB: 'other',
+    ratioA: NaN,
+    ratioB: NaN,
+    tightGrip: false,
+    lastRelease: 'chưa buông lần nào',
+  });
+  useEffect(() => {
+    const onToggle = (e: Event) => {
+      const d = (e as CustomEvent<{ enabled?: boolean }>).detail;
+      if (typeof d?.enabled === 'boolean') setHandDiagEnabled(d.enabled);
+    };
+    const onDiag = (e: Event) => {
+      const el = handDiagRef.current;
+      if (!el) return;
+      const d = (e as CustomEvent<Partial<HandDiagSnapshot>>).detail;
+      el.textContent = formatHandDiag({
+        ...handDiagPanelRef.current,
+        appHeldId: d.appHeldId ?? null,
+        drops: d.drops ?? [],
+        floating: d.floating ?? null,
+        lastSafety: d.lastSafety ?? 'chưa ép rơi lần nào',
+      });
+    };
+    window.addEventListener('openlab:hand-diag-toggle', onToggle);
+    window.addEventListener('openlab:hand-diag-state', onDiag);
+    return () => {
+      window.removeEventListener('openlab:hand-diag-toggle', onToggle);
+      window.removeEventListener('openlab:hand-diag-state', onDiag);
+    };
+  }, []);
   // Vòng 19 (§6.4): thu nhỏ thành mini preview 96×72 px (video vẫn chạy để
   // nhận diện tiếp); chấm trạng thái: vàng = đang cầm, xanh = thấy tay,
   // xám = chưa thấy tay.
@@ -694,7 +743,15 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     st.rotateConfirmCount = 0;
     st.rotateKillCount = 0;
     st.rotateSlowFrames = 0;
-    const emitHandEvent = (e: HandEvent) => onHandEventRef.current(e);
+    const emitHandEvent = (e: HandEvent) => {
+      // Chẩn đoán buông vật: ghi sự kiện buông gần nhất panel đã phát.
+      if (e.type === 'release' || e.type === 'place' || e.type === 'tracking-lost') {
+        handDiagPanelRef.current.lastRelease =
+          `${e.type} lúc ${new Date().toLocaleTimeString('vi-VN')} ` +
+          `x=${Math.round(e.point.x * 1000)}mm z=${Math.round(e.point.z * 1000)}mm cao=${Math.round(e.point.heightM * 1000)}mm`;
+      }
+      onHandEventRef.current(e);
+    };
 
     // GĐ3: bật/tắt 2 tay sau khi cổng hiệu năng đổi (chỉ gọi khi không cầm
     // vật; đang cầm thì caller hoãn qua pendingTwoHands).
@@ -2326,6 +2383,30 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               });
             }
 
+            // 12/12/2026 — tín hiệu cầm chặt cho lưới an toàn App + số
+            // liệu chẩn đoán: tay dẫn còn chụm cầm thật hoặc nắm đấm thì
+            // vật được miễn quét; hết chặt liên tục ≥500 ms lưới ép rơi.
+            {
+              const guidePoseNow: FingerPose =
+                st.guideSlot === 'A' ? poseA : st.guideSlot === 'B' ? poseB : 'other';
+              const tightGrip =
+                st.holding &&
+                !!guideLm &&
+                (isGrabPinch(guideLm) || guidePoseNow === 'fist');
+              window.dispatchEvent(
+                new CustomEvent('openlab:hand-grip-state', { detail: { tightGrip } }),
+              );
+              const diag = handDiagPanelRef.current;
+              diag.holding = st.holding;
+              diag.grabMode = st.grabMode;
+              diag.guideSlot = st.guideSlot;
+              diag.poseA = poseA;
+              diag.poseB = poseB;
+              diag.ratioA = ratioA;
+              diag.ratioB = ratioB;
+              diag.tightGrip = tightGrip;
+            }
+
             // Vận tốc tay theo điểm tay DẪN khi đang cầm, tay chính khi chưa cầm.
             const guidePoint =
               st.guideSlot === 'A' ? pointA : st.guideSlot === 'B' ? pointB : null;
@@ -2722,6 +2803,15 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
         aria-label={t('layout.cameraMini')}
       >
         {cursorOverlay}
+        {handDiagEnabled && (
+          <div
+            ref={handDiagRef}
+            aria-live="off"
+            className="pointer-events-none absolute bottom-full right-0 mb-1 w-[300px] whitespace-pre-line rounded-md bg-black/80 px-2 py-1 font-mono text-[10px] leading-snug text-amber-200"
+          >
+            CHẨN ĐOÁN BUÔNG VẬT: đang chờ số liệu…
+          </div>
+        )}
         {/* Vòng 46: viền video đổi màu theo vị trí tay — vàng khi tay gần
             mép khung (cảnh báo sớm), đỏ khi tay đã ra khỏi khung. */}
         <div
@@ -2873,6 +2963,15 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
           hiện ở panel đầy đủ (cả khi cổng đóng — để đọc được "cổng đóng");
           nội dung cập nhật trực tiếp qua ref mỗi khung. Mini 96×72 không
           hiện — đọc qua ?perf=1. */}
+      {handDiagEnabled && (
+        <div
+          ref={handDiagRef}
+          aria-live="off"
+          className="pointer-events-none mt-1 whitespace-pre-line rounded-md bg-black/80 px-2 py-1 font-mono text-[10px] leading-snug text-amber-200"
+        >
+          CHẨN ĐOÁN BUÔNG VẬT: đang chờ số liệu…
+        </div>
+      )}
       <div
         ref={rotateDiagRef}
         aria-live="off"

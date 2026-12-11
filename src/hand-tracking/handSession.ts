@@ -372,7 +372,7 @@ export function applyIncidentAnglePatch(
  * giữ nguyên transform + mọi trường instanceState khác. Dùng cho vật rơi
  * xuống bàn mà slot vẫn là 'shelf' (bị đưa lên kệ giữa lúc cầm): đổi slot
  * sang 'bench' TRƯỚC commit-position, vì commit-position chạy reconcile và
- * nhánh kệ (App.tsx:1812) sẽ kéo vật về kệ nếu slot còn 'shelf'.
+ * nhánh kệ (App.tsx:1828) sẽ kéo vật về kệ nếu slot còn 'shelf'.
  */
 export function applySlotPatch(
   instances: SceneInstance[],
@@ -1050,7 +1050,7 @@ export function applyHandEvent(
     }
     // Vòng 46 (lấy vật khỏi kệ — chiều 1/2 của reconcile kệ): vật đang ở
     // kệ thì đổi slot sang 'bench' NGAY lúc cầm (trước mọi commit-position),
-    // vì reconcile (App.tsx:1812) sẽ kéo vật về kệ mỗi lần render nếu slot
+    // vì reconcile (App.tsx:1828) sẽ kéo vật về kệ mỗi lần render nếu slot
     // còn 'shelf' — tay không kéo vật ra khỏi kệ được. displayScale về 1:1
     // nhờ khối scale-restore của reconcile (App.tsx:1822). Cùng mẫu "lấy từ
     // kệ xuống bàn" của chuột (App.tsx:1192–1225).
@@ -1647,7 +1647,7 @@ export function stepHandDrop(
     // giữa lúc cầm — đường cầm chính đã bị chặn ở findNearestHandTarget,
     // đây là trạng thái dư) — đổi slot sang 'bench' TRƯỚC commit-position
     // trong cùng tick, vì commit-position chạy reconcile và nhánh kệ
-    // (App.tsx:1812) sẽ kéo vật về kệ nếu slot còn 'shelf'.
+    // (App.tsx:1828) sẽ kéo vật về kệ nếu slot còn 'shelf'.
     // Commit-position ngay sau đó chạy reconcile sẽ khôi phục displayScale
     // về 1:1 (khối scale-restore). Không đổi slot khi có verdict — dock
     // effect đã đặt slot dock đúng.
@@ -1678,8 +1678,15 @@ export function stepHandDrop(
       !drop.handVerdict &&
       !drop.handRedock &&
       !drop.handGauze &&
+      // 12/12/2026 (lưới an toàn): slot dock ma (slot dock nhưng không
+      // có cha) cũng lật về 'bench' — không thì reconcile giữ vật ở
+      // slot treo sau khi đã đáp bàn. Dock thật có cha + verdict nên
+      // không vào nhánh này.
       (inst.instanceState.attachmentSlot === 'shelf' ||
-        inst.instanceState.attachmentSlot === 'staging');
+        inst.instanceState.attachmentSlot === 'staging' ||
+        (!inst.instanceState.attachedToInstanceId &&
+          inst.instanceState.attachmentSlot !== undefined &&
+          inst.instanceState.attachmentSlot !== 'bench'));
     if (slotFlipToBench) {
       effects.push({ kind: 'commit-slot', instanceId, slot: 'bench' });
     }
@@ -1759,7 +1766,7 @@ export function stepHandDrop(
       } else if (drop.shelfLanding) {
         // Vòng 46 (đặt vật lên kệ — chiều 2/2 của reconcile kệ): buông
         // trong vùng kệ, không verdict → slot 'shelf'; reconcile
-        // (App.tsx:1812) xếp vật vào ô kệ ở lần render sau (X theo lưới kệ,
+        // (App.tsx:1828) xếp vật vào ô kệ ở lần render sau (X theo lưới kệ,
         // Y = 0,138, Z = −0,450). Ranh giới: vật chỉ "lên kệ" khi tay buông
         // trong vùng kệ — buông ngoài vùng kệ thì rơi xuống bàn như cũ.
         effects.push({ kind: 'commit-slot', instanceId, slot: 'shelf' });
@@ -1815,4 +1822,73 @@ export function stepHandDrop(
     }
   }
   return { state: changed ? { ...state, drops } : state, effects };
+}
+
+// ---------------------------------------------------------------------------
+// 12/12/2026 — Lưới an toàn cuối (handSafetyNet.ts): App quét thấy vật cao
+// hơn mặt đỡ mà không ai cầm chặt đủ ngưỡng → ép rơi tại đây, không qua
+// panel/máy ý định. Ba trường hợp:
+//  1. Đang có drop session (rơi kẹt/đáp sai độ cao): tua createdMs về quá
+//     khứ để tick stepHandDrop kế tiếp đáp ngay tại dockY/khớp đã chốt
+//     (kèm dock effect đúng đường landed) — không kéo vật xuyên đĩa cân.
+//  2. App còn ghi grab (panel đã buông, khớp vàng→xanh, nhưng grab App
+//     chưa xóa): xóa grab + tạo drop tại vị trí logic hiện tại của vật.
+//  3. Vật treo tự do (không grab, không drop): tạo drop thẳng đứng tại XZ
+//     hiện tại, vận tốc đầu hướng xuống để chạm mặt đỡ nhanh mà vẫn thấy
+//     rơi theo trọng lực. Verdict khớp đo bên dưới do App hỏi trước và
+//     đưa qua ctx.dropVerdicts như đường buông thường.
+// Mọi trường hợp đều dispatch-grab-state null: viewport bỏ handHeldRef nên
+// settle loop kéo mesh xuống vị trí logic — state đáp mà mesh ở lại độ
+// cao cũ cũng bị kéo chạm bàn.
+// ---------------------------------------------------------------------------
+export function forceDropFloatingObject(
+  state: HandSessionState,
+  instanceId: string,
+  ctx: HandSessionContext,
+): HandSessionResult {
+  const inst = ctx.instances.find((i) => i.instanceId === instanceId);
+  if (!inst) return { state, effects: [] };
+  const existing = state.drops[instanceId];
+  if (existing) {
+    return {
+      state: {
+        ...state,
+        grab: state.grab?.instanceId === instanceId ? null : state.grab,
+        drops: {
+          ...state.drops,
+          [instanceId]: { ...existing, createdMs: ctx.nowMs - HAND_DROP_MAX_MS - 1 },
+        },
+      },
+      effects: [
+        { kind: 'dispatch-grab-state', heldInstanceId: null, grabAnchor: null },
+      ],
+    };
+  }
+  const drop = createHandDropSession(
+    instanceId,
+    {
+      x: inst.transform.positionM[0],
+      z: inst.transform.positionM[2],
+      heightM: Math.max(0, inst.transform.positionM[1]),
+    },
+    { x: 0, y: -0.8, z: 0 },
+    ctx,
+  );
+  if (!drop) return { state, effects: [] };
+  return {
+    state: {
+      ...state,
+      grab: state.grab?.instanceId === instanceId ? null : state.grab,
+      lastReleased: { instanceId, atMs: ctx.nowMs },
+      drops: { ...state.drops, [instanceId]: drop },
+    },
+    effects: [
+      {
+        kind: 'dispatch-grab-state',
+        heldInstanceId: null,
+        grabAnchor: null,
+        drop: { instanceId: drop.instanceId, landing: drop.landing, shelfLanding: drop.shelfLanding },
+      },
+    ],
+  };
 }

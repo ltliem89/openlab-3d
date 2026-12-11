@@ -128,6 +128,8 @@ export const STRINGS_EN = {
       short: 'Neural',
       socraticOn: 'Socrates auto-popup: ON',
       socraticOff: 'Socrates auto-popup: OFF',
+      handDiagOn: 'Drop diagnostics: ON',
+      handDiagOff: 'Drop diagnostics: OFF',
       legendLive: 'Bold solid line + moving pulse = cause running for real',
       legendReady: 'Dashed line = equipment present but not switched on',
       legendOff: 'Faint line = equipment missing',

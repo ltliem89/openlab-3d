@@ -177,8 +177,14 @@ import {
   applyRotationPatch,
   applySlotPatch,
   createHandSessionState,
+  forceDropFloatingObject,
   stepHandDrop,
 } from './hand-tracking/handSession';
+import {
+  FloatingObjectSweep,
+  HAND_SAFETY_TIGHT_GRIP_FRESH_MS,
+  handSafetySupportYM,
+} from './hand-tracking/handSafetyNet';
 import type {
   HandSessionContext,
   HandSessionEffect,
@@ -324,6 +330,16 @@ export default function App() {
       return window.localStorage.getItem('ol3d_socratic_auto_popup') === 'true';
     } catch {
       return false;
+    }
+  });
+  // 12/12/2026 (lỗi buông vật lơ lửng sau 3 lần sửa): lớp chẩn đoán
+  // buông vật hiện trên khung camera, mặc định BẬT tới khi user xác nhận
+  // hết lỗi — tắt trong Cài đặt. App giữ khóa + phát event cho panel.
+  const [isHandDiagEnabled, setIsHandDiagEnabled] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('ol3d_hand_diag') !== 'false';
+    } catch {
+      return true;
     }
   });
   const [showNeuralNetworkModal, setShowNeuralNetworkModal] = useState<boolean>(false);
@@ -2977,6 +2993,99 @@ export default function App() {
     }, 300);
     return () => window.clearInterval(handDropWatchdog);
   }, [tickHandDrop]);
+
+  // 12/12/2026 — LƯỚI AN TOÀN CUỐI chống vật lơ lửng (user 05:30: khớp
+  // vàng→xanh = lệnh buông đã nhận nhưng vật vẫn không rơi chạm bàn).
+  // Vòng quét ĐỘC LẬP trong App mỗi 50 ms, không qua panel/máy ý định:
+  // vật cao hơn mặt đỡ mà tay không chụm/nắm chặt liên tục (panel báo
+  // tín hiệu cầm chặt qua 'openlab:hand-grip-state') thì ép rơi thẳng
+  // đứng tại XZ hiện tại xuống mặt đỡ/khớp bên dưới trong ≤ 500 ms.
+  // Đồng thời phát số liệu chẩn đoán cho panel hiện trên khung camera:
+  // grab App, drop đang chạy + độ cao/mặt đỡ đích, vật treo tự do.
+  useEffect(() => {
+    const sweep = new FloatingObjectSweep();
+    let lastTightGripMs = 0;
+    let lastSafety = 'chưa ép rơi lần nào';
+    let diagTick = 0;
+    const onGrip = (e: Event) => {
+      const d = (e as CustomEvent<{ tightGrip?: boolean }>).detail;
+      if (d?.tightGrip) lastTightGripMs = performance.now();
+    };
+    window.addEventListener('openlab:hand-grip-state', onGrip);
+    const timer = window.setInterval(() => {
+      const nowMs = performance.now();
+      const session = handSessionRef.current;
+      const instances = sceneInstancesRef.current;
+      const tightGripFresh =
+        lastTightGripMs > 0 && nowMs - lastTightGripMs < HAND_SAFETY_TIGHT_GRIP_FRESH_MS;
+      const candidates = sweep.update({
+        instances,
+        nowMs,
+        heldInstanceId: session.grab?.instanceId ?? null,
+        tightGripFresh,
+      });
+      for (const cand of candidates) {
+        const inst = instances.find((i) => i.instanceId === cand.instanceId);
+        if (!inst) continue;
+        const ctx = buildCtx();
+        // Hỏi verdict khớp đo ngay bên dưới như đường buông thường —
+        // vật trên đĩa cân/vòi nước đáp vào khớp, không xuyên xuống bàn.
+        if (!handSessionRef.current.drops[cand.instanceId]) {
+          ctx.dropVerdicts = queryDropVerdicts(cand.instanceId, {
+            x: inst.transform.positionM[0],
+            z: inst.transform.positionM[2],
+            heightM: Math.max(0, inst.transform.positionM[1]),
+          });
+        }
+        const { state, effects } = forceDropFloatingObject(
+          handSessionRef.current,
+          cand.instanceId,
+          ctx,
+        );
+        handSessionRef.current = state;
+        applyHandSessionEffects(effects);
+        lastSafety = `ép rơi ${cand.instanceId} y=${Math.round(cand.yM * 1000)}mm đỡ=${Math.round(cand.supportYM * 1000)}mm treo ${Math.round(cand.floatingMs)}ms`;
+        if (Object.keys(state.drops).length > 0 && !handDropLoopActiveRef.current) {
+          handDropLoopActiveRef.current = true;
+          handDropRafRef.current = requestAnimationFrame(tickHandDrop);
+        }
+      }
+      // Số liệu chẩn đoán cho panel (5 lần/giây là đủ đọc).
+      diagTick += 1;
+      if (diagTick % 4 === 0) {
+        const s = handSessionRef.current;
+        let floating: { instanceId: string; yM: number; supportYM: number } | null = null;
+        for (const inst of sceneInstancesRef.current) {
+          if (!inst.visible || inst.instanceId === s.grab?.instanceId) continue;
+          const supportYM = handSafetySupportYM(inst);
+          if (supportYM === null) continue;
+          const yM = inst.transform.positionM[1];
+          if (yM > supportYM + 0.004 && (!floating || yM > floating.yM)) {
+            floating = { instanceId: inst.instanceId, yM, supportYM };
+          }
+        }
+        window.dispatchEvent(
+          new CustomEvent('openlab:hand-diag-state', {
+            detail: {
+              appHeldId: s.grab?.instanceId ?? null,
+              drops: Object.values(s.drops).map((d) => ({
+                instanceId: d.instanceId,
+                yM: d.y,
+                dockYM: d.dockY,
+                landingYM: d.landing[1],
+              })),
+              floating,
+              lastSafety,
+            },
+          }),
+        );
+      }
+    }, 50);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('openlab:hand-grip-state', onGrip);
+    };
+  }, [buildCtx, queryDropVerdicts, applyHandSessionEffects, tickHandDrop]);
 
   // Vòng 16 §1 (1b): nhận verdict thả tay vào ống đong từ LabViewport3D
   // ('openlab:hand-drop-verdict'). Ghi vào ref (không state) vì verdict
@@ -6890,6 +6999,19 @@ export default function App() {
           }
           window.dispatchEvent(
             new CustomEvent('openlab:socratic-auto-popup-toggle', { detail: { enabled: next } }),
+          );
+        }}
+        isHandDiagEnabled={isHandDiagEnabled}
+        onToggleHandDiag={() => {
+          const next = !isHandDiagEnabled;
+          setIsHandDiagEnabled(next);
+          try {
+            window.localStorage.setItem('ol3d_hand_diag', next ? 'true' : 'false');
+          } catch {
+            // Ignore in sandbox
+          }
+          window.dispatchEvent(
+            new CustomEvent('openlab:hand-diag-toggle', { detail: { enabled: next } }),
           );
         }}
         onToggleNeuralGuide={() => {

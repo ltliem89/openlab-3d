@@ -515,10 +515,10 @@ console.log('--- §5 Doc vòng + địa chỉ chuẩn + khóa ma trận/GOAL ---
   );
   const appLines = fs.readFileSync('src/App.tsx', 'utf-8').split('\n');
   check(
-    'địa chỉ chuẩn App.tsx không dời (:1812 reconcile if, :2832 case commit-slot; re-baseline 11/12/2026 làn E)',
-    appLines[1811]?.includes("if (inst.instanceState.attachmentSlot === 'shelf')") === true &&
-      appLines[2831]?.includes("case 'commit-slot':") === true,
-    `:1812=${JSON.stringify(appLines[1811])} :2832=${JSON.stringify(appLines[2831])}`,
+    'địa chỉ chuẩn App.tsx không dời (:1828 reconcile if, :2848 case commit-slot; re-baseline 11/12/2026 làn E)',
+    appLines[1827]?.includes("if (inst.instanceState.attachmentSlot === 'shelf')") === true &&
+      appLines[2847]?.includes("case 'commit-slot':") === true,
+    `:1828=${JSON.stringify(appLines[1827])} :2848=${JSON.stringify(appLines[2847])}`,
   );
   const matrix = fs.readFileSync('docs/implementation/MA_TRAN_WF_TAY.md', 'utf-8');
   check('ma trận WF-05 không còn câu "Bước 2 (V42) còn viết lại theo solver"', !matrix.includes('Bước 2 (V42) còn viết lại theo solver'), '');

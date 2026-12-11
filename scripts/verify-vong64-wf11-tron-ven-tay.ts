@@ -8,7 +8,7 @@
  *    ở modal/App, F1b entry thủ công + luật không cướp (pickPilotWorkflow
  *    thật), PILOT_WORKFLOWS không có WF-11, i18n curriculum.startWorkflow.
  * §1 đồng hồ qua con trỏ: 3 attribute đúng key, handler/disabled giữ nguyên,
- *    allowlist toàn src/ = đúng 234 key (52 tới V80 + 182 làn B hộp thoại 11/12/2026),
+ *    allowlist toàn src/ = đúng 235 key (52 tới V80 + 182 làn B hộp thoại 11/12/2026),
  *    hằng số máy con trỏ V53 không đổi,
  *    hint s3c nối câu dạy bấm đồng hồ (không số tick/W trong câu mới).
  * §2 detector HEATER_NO_PROTECTION đường tay: fixture 4 bước (cốc trên lưới
@@ -314,7 +314,7 @@ console.log('--- §1: Đồng hồ bấm giây qua con trỏ-tay ---');
     '§1: handler 3 nút giữ nguyên; Đặt lại luôn bật (parity chuột, dwell 700 ms chống bấm nhầm)',
   );
 
-  // Allowlist toàn src/ = đúng 234 key (re-baseline 11/12/2026 làn E: 52 key tới V80 + 182 key làn B tay điều khiển hộp thoại; expected dưới là tập con gốc phải còn).
+  // Allowlist toàn src/ = đúng 235 key (re-baseline 11/12/2026 làn E: 52 key tới V80 + 182 key làn B tay điều khiển hộp thoại; expected dưới là tập con gốc phải còn).
   const keys = new Set<string>();
   const walk = (dir: URL) => {
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -344,8 +344,8 @@ console.log('--- §1: Đồng hồ bấm giây qua con trỏ-tay ---');
     'neural-zoom-in', 'neural-zoom-out',
   ];
   check(
-    keys.size === 234 && expected.every((k) => keys.has(k)),
-    '§1: allowlist data-hand-clickable toàn src/ = đúng 234 key (52 tới V80 + 182 làn B hộp thoại 11/12/2026)',
+    keys.size === 235 && expected.every((k) => keys.has(k)),
+    '§1: allowlist data-hand-clickable toàn src/ = đúng 235 key (52 tới V80 + 182 làn B hộp thoại 11/12/2026)',
     `keys=${[...keys].sort().join(',')}`,
   );
 

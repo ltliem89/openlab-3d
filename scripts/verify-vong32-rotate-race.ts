@@ -497,7 +497,7 @@ console.log('--- §7: Khóa tĩnh (đọc source) ---');
   check('handSession.ts không có requestAnimationFrame', !hsSrc.includes('requestAnimationFrame'));
   check('handSession.ts không có setScene (module thuần)', !hsSrc.includes('setScene('));
   check('handSession.ts không chạm window/document/localStorage', !/\b(window|document|localStorage)\s*\./.test(hsCode));
-  check('App.tsx chỉ còn 2 requestAnimationFrame (đều là tickHandDrop)', (appSrc.match(/requestAnimationFrame\(/g) ?? []).length === 2);
+  check('App.tsx chỉ còn 4 requestAnimationFrame (đều là tickHandDrop; +watchdog/lưới an toàn 12/12)', (appSrc.match(/requestAnimationFrame\(/g) ?? []).length === 4);
   // createHandDropSession không khóa yaw lúc tạo session: yaw KHÔNG được
   // lưu vào drop (check 'drop.rotationRad' dưới đây) và vòng rơi đọc yaw
   // tươi mỗi tick. Lần duy nhất hàm này chạm rotationRad là Vòng 60 —

@@ -62,7 +62,7 @@ function lackingButtons(src: string): number {
 
 // §1 — Mọi nút trong hộp thoại/cài đặt có allowlist tay (số nút khóa 11/12/2026)
 const dialogFiles: Array<[string, number]> = [
-  ['src/components/navigation/TopNavBar.tsx', 52],
+  ['src/components/navigation/TopNavBar.tsx', 53],
   ['src/components/modals/CurriculumMapModal.tsx', 3],
   ['src/components/modals/GradeReportModal.tsx', 4],
   ['src/components/modals/PrivacyPolicyModal.tsx', 4],

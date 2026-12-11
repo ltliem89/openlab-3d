@@ -52,10 +52,10 @@ check(app.includes('Đang tải danh mục dụng cụ'), 'App có skeleton lầ
 check(app.includes('Không tải được danh mục dụng cụ'), 'App có banner lỗi catalog + thử lại');
 const at = (n: number) => appLines[n - 1] ?? '';
 // Re-baseline 11/12/2026 làn E ca đêm: khóa dòng App theo thực tế sau làn A/B/C/D (khớp V61).
-check(at(1812).includes("attachmentSlot === 'shelf'"), 'khóa 1812 reconcile kệ (re-baseline 11/12/2026)');
-check(at(2832).includes("case 'commit-slot':"), 'khóa 2832 commit-slot (re-baseline 11/12/2026)');
-check(at(4409).includes('handleQuickToggleBurnerFlame'), 'khóa 4409 handleQuickToggleBurnerFlame (re-baseline 11/12/2026)');
-check(at(4756).includes('handleQuickLabAction'), 'khóa 4756 handleQuickLabAction (re-baseline 11/12/2026)');
+check(at(1828).includes("attachmentSlot === 'shelf'"), 'khóa 1828 reconcile kệ (re-baseline 11/12/2026)');
+check(at(2848).includes("case 'commit-slot':"), 'khóa 2848 commit-slot (re-baseline 11/12/2026)');
+check(at(4540).includes('handleQuickToggleBurnerFlame'), 'khóa 4540 handleQuickToggleBurnerFlame (re-baseline 11/12/2026)');
+check(at(4887).includes('handleQuickLabAction'), 'khóa 4887 handleQuickLabAction (re-baseline 11/12/2026)');
 
 console.log('--- §4: harness re-point ---');
 for (const f of ['verify-vong34-wf04-honest', 'verify-vong35-wf05-step1', 'verify-vong60-dat-len-can', 'verify-vong68-wf01-b1']) {

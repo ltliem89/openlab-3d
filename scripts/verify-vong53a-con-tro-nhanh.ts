@@ -424,9 +424,9 @@ console.log('--- §3: runtime tĩnh (panel) ---');
     check(count(doc, '(V40)') === 0, 'doc V53 không chứa chuỗi cấm');
     const app = fs.readFileSync('src/App.tsx', 'utf8');
     const appLines = app.split('\n');
-    // Re-baseline 11/12/2026 làn E ca đêm: địa chỉ chuẩn dời theo làn A/B/C/D (commit-slot :2800→:2832, reconcile kệ :1797→:1812) — khớp V47/V54/V55/V61/V62.
-    check(appLines[2831]?.includes("case 'commit-slot':"), 'địa chỉ chuẩn App.tsx case commit-slot :2832 không dời (re-baseline 11/12/2026)');
-    check(appLines[1811]?.includes('if (inst.instanceState.attachmentSlot === \'shelf\')'), 'địa chỉ chuẩn reconcile kệ :1812 không dời (re-baseline 11/12/2026)');
+    // Re-baseline 11/12/2026 làn E ca đêm: địa chỉ chuẩn dời theo làn A/B/C/D (commit-slot :2800→:2848, reconcile kệ :1797→:1828) — khớp V47/V54/V55/V61/V62.
+    check(appLines[2847]?.includes("case 'commit-slot':"), 'địa chỉ chuẩn App.tsx case commit-slot :2848 không dời (re-baseline 11/12/2026)');
+    check(appLines[1827]?.includes('if (inst.instanceState.attachmentSlot === \'shelf\')'), 'địa chỉ chuẩn reconcile kệ :1828 không dời (re-baseline 11/12/2026)');
     const distFiles = fs.readdirSync('dist/assets').filter((f) => f.startsWith('index-') && f.endsWith('.js'));
     check(distFiles.length === 1, 'dist/assets có đúng 1 chunk index-*.js', distFiles.join(', '));
     const chunkBytes = distFiles.length === 1 ? fs.statSync(`dist/assets/${distFiles[0]}`).size : 0;

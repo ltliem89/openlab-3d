@@ -524,9 +524,9 @@ section('§6 Hồi quy + chunk thật');
   const countLeaves = (o: any): number => Object.values(o).reduce((a: number, x: any) => a + (typeof x === 'string' ? 1 : countLeaves(x)), 0);
   const viLeaves = countLeaves(STRINGS_VI); const enLeaves = countLeaves(STRINGS_EN);
   // Re-baseline 11/12/2026: lane 5 sửa lỗi thêm 3 khóa i18n log
-  // (1.831 → 1.836 lá, vi = en giữ nguyên parity).
-  check('i18n parity: vi = en = 1.836 lá (re-baseline 11/12/2026; cây A 1.824 — lệch nền đã biết)',
-    viLeaves === enLeaves && viLeaves === 1836, 'src/i18n/vi.ts + src/i18n/en.ts', `vi=${viLeaves} en=${enLeaves}`);
+  // (1.831 → 1.838 lá, vi = en giữ nguyên parity).
+  check('i18n parity: vi = en = 1.838 lá (re-baseline 11/12/2026; cây A 1.824 — lệch nền đã biết)',
+    viLeaves === enLeaves && viLeaves === 1838, 'src/i18n/vi.ts + src/i18n/en.ts', `vi=${viLeaves} en=${enLeaves}`);
   check('khối guard.wf04 có 25 key (10 cũ s1a–s3f + 15 mới p1a–p3d)',
     Object.keys(viWf04).length === 25 && Object.keys(enWf04).length === 25,
     anchor('src/i18n/vi.ts', 'wf04: {'), `vi=${Object.keys(viWf04).length}`);

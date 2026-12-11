@@ -16,8 +16,14 @@ import type { FingerPose } from '../src/hand-tracking/handMath';
 import {
   applyHandEvent,
   createHandSessionState,
+  forceDropFloatingObject,
   stepHandDrop,
 } from '../src/hand-tracking/handSession';
+import {
+  FloatingObjectSweep,
+  formatHandDiag,
+  handSafetySupportYM,
+} from '../src/hand-tracking/handSafetyNet';
 import type {
   HandSessionContext,
   HandSessionState,
@@ -485,6 +491,106 @@ console.log('--- §11: rơi thẳng đứng tại XZ buông, không lái/damp l�
   check('buông chồng vật khác → vẫn đáp tại XZ buông, không lái R10 lệch',
     overlap.length > 3 && overlap.every((p) => close(p[0], 0, 1e-9) && close(p[2], 0.1, 1e-9)),
     `last=${overlap[overlap.length - 1]}`);
+}
+
+
+console.log('--- §12: lưới an toàn App — vật treo không ai cầm chặt ≤500 ms phải đáp (user 05:30, khớp vàng→xanh) ---');
+{
+  // Vật treo tự do y=0,25 (lệnh buông đã nhận, drop không chạy): quét
+  // 50 ms/lần, ép rơi sau 200 ms quan sát.
+  const sweep = new FloatingObjectSweep();
+  const floating = mkInst('bkr', BKR, [0.1, 0.25, 0.05]);
+  let forcedAt: number | null = null;
+  for (let t = 0; t <= 1000; t += 50) {
+    const c = sweep.update({ instances: [floating], nowMs: t, heldInstanceId: null, tightGripFresh: false });
+    if (c.length > 0 && forcedAt === null) forcedAt = t;
+  }
+  check('treo tự do → lưới ép rơi ≤ 500 ms', forcedAt !== null && forcedAt <= 500, `forcedAt=${forcedAt}`);
+  // Đang cầm chặt liên tục → miễn quét, không rơi nhầm.
+  const sweep2 = new FloatingObjectSweep();
+  let forced2 = false;
+  for (let t = 0; t <= 3000; t += 50) {
+    if (sweep2.update({ instances: [floating], nowMs: t, heldInstanceId: 'bkr', tightGripFresh: true }).length > 0) forced2 = true;
+  }
+  check('cầm chặt liên tục → lưới không ép rơi', !forced2);
+  // Đang cầm nhưng hết chặt (tay mở, panel chưa buông) → ép sau 500 ms.
+  const sweep3 = new FloatingObjectSweep();
+  let forced3At: number | null = null;
+  for (let t = 0; t <= 1500; t += 50) {
+    const c = sweep3.update({ instances: [floating], nowMs: t, heldInstanceId: 'bkr', tightGripFresh: false });
+    if (c.length > 0 && forced3At === null) forced3At = t;
+  }
+  check('cầm mà hết chặt → lưới ép rơi tại 500 ms', forced3At !== null && forced3At >= 500 && forced3At <= 600, `forced3At=${forced3At}`);
+  // Dock thật (có cha) + vật trên bàn/kệ đúng mặt đỡ → không quét.
+  const docked = mkInst('wgt', WGT, [0.3, 0.068, -0.02]);
+  docked.instanceState = { attachmentSlot: 'balance-pan', attachedToInstanceId: 'bal' };
+  const onBench = mkInst('bkr2', BKR, [0, 0, 0]);
+  const sweep4 = new FloatingObjectSweep();
+  let forced4 = false;
+  for (let t = 0; t <= 2000; t += 50) {
+    if (sweep4.update({ instances: [docked, onBench], nowMs: t, heldInstanceId: null, tightGripFresh: false }).length > 0) forced4 = true;
+  }
+  check('dock thật trên đĩa cân + vật trên bàn → lưới không đụng', !forced4 && handSafetySupportYM(docked) === null);
+  // Slot dock ma (không cha) treo y=0,2 → mặt đỡ là bàn, bị quét.
+  const ghost = mkInst('wgt2', WGT, [0.3, 0.2, -0.02]);
+  ghost.instanceState = { attachmentSlot: 'balance-pan', attachedToInstanceId: null };
+  check('slot dock ma → mặt đỡ bàn 0', handSafetySupportYM(ghost) === 0);
+
+  // forceDrop: vật treo tự do → drop thẳng đứng tại XZ, đáp y=0 chạm bàn.
+  const inst = mkInst('bkr', BKR, [0.1, 0.25, 0.05]);
+  const forced = forceDropFloatingObject(createHandSessionState(), 'bkr', mkCtx([inst], 5000));
+  check('lưới tạo vòng rơi + báo hết cầm cho viewport (kéo mesh xuống)',
+    !!forced.state.drops['bkr'] &&
+      (forced.effects as Fx[]).some((e) => e.kind === 'dispatch-grab-state'));
+  const run = runDrop(forced.state, [inst], 5016);
+  check('lưới ép rơi chạm bàn y=0 tại đúng XZ treo',
+    run.ys.length > 0 && close(run.ys[run.ys.length - 1], 0) &&
+      (run.effects as Fx[]).every((e) => e.kind !== 'commit-position' || (close(e.positionM![0], 0.1, 1e-9) && close(e.positionM![2], 0.05, 1e-9))),
+    `ys=${run.ys.slice(-3)}`);
+  // Drop đang chạy mà kẹt: lưới tua đáp ngay tại dockY (đĩa cân 0,068).
+  const bal = mkInst('bal', BAL, [0.3, 0, 0]);
+  const wgt = mkInst('wgt', WGT, [0.3, 0.25, -0.02]);
+  const verdict = checkHandRedock({
+    heldInstanceId: 'wgt', dropX: 0.3, dropZ: -0.02, heightM: 0.25,
+    heldKind: 'equipment', heldArchetype: 'calibration-weight', heldCanSubmerge: false,
+    heldBboxWidthMm: 22, heldBboxDepthMm: 22,
+    targets: [{ instanceId: 'bal', archetype: 'electronic-balance', x: 0.3, z: 0, rotationRadY: 0, visible: true, shelved: false }],
+  } as never);
+  const grabW = applyHandEvent(createHandSessionState(), { type: 'grab', point: { x: 0.3, z: -0.02, heightM: 0.25 } }, mkCtx([bal, wgt], 6000));
+  const relW = applyHandEvent(grabW.state, { type: 'release', point: { x: 0.3, z: -0.02, heightM: 0.25 }, velocity: { x: 0, y: 0, z: 0 } },
+    mkCtx([bal, wgt], 6100, { dropVerdicts: { cylinder: null, redock: verdict } }));
+  const forcedW = forceDropFloatingObject(relW.state, 'wgt', mkCtx([bal, wgt], 6200));
+  const stepW = stepHandDrop(forcedW.state, mkCtx([bal, wgt], 6216));
+  const dockW = (stepW.effects as Fx[]).find((e) => e.kind === 'dock');
+  check('drop kẹt trên đĩa cân → lưới đáp ngay dock balance-pan y=0,068, không xuyên bàn',
+    dockW?.slot === 'balance-pan' && !!dockW.positionM && close(dockW.positionM[1], 0.068),
+    JSON.stringify(dockW));
+  // Chẩn đoán: đủ cầm/pose/ratio/buông/độ cao/mặt đỡ để user báo lại.
+  const diag = formatHandDiag({
+    holding: false, grabMode: 'single', guideSlot: 'A', poseA: 'open', poseB: 'other',
+    ratioA: 0.52, ratioB: NaN, tightGrip: false,
+    lastRelease: 'release lúc 05:30 x=100mm z=50mm cao=250mm',
+    appHeldId: null,
+    drops: [{ instanceId: 'bkr', yM: 0.12, dockYM: 0, landingYM: 0 }],
+    floating: { instanceId: 'bkr', yM: 0.25, supportYM: 0 },
+    lastSafety: 'ép rơi bkr y=250mm đỡ=0mm treo 200ms',
+  });
+  check('chẩn đoán đủ pose/ratio/buông/độ cao/mặt đỡ/lưới',
+    diag.includes('pose A=open') && diag.includes('ratio A=0.52') &&
+      diag.includes('buông gần nhất: release') && diag.includes('y=120mm') &&
+      diag.includes('đỡ=0mm') && diag.includes('lưới an toàn: ép rơi'));
+  // Tĩnh: App quét độc lập + panel chẩn đoán mặc định bật + viewport kéo mesh.
+  const appSrc = fs.readFileSync('src/App.tsx', 'utf8');
+  const panelSrc = fs.readFileSync('src/components/hand-tracking/HandCameraPanel.tsx', 'utf8');
+  const vpSrc = fs.readFileSync('src/three-runtime/LabViewport3D.tsx', 'utf8');
+  check('App quét lưới 50 ms + ép rơi + phát chẩn đoán',
+    appSrc.includes('new FloatingObjectSweep()') && appSrc.includes('forceDropFloatingObject(') &&
+      appSrc.includes("'openlab:hand-diag-state'") && appSrc.includes("'openlab:hand-grip-state'"));
+  check('panel chẩn đoán mặc định BẬT + tín hiệu cầm chặt',
+    panelSrc.includes("getItem('ol3d_hand_diag') !== 'false'") &&
+      panelSrc.includes("'openlab:hand-grip-state'") && panelSrc.includes('handDiagRef'));
+  check('viewport xóa handHeld kẹt khi hết điểm tay dẫn (mesh bị settle kéo xuống)',
+    vpSrc.includes('if (heldId && !hp)'));
 }
 
 

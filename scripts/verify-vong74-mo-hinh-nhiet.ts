@@ -359,7 +359,7 @@ console.log('\n§5 — Chunk + phạm vi');
   // 5.4 cũ "V74 thu hồi chunk (Δ < 0 so nền V73 1.037.168 B)" đã đúng tại thời điểm
   // land V74 (85/0); sau V60 chunk = 1.037.768 B (Δ +838 so nền V74, +600 so nền
   // V73) nên khóa cũ không còn đo cây hiện tại. Đổi thành khóa chốt giá trị land V60.
-  check('5.4 chunk chính = 806.458 B (re-baseline 12/12/2026 chốt cuối sáng: sai số dụng cụ + buông vật rơi; nền V80 792.532 B, Δ+12.558 B)', size === 806458, `Δ=${size - 806458}`); // re-base tiền lệ QĐ-31
+  check('5.4 chunk chính = 811.351 B (re-baseline 12/12/2026 chốt cuối sáng: sai số dụng cụ + buông vật rơi; nền V80 792.532 B, Δ+12.558 B)', size === 811351, `Δ=${size - 811351}`); // re-base tiền lệ QĐ-31
 }
 check('5.5 không sửa solveContinuous (hash §1.7) + không đụng CircuitSolver', !read('src/scientific-solvers/CircuitSolver.ts').includes('Vòng 74'));
 check('5.6 không thêm cạnh topology (không sửa neural/topology engine)', countInSrc('Vòng 74') > 0 && !read('src/domain/neuralConnectionEngine.ts').includes('Vòng 74') && !read('src/domain/neuralNetworkTopology.ts').includes('Vòng 74'));
