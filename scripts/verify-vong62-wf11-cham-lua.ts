@@ -383,13 +383,13 @@ console.log('--- §5 (hồi quy + chunk): Fixture WF-11 + script V61 + tsc + chu
   const chunkStr = chunkBytes.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   check(chunkBytes > 0 && chunkBytes < 1048576, `Chunk chính ${chunkStr} B < 1.048.576 B (trần cứng, QĐ-1)`, `${chunkBytes} B`);
   check(chunkBytes <= 1030000, `Chunk chính ${chunkStr} B ≤ 1.030.000 B (ngưỡng cảnh báo doc-only)`, `${chunkBytes} B`);
-  const baseline = 805090; // re-baseline 12/12/2026 chốt cuối sáng (sai số dụng cụ 0,01–0,2% + vá kẹp tổng ≤0,2% + buông vật rơi + vá 3 đường hở; user lệnh "sau đó cập nhật"): entry 797.426 → 805.090 B (+7.664 B, vượt ngưỡng delta V62 ≤1.250 B nên chốt nền mới một lần như tiền lệ tối 11/12, chờ master/hội đồng rà; trần cứng 1.048.576 B dư 243.486 B). Ngưỡng delta ≤ 1250 giữ nguyên cho vòng sau.
+  const baseline = 805852; // re-baseline 12/12/2026 chốt cuối sáng (sai số dụng cụ 0,01–0,2% + vá kẹp tổng ≤0,2% + buông vật rơi + vá 3 đường hở; user lệnh "sau đó cập nhật"): entry 797.426 → 805.090 B (+7.664 B, vượt ngưỡng delta V62 ≤1.250 B nên chốt nền mới một lần như tiền lệ tối 11/12, chờ master/hội đồng rà) rồi 805.090 → 805.852 B (+762 B, trong ngưỡng delta; buông bắt buộc tay mở rõ + neo không cướp quyền buông, user báo 05:13 vật vẫn lơ lửng); trần cứng 1.048.576 B dư 242.724 B. Ngưỡng delta ≤ 1250 giữ nguyên cho vòng sau.
   const delta = chunkBytes - baseline;
   const headWarn = 1030000 - chunkBytes;
   const headHard = 1048576 - chunkBytes;
   const reserve = 7750; // QĐ-33: dự trữ 7.750 B (V80 2.7 K7 — sửa số dự trữ lịch sử QĐ-5 5.750 B trong chuỗi INFO).
   console.log(
-    `  INFO: chunk ${chunkStr} B (delta ${delta >= 0 ? '+' : ''}${delta} B so với nền chốt cuối 12/12/2026 805.090 B; dư ${headWarn} B tới ngưỡng cảnh báo, ${headHard} B tới trần cứng; dư thật − dự trữ 7.750 B = ${headHard - reserve} B)`,
+    `  INFO: chunk ${chunkStr} B (delta ${delta >= 0 ? '+' : ''}${delta} B so với nền chốt cuối 12/12/2026 805.852 B; dư ${headWarn} B tới ngưỡng cảnh báo, ${headHard} B tới trần cứng; dư thật − dự trữ 7.750 B = ${headHard - reserve} B)`,
   );
   // 5.6 Ước chunk thiết kế §3 (+0,7–1,25 KB): VƯỢT — FAIL công khai theo
   // tiền lệ V61 §7.2 (không giấu, không bump khóa; Điều hành quyết).

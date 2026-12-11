@@ -606,7 +606,7 @@ console.log('--- §6: Khóa không-kiểm-tra-dịch-chuyển + hằng số CHƯ
   );
 }
 
-console.log('--- §5 (chunk): Chunk 2 mức (re-baseline chốt cuối 12/12/2026: 805.090 B) ---');
+console.log('--- §5 (chunk): Chunk 2 mức (re-baseline chốt cuối 12/12/2026: 805.852 B) ---');
 {
   const distFiles = fs.readdirSync('dist/assets').filter((f) => f.startsWith('index-') && f.endsWith('.js'));
   check(distFiles.length === 1, 'dist/assets có đúng 1 chunk index-*.js', distFiles.join(', '));
@@ -614,12 +614,12 @@ console.log('--- §5 (chunk): Chunk 2 mức (re-baseline chốt cuối 12/12/202
   const chunkStr = chunkBytes.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   check(chunkBytes > 0 && chunkBytes < 1048576, `Chunk chính ${chunkStr} B < 1.048.576 B (trần cứng)`, `${chunkBytes} B`);
   check(chunkBytes <= 1030000, `Chunk chính ${chunkStr} B ≤ 1.030.000 B (ngưỡng cảnh báo doc-only)`, `${chunkBytes} B`);
-  const prev = 805090; // re-baseline 12/12/2026 chốt cuối sáng (sai số dụng cụ 0,01–0,2% + vá kẹp tổng ≤0,2% + buông vật rơi + vá 3 đường hở): entry 804.237 → 805.090 B (+853 B; lũy kế từ nền V80 792.532 B là +12.558 B). Ngưỡng delta ≤ 2048 giữ nguyên; trần cứng 1.048.576 B không đổi, dư 243.486 B.
+  const prev = 805852; // re-baseline 12/12/2026 chốt cuối sáng (sai số dụng cụ 0,01–0,2% + vá kẹp tổng ≤0,2% + buông vật rơi + vá 3 đường hở): entry 804.237 → 805.852 B (+853 B; lũy kế từ nền V80 792.532 B là +12.558 B). Ngưỡng delta ≤ 2048 giữ nguyên; trần cứng 1.048.576 B không đổi, dư 243.486 B.
   const delta = chunkBytes - prev;
   const headWarn = 1030000 - chunkBytes;
   const headHard = 1048576 - chunkBytes;
   console.log(
-    `  INFO: chunk ${chunkStr} B (tăng ${delta >= 0 ? '+' : ''}${delta} B so với nền chốt cuối 12/12/2026 805.090 B; dư ${headWarn} B tới ngưỡng cảnh báo, ${headHard} B tới trần cứng)`,
+    `  INFO: chunk ${chunkStr} B (tăng ${delta >= 0 ? '+' : ''}${delta} B so với nền chốt cuối 12/12/2026 805.852 B; dư ${headWarn} B tới ngưỡng cảnh báo, ${headHard} B tới trần cứng)`,
   );
   check(delta <= 2048, 'Độ tăng chunk so nền chốt cuối 12/12/2026 ≤ 2 KB (ngưỡng V61 giữ nguyên)', `${delta} B`);
 }

@@ -11,6 +11,8 @@ import * as fs from 'node:fs';
 import type { SceneInstance } from '../src/domain/types';
 import { MOCK_EQUIPMENT_ASSETS } from '../src/data/catalogAssets';
 import { checkHandRedock } from '../src/hand-tracking/handRedockCheck';
+import { HandIntentMachine, TwoHandGrabTracker } from '../src/hand-tracking/handMath';
+import type { FingerPose } from '../src/hand-tracking/handMath';
 import {
   applyHandEvent,
   createHandSessionState,
@@ -261,6 +263,150 @@ console.log('--- §6: vỏ App — vòng rơi tự hồi phục, không chết l
   check(
     'có watchdog lên lịch lại vòng rơi khi còn drop',
     app.includes('handDropWatchdog') || app.includes('watchdogHandDrop'),
+  );
+}
+
+console.log('--- §7: tay thật buông — máy ý định không được kẹt holding (user 05:13: buông rồi vật vẫn lơ lửng) ---');
+{
+  // Kịch bản tay thật qua đúng HandIntentMachine panel dùng: chụm cầm
+  // (ratio 0,20) giữ đủ 150 ms → dragging; sau đó mở ngón theo các
+  // đường tay thật. Điểm tay cố định độ cao 0,25 m.
+  const pt = { x: 0, z: 0.1, heightM: 0.25 };
+  type Frame = { ratio: number; pose?: FingerPose; hasHand?: boolean };
+  const runIntent = (frames: Frame[]): { emits: string[]; state: string; releaseAtMs: number | null } => {
+    const m = new HandIntentMachine();
+    const emits: string[] = [];
+    let releaseAtMs: number | null = null;
+    let t = 0;
+    const feed = (f: Frame) => {
+      const out = m.update({
+        hasHand: f.hasHand ?? true,
+        pose: f.pose ?? 'other',
+        pinchRatio: f.ratio,
+        grabPinch: f.ratio < 0.3 && f.pose !== 'fist',
+        point: pt,
+        nowMs: t,
+      });
+      for (const e of out.emits) {
+        emits.push(e.type);
+        if ((e.type === 'release' || e.type === 'place') && releaseAtMs === null) releaseAtMs = t;
+      }
+      t += 33;
+    };
+    // Chụm cầm 240 ms → grab/dragging.
+    for (let i = 0; i < 8; i++) feed({ ratio: 0.2 });
+    const grabAt = emits.includes('grab');
+    if (!grabAt) return { emits, state: m.current, releaseAtMs };
+    for (const f of frames) feed(f);
+    return { emits, state: m.current, releaseAtMs };
+  };
+  const rep = (n: number, f: Frame): Frame[] => Array.from({ length: n }, () => ({ ...f }));
+
+  // (a) Mở ngón TỪ TỪ rồi giữ tay mở vừa: ratio dừng ở 0,42 — trong vùng
+  // chết hysteresis (0,30–0,45) của ngưỡng buông cũ 0,45. Tay đã mở rõ
+  // (không còn chụm) > 1 s thì BẮT BUỘC buông.
+  {
+    const r = runIntent([
+      { ratio: 0.32 }, { ratio: 0.36 }, { ratio: 0.4 },
+      ...rep(30, { ratio: 0.42 }),
+    ]);
+    check(
+      'mở chậm dừng ratio 0,42 (vùng chết cũ) → vẫn buông, không kẹt holding',
+      r.emits.includes('release') && r.state !== 'dragging',
+      `emits=${r.emits.join(',')} state=${r.state}`,
+    );
+  }
+  // (b) Nhiễu landmark quanh ngưỡng 0,45: ratio nhảy 0,50/0,40 mỗi khung
+  // — xác nhận buông cũ đòi >0,45 LIÊN TỤC 100 ms nên bị reset mãi.
+  {
+    const frames: Frame[] = [];
+    for (let i = 0; i < 30; i++) frames.push({ ratio: i % 2 === 0 ? 0.5 : 0.4 });
+    const r = runIntent(frames);
+    check(
+      'nhiễu ratio 0,50/0,40 qua ngưỡng → buông trong ≤ 600 ms',
+      r.emits.includes('release') && r.releaseAtMs !== null && r.releaseAtMs < 240 + 600,
+      `emits=${r.emits.join(',')} releaseAt=${r.releaseAtMs}`,
+    );
+  }
+  // (c) Mở tay + mất 2 khung giữa chừng → vẫn buông khi tay quay lại mở.
+  {
+    const r = runIntent([
+      ...rep(3, { ratio: 0.42 }),
+      ...rep(2, { ratio: NaN, hasHand: false }),
+      ...rep(20, { ratio: 0.42 }),
+    ]);
+    check(
+      'mở tay mất 2 khung rồi mở tiếp → buông',
+      r.emits.includes('release') && r.state !== 'dragging',
+      `emits=${r.emits.join(',')} state=${r.state}`,
+    );
+  }
+  // (d) Chống rơi nhầm: vẫn chụm chặt ratio 0,20 → KHÔNG buông.
+  {
+    const r = runIntent(rep(30, { ratio: 0.2 }));
+    check(
+      'vẫn chụm chặt 0,20 → không buông nhầm',
+      !r.emits.includes('release') && r.state === 'dragging',
+      `emits=${r.emits.join(',')} state=${r.state}`,
+    );
+  }
+  // (e) Chống rơi nhầm: lỏng tay thoáng qua ratio 0,38 trong 2 khung
+  // (~66 ms) rồi chụm lại → KHÔNG buông.
+  {
+    const r = runIntent([...rep(2, { ratio: 0.38 }), ...rep(20, { ratio: 0.2 })]);
+    check(
+      'lỏng thoáng 0,38 × 2 khung rồi chụm lại → không buông nhầm',
+      !r.emits.includes('release') && r.state === 'dragging',
+      `emits=${r.emits.join(',')} state=${r.state}`,
+    );
+  }
+  // (f) Nắm đấm đặt xuống nhưng pose flicker fist/other xen kẽ (tay thật)
+  // → vẫn place, không kẹt.
+  {
+    const frames: Frame[] = [];
+    for (let i = 0; i < 30; i++) frames.push({ ratio: 0.15, pose: i % 2 === 0 ? 'fist' : 'other' });
+    const r = runIntent(frames);
+    check(
+      'nắm flicker fist/other → place (đặt xuống), không kẹt',
+      r.emits.includes('place') && r.state !== 'dragging',
+      `emits=${r.emits.join(',')} state=${r.state}`,
+    );
+  }
+  // (g) Mở hẳn ratio 0,70 → buông nhanh như cũ (hồi quy).
+  {
+    const r = runIntent(rep(10, { ratio: 0.7, pose: 'open' }));
+    check(
+      'mở hẳn 0,70 → buông (hồi quy đường cũ)',
+      r.emits.includes('release'),
+      `emits=${r.emits.join(',')}`,
+    );
+  }
+}
+
+console.log('--- §8: tay kia nắm sẵn trong khung không cướp quyền buông của tay dẫn ---');
+{
+  // Tay nghỉ nắm sẵn TRƯỚC khi tay dẫn cầm vật: không được thành neo —
+  // tay dẫn mở là vật phải rơi (panel nuốt 'release' khi grabMode khác
+  // 'single', nên neo nhầm = vật treo vĩnh viễn dù tay dẫn đã buông).
+  const t = new TwoHandGrabTracker();
+  const base = { guidePinching: true, guidePresent: true, anchorPresent: true, anchorFisted: true };
+  t.update({ ...base, holding: false, nowMs: 0 });
+  t.update({ ...base, holding: false, nowMs: 500 });
+  const entered = t.update({ ...base, holding: true, nowMs: 1000 });
+  check(
+    'nắm sẵn trước lúc cầm → vẫn single, không vào two-hand/anchor-hold',
+    entered.mode === 'single',
+    `mode=${entered.mode}`,
+  );
+  // Neo chủ động: đang cầm rồi tay kia mới nắm → two-hand như thiết kế G9.
+  const t2 = new TwoHandGrabTracker();
+  t2.update({ holding: true, guidePinching: true, guidePresent: true, anchorPresent: true, anchorFisted: false, nowMs: 0 });
+  t2.update({ ...base, holding: true, nowMs: 100 });
+  const deliberate = t2.update({ ...base, holding: true, nowMs: 250 });
+  check(
+    'đang cầm rồi tay kia mới nắm → two-hand (neo chủ động giữ nguyên)',
+    deliberate.mode === 'two-hand',
+    `mode=${deliberate.mode}`,
   );
 }
 

@@ -588,10 +588,10 @@ async function main() {
       'GOAL.md có tiêu đề trạng thái V47',
     );
     check(goal.includes('88/88'), 'GOAL.md battery 88/88');
-    check(goal.includes('805.090 B'), 'GOAL.md chunk 805.090 B');
+    check(goal.includes('805.852 B'), 'GOAL.md chunk 805.852 B');
     const roadmap = fs.readFileSync('docs/implementation/HAND_ROADMAP_IRONMAN.md', 'utf-8');
     check(roadmap.includes('88/88'), 'Roadmap battery 88/88');
-    check(roadmap.includes('805.090 B'), 'Roadmap chunk 805.090 B');
+    check(roadmap.includes('805.852 B'), 'Roadmap chunk 805.852 B');
     check(
       roadmap.includes('đang chụm hoặc đang cầm'),
       'Roadmap :37 luật màu mới (cam = đang chụm hoặc đang cầm)',

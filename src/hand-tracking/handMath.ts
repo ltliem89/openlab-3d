@@ -373,6 +373,17 @@ export const HAND_MAX_SPEED_H_MPS = 0.6;
 export const HAND_LOST_GRACE_MS = 300;
 /** Xác nhận buông: tỉ lệ pinch > 0,45 giữ liên tục 100 ms mới buông (chống buông nhầm do nhiễu). */
 export const HAND_RELEASE_CONFIRM_MS = 100;
+/** 12/12/2026 (user 05:13: buông tay rồi vật vẫn lơ lửng): buông BẮT BUỘC
+ *  khi tay mở rõ — tỉ lệ pinch > 0,35 (đã ra khỏi chụm cầm 0,30, giữa vùng
+ *  chết hysteresis 0,30–0,45) giữ ~200 ms thì buông bất kể ngưỡng 0,45.
+ *  Tay thật mở từ từ thường dừng ratio 0,35–0,45 (ngón cái–trỏ chưa tách
+ *  hết) hoặc nhiễu landmark nhảy qua/dưới 0,45 làm xác nhận 100 ms liên
+ *  tục bị reset mãi → máy ý định kẹt 'dragging', vật treo theo tay. Bộ đếm
+ *  chịu nhiễu: khung ratio tụt về 0,30–0,35 không reset, chỉ chụm lại
+ *  thật (≤ 0,30) quá HAND_FORCE_RELEASE_RESET_MS mới hủy. */
+export const HAND_FORCE_RELEASE_RATIO = 0.35;
+export const HAND_FORCE_RELEASE_MS = 200;
+export const HAND_FORCE_RELEASE_RESET_MS = 80;
 /** Nắm tay (G4) giữ liên tục 100 ms trong lúc đang cầm mới tính là đặt xuống nhẹ. */
 export const HAND_FIST_CONFIRM_MS = 100;
 /** Cầm lại vật vừa buông: chụm lại < 300 ms sau buông → ưu tiên vật đó. */
@@ -1173,7 +1184,10 @@ export class HandIntentMachine {
   private pinch = new PinchStateMachine();
   private grabIntentSinceMs = 0;
   private releaseConfirmSinceMs = 0;
+  private forceReleaseSinceMs = 0;
+  private forceReleaseLastClearMs = 0;
   private fistConfirmSinceMs = 0;
+  private fistLastSeenMs = 0;
   private lostSinceMs = 0;
   private lostFromState: 'dragging' | 'grab-intent' = 'dragging';
   private lastPoint: BenchPoint | null = null;
@@ -1218,8 +1232,14 @@ export class HandIntentMachine {
     const nextPinch = this.pinch.update(effectiveRatio, nowMs);
 
     // G4: nắm tay giữ 100 ms trong lúc đang cầm → đặt xuống nhẹ.
+    // 12/12/2026: chịu flicker pose fist/other xen kẽ (tay thật nắm đặt
+    // xuống, landmark nhiễu làm pose nhảy) — chỉ hủy bộ đếm khi không
+    // thấy nắm quá 120 ms, không reset ngay ở khung 'other' đầu tiên.
     if (this.state === 'dragging' && input.pose === 'fist') {
-      if (this.fistConfirmSinceMs === 0) this.fistConfirmSinceMs = nowMs;
+      if (this.fistConfirmSinceMs === 0 || nowMs - this.fistLastSeenMs > 120) {
+        this.fistConfirmSinceMs = nowMs;
+      }
+      this.fistLastSeenMs = nowMs;
       if (nowMs - this.fistConfirmSinceMs >= HAND_FIST_CONFIRM_MS) {
         emits.push({ type: 'place', point: input.point });
         this.pinch.reset();
@@ -1228,7 +1248,6 @@ export class HandIntentMachine {
       }
       return { state: this.state, emits };
     }
-    this.fistConfirmSinceMs = 0;
 
     if (this.state === 'idle' || this.state === 'hover') {
       this.state = 'hover';
@@ -1271,23 +1290,48 @@ export class HandIntentMachine {
       // Pose flicker 'other' (tỉ lệ vẫn < 0,30) KHÔNG thoát grab-intent —
       // chỉ tỉ lệ > 0,45 hoặc nắm đấm mới thoát (cải thiện G8 một phần).
     } else if (this.state === 'dragging') {
+      // Đường nhanh cũ: ratio > 0,45 liên tục 100 ms → buông.
+      // 12/12/2026 (user: buông rồi vật vẫn lơ lửng): thêm đường BẮT BUỘC
+      // — tay mở rõ ratio > 0,35 giữ ~200 ms (chịu nhiễu tụt về 0,30–0,35
+      // và mất 1–2 khung, chỉ chụm lại thật ≤ 0,30 quá 80 ms mới hủy) →
+      // buông bất kể ratio có qua 0,45 hay không. Tay thật mở từ từ dừng
+      // trong vùng chết 0,30–0,45 hoặc nhiễu qua/dưới 0,45 reset xác nhận
+      // cũ mãi, máy kẹt 'dragging' và vật treo theo độ cao tay.
+      const clearOpen = effectiveRatio > HAND_FORCE_RELEASE_RATIO;
+      if (clearOpen) {
+        if (this.forceReleaseSinceMs === 0) this.forceReleaseSinceMs = nowMs;
+        this.forceReleaseLastClearMs = nowMs;
+      } else if (
+        effectiveRatio <= PINCH_ON_RATIO &&
+        this.forceReleaseSinceMs !== 0 &&
+        nowMs - this.forceReleaseLastClearMs > HAND_FORCE_RELEASE_RESET_MS
+      ) {
+        this.forceReleaseSinceMs = 0;
+      }
+      const forceRelease =
+        this.forceReleaseSinceMs !== 0 &&
+        clearOpen &&
+        nowMs - this.forceReleaseSinceMs >= HAND_FORCE_RELEASE_MS;
       if (effectiveRatio > PINCH_OFF_RATIO) {
         if (this.releaseConfirmSinceMs === 0) {
           this.releaseConfirmSinceMs = nowMs;
         }
-        if (nowMs - this.releaseConfirmSinceMs >= HAND_RELEASE_CONFIRM_MS) {
-          // G9: sau khi đã grab thì buông LUÔN là 'release', không bao giờ
-          // là 'tap' — nhánh 'tap' cũ đo từ lúc bắt đầu buông nên chụm
-          // ngắn + đứng yên bị phát thành 'tap' mà không xóa grab/holding.
-          // Vòng 52 (G12): điểm buông lấy ở CUỐI cửa sổ xác nhận (điểm
-          // tay hiện tại), không phải lúc bắt đầu buông — tay di chuyển
-          // trong 100 ms thì điểm cũ lệch tới 10 cm, rơi sai chỗ/kệ sai.
-          emits.push({ type: 'release', point: input.point });
-          this.resetTracking();
-          this.state = 'hover';
-        }
       } else {
         this.releaseConfirmSinceMs = 0;
+      }
+      const confirmedRelease =
+        this.releaseConfirmSinceMs !== 0 &&
+        nowMs - this.releaseConfirmSinceMs >= HAND_RELEASE_CONFIRM_MS;
+      if (forceRelease || confirmedRelease) {
+        // G9: sau khi đã grab thì buông LUÔN là 'release', không bao giờ
+        // là 'tap' — nhánh 'tap' cũ đo từ lúc bắt đầu buông nên chụm
+        // ngắn + đứng yên bị phát thành 'tap' mà không xóa grab/holding.
+        // Vòng 52 (G12): điểm buông lấy ở CUỐI cửa sổ xác nhận (điểm
+        // tay hiện tại), không phải lúc bắt đầu buông — tay di chuyển
+        // trong 100 ms thì điểm cũ lệch tới 10 cm, rơi sai chỗ/kệ sai.
+        emits.push({ type: 'release', point: input.point });
+        this.resetTracking();
+        this.state = 'hover';
       }
     }
     return { state: this.state, emits };
@@ -1296,7 +1340,10 @@ export class HandIntentMachine {
   private resetTracking(): void {
     this.grabIntentSinceMs = 0;
     this.releaseConfirmSinceMs = 0;
+    this.forceReleaseSinceMs = 0;
+    this.forceReleaseLastClearMs = 0;
     this.fistConfirmSinceMs = 0;
+    this.fistLastSeenMs = 0;
     this.lostSinceMs = 0;
   }
 
@@ -2066,6 +2113,13 @@ export class TwoHandGrabTracker {
   private mode: TwoHandGrabMode = 'single';
   private fistSinceMs = 0;
   private noHolderSinceMs = 0;
+  /** 12/12/2026: tay neo đã nắm sẵn TRƯỚC khi tay dẫn cầm vật (tay nghỉ
+   *  trong khung) — không tính là neo chủ động. Panel nuốt 'release' của
+   *  tay dẫn khi grabMode khác 'single', nên neo nhầm tay nghỉ làm vật
+   *  treo vĩnh viễn dù tay dẫn đã mở buông (user báo vật lơ lửng). Neo
+   *  chỉ tính khi nắm BẮT ĐẦU trong lúc đang cầm; nắm sẵn phải mở ra
+   *  nắm lại mới thành neo. */
+  private anchorPreFisted = false;
 
   get current(): TwoHandGrabMode {
     return this.mode;
@@ -2073,7 +2127,13 @@ export class TwoHandGrabTracker {
 
   update(input: TwoHandGrabInput): TwoHandGrabUpdate {
     const nowMs = input.nowMs;
-    if (input.anchorPresent && input.anchorFisted) {
+    if (!input.holding && input.anchorPresent && input.anchorFisted) {
+      this.anchorPreFisted = true;
+    }
+    if (!input.anchorPresent || !input.anchorFisted) {
+      this.anchorPreFisted = false;
+    }
+    if (input.anchorPresent && input.anchorFisted && !this.anchorPreFisted) {
       if (this.fistSinceMs === 0) this.fistSinceMs = nowMs;
     } else {
       this.fistSinceMs = 0;
@@ -2081,10 +2141,11 @@ export class TwoHandGrabTracker {
     const anchorStable =
       input.anchorPresent &&
       input.anchorFisted &&
+      !this.anchorPreFisted &&
       this.fistSinceMs !== 0 &&
       nowMs - this.fistSinceMs >= HAND_FIST_CONFIRM_MS;
     const guideHolding = input.guidePresent && input.guidePinching;
-    const anchorHolding = input.anchorPresent && input.anchorFisted;
+    const anchorHolding = input.anchorPresent && input.anchorFisted && !this.anchorPreFisted;
 
     if (this.mode === 'single') {
       if (input.holding && anchorStable) {
@@ -2146,6 +2207,7 @@ export class TwoHandGrabTracker {
     this.mode = 'single';
     this.fistSinceMs = 0;
     this.noHolderSinceMs = 0;
+    this.anchorPreFisted = false;
   }
 }
 
