@@ -65,6 +65,7 @@ import {
   HAND_LANDMARK_CONNECTIONS,
   HandIntentMachine,
   HandVelocityTracker,
+  handAvatarSpreadScale,
   handOpenness01,
   handSizePx,
   HAND_TWO_HANDS_GATE_MEDIAN_MS,
@@ -140,6 +141,9 @@ export interface HandCursorDetail {
    * chạm vật nào); viewport tô cam nhạt khi chụm-trượt, cam đặc khi cầm được. */
   pinching: boolean;
   landmarks: Landmark[] | null;
+  /** 11/12/2026 (làn 4): k = s/sRef tay 1 — viewport chia độ xòe landmark
+   * cho k để cỡ tay ảo không đổi theo khoảng cách tới camera. */
+  spreadScale?: number;
   /** GĐ4: performance.now() lúc panel dispatch — viewport đo độ trễ tay→vật. */
   frameAtMs: number;
   // GĐ3: tay thứ hai + điểm tay DẪN (tay đang cầm vật — có thể là tay 2
@@ -149,6 +153,8 @@ export interface HandCursorDetail {
   /** Vòng 46: tay 2 đang chụm (như pinching của tay 1). */
   pinching2: boolean;
   landmarks2: Landmark[] | null;
+  /** 11/12/2026 (làn 4): k = s/sRef tay 2 (như spreadScale). */
+  spreadScale2?: number;
   heldPoint: BenchPoint | null;
 }
 
@@ -860,6 +866,8 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       sizePx: number;
       /** Vòng 51 (G4): chiều sâu tay này có đang tin được không (không freezeZ). */
       trusted: boolean;
+      /** 11/12/2026 (làn 4): k = s/sRefMid đã kẹp — chuẩn hóa cỡ tay ảo. */
+      spreadScale: number;
     } => {
       const lm9 = lm[9];
       const videoEl = videoRef.current;
@@ -990,7 +998,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       const depthRef = profileSRef !== null && profileSRef > 0 ? profileSRef : sRefMid;
       const depthLogRatio =
         Number.isFinite(sizePx) && sizePx > 0 && depthRef > 0 ? Math.log(sizePx / depthRef) : 0;
-      return { point, rawPoint: raw, pose, ratio, depthLogRatio, sizePx, trusted: trust.trusted };
+      return { point, rawPoint: raw, pose, ratio, depthLogRatio, sizePx, trusted: trust.trusted, spreadScale: handAvatarSpreadScale(sizePx, sRefMid) };
     };
 
     controller
@@ -2305,11 +2313,13 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                   // chụm thật nên tay không cam khi chụm — xem doc V47).
                   pinching: lmA ? isGrabPinch(lmA) : false,
                   landmarks: lmA,
+                  spreadScale: resA?.spreadScale ?? 1,
                   frameAtMs: nowMs,
                   point2: pointB,
                   grabbing2: grabbingB,
                   pinching2: lmB ? isGrabPinch(lmB) : false,
                   landmarks2: lmB,
+                  spreadScale2: resB?.spreadScale ?? 1,
                   heldPoint: isHolding ? guidePoint : null,
                 },
               }),
@@ -2596,7 +2606,8 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     </>
   );
 
-  // Vòng 19 (§6.4): mini preview 96×72 px khi thu gọn — video + canvas vẫn
+  // Vòng 19 (§6.4): mini preview 144×108 px khi thu gọn (11/12/2026,
+  // lệnh user: cạnh dài gấp rưỡi 96×72, vẫn khung-only sát đáy phải) — video + canvas vẫn
   // gắn (nhận diện tiếp tục chạy), chỉ nhỏ lại; toast không còn đè lên nữa
   // vì toast đã dời lên hàng đợi Z2.
   if (minimized) {
@@ -2604,7 +2615,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     // màn hình — không nền panel, không che không gian mô phỏng.
     return (
       <div
-        className={`fixed bottom-1 right-2 z-50 w-[96px]${
+        className={`fixed bottom-1 right-2 z-50 w-[144px]${
           cursorMode ? ' ring-2 ring-purple-400 rounded-[6px]' : ''
         }`}
         role="region"
@@ -2618,7 +2629,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
             frameOut ? 'ring-2 ring-red-400' : frameEdge ? 'ring-2 ring-amber-400' : ''
           }`}
         >
-          <video ref={videoRef} className="block h-[72px] w-full -scale-x-100 object-cover" muted playsInline />
+          <video ref={videoRef} className="block h-[108px] w-full -scale-x-100 object-cover" muted playsInline />
           <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 h-full w-full -scale-x-100" />
           <span
             className={`absolute left-1 top-1 w-2 h-2 rounded-full ${

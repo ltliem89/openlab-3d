@@ -6,7 +6,8 @@
  *   đọc bảng điều khiển, đo, vừa xong bước) — KHÔNG thêm telemetry mới.
  * - Hàng đợi Z2: một pill tại một thời điểm, theo thứ tự ưu tiên
  *   lỗi > wire > dock > Eureka > toast thành công > toast thông tin.
- * - rankProjectedLabels: tối đa 6 nhãn số đọc, ưu tiên
+ * - rankProjectedLabels: tối đa 3 nhãn số đọc (11/12/2026, lệnh user:
+ *   chú thích gọn hai cạnh, tối đa 3 nhãn), ưu tiên
  *   đang chọn > đang hover > đồng hồ số > gần camera nhất.
  * - AnnotationPrefs: lựa chọn thu/mở/ẩn của người dùng, lưu localStorage
  *   key `ol3d_annotations_v1` (Vòng 15: không PII, chỉ trạng thái UI).
@@ -124,10 +125,10 @@ export function pickActiveZ2Pill<T extends Z2QueueItem>(
 }
 
 // ============================================================================
-// Nhãn số đọc trong cảnh — tối đa 6 (§6.5)
+// Nhãn số đọc trong cảnh — tối đa 3 (11/12/2026, lệnh user; trước: 6, §6.5)
 // ============================================================================
 
-export const MAX_PROJECTED_LABELS = 6;
+export const MAX_PROJECTED_LABELS = 3;
 
 export interface RankableLabel {
   instanceId: string;
@@ -140,7 +141,7 @@ export interface RankableLabel {
 }
 
 /**
- * Xếp hạng nhãn rồi cắt ở tối đa 6. Thứ tự ưu tiên: đang chọn > đang hover >
+ * Xếp hạng nhãn rồi cắt ở tối đa 3. Thứ tự ưu tiên: đang chọn > đang hover >
  * đồng hồ số có số đọc trực tiếp > gần camera nhất. Trả về mảng mới (không
  * sửa mảng gốc); thứ tự gốc được giữ khi hòa (sắp xếp ổn định).
  */

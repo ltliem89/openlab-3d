@@ -30,6 +30,9 @@ import {
 
 /** Slot gắn lại mà tay có thể dock vào lúc buông (tập con của dock chuột). */
 export type HandRedockSlot =
+  // Vòng 81: vòi bình cấp nước — chuột §0A/0B có từ lâu, tay thiếu hẳn
+  // nên bình chia độ/cốc đưa tới vòi không bao giờ vào khớp lấy nước.
+  | 'dispenser-outlet'
   | 'inside-vessel'
   | 'balance-pan'
   | 'dynamometer-hook'
@@ -72,6 +75,17 @@ export interface HandRedockInput {
   heldAssetId?: string;
   /** Module HTML của vật có canSubmergeInVessel không (chuột dùng cùng cờ). */
   heldCanSubmerge: boolean;
+  /**
+   * Vòng 81: module HTML của vật có canHoldLiquid không (chuột dùng cùng
+   * cờ cho isWaterReceivingVessel §0A). Thiếu → false (chỉ archetype bình
+   * chứa chuẩn mới hứng nước được — an toàn, không tự khớp).
+   */
+  heldCanHoldLiquid?: boolean;
+  /**
+   * Vòng 81: yaw của vật đang cầm — chiều ngược §0B (cầm bình cấp nước
+   * đưa vòi tới miệng bình) cần hướng vòi của chính vật cầm. Thiếu → 0.
+   */
+  heldRotationRadY?: number;
   /** Bề rộng / sâu bbox vật đang cầm (mm) — kẹp khẩu độ ống đong. */
   heldBboxWidthMm: number;
   heldBboxDepthMm: number;
@@ -100,7 +114,8 @@ export function handRedockLandingYM(
           : PHOTOGATE_NOTCH_A_X_M,
     );
   }
-  return slot === 'balance-pan' ? 0.068 : slot === 'dynamometer-hook' ? 0.025 : 0.016;
+  // Vòng 81: dispenser-outlet đáp y = 0,005 m (đúng pos chuột §0A).
+  return slot === 'balance-pan' ? 0.068 : slot === 'dynamometer-hook' ? 0.025 : slot === 'dispenser-outlet' ? 0.005 : 0.016;
 }
 
 export interface HandRedockVerdict {
@@ -133,12 +148,43 @@ export const HAND_REDOCK_PAN_OFFSET_M = 0.02;
  */
 export const HAND_REDOCK_PHOTOGATE_NOTCH_RADIUS_M = 0.01;
 export const HAND_REDOCK_PHOTOGATE_HOLD_RADIUS_M = 0.02;
+/**
+ * Vòng 81: vòi bình cấp nước (chuột §0A/0B, evaluateLabDockingTarget) —
+ * vòi lệch khỏi tâm bình 0,095 m theo yaw bình; khớp khi tâm vật chứa
+ * < 0,145 m tới vòi HOẶC < 0,155 m tới thân bình. Đúng số chuột, không
+ * nới: học sinh vẫn phải đưa tâm bình vào vùng khớp.
+ */
+export const HAND_REDOCK_DISPENSER_SPOUT_OFFSET_M = 0.095;
+export const HAND_REDOCK_DISPENSER_SPOUT_RADIUS_M = 0.145;
+export const HAND_REDOCK_DISPENSER_BODY_RADIUS_M = 0.155;
 
 const VESSEL_ARCHETYPES = new Set([
   'beaker-250',
   'erlenmeyer-flask',
   'graduated-cylinder',
   'test-tube',
+  // Vòng 81: chuột §3 còn cho vật mẫu/nhiệt kế vào bình tràn, đĩa sứ,
+  // bình chưng cất — tay thiếu 3 archetype này nên thả tay bị từ chối
+  // trong khi chuột khớp. Bổ sung đúng danh sách chuột.
+  'overflow-can',
+  'porcelain-dish',
+  'distillation-flask',
+]);
+
+/** Bình chứa hứng nước được ở vòi (chuột §0A isWaterReceivingVessel). */
+const WATER_RECEIVING_ARCHETYPES = new Set([
+  'graduated-cylinder',
+  'beaker-250',
+  'overflow-can',
+  'erlenmeyer-flask',
+  'porcelain-dish',
+]);
+/** Archetype bị loại khỏi nhánh canHoldLiquid (đúng danh sách chuột §0A). */
+const CAN_HOLD_LIQUID_EXCLUDED = new Set([
+  'lever-balance-apparatus',
+  'spring-dynamometer',
+  'vernier-caliper',
+  'retort-stand',
 ]);
 
 /** Archetype vật nặng/đặc mà chuột cho chui vào bình (cùng danh sách chuột). */
@@ -205,6 +251,75 @@ export function checkHandRedock(
 
   for (const t of input.targets) {
     if (!t.visible || t.shelved) continue;
+    // (0A) Vòng 81: vòi bình cấp nước — vật chứa hứng nước (chuột §0A).
+    // Tâm dock = điểm vòi; App dock 'dispenser-outlet' xả nước như chuột.
+    if (t.archetype === 'water-dispenser') {
+      const isReceiving =
+        WATER_RECEIVING_ARCHETYPES.has(input.heldArchetype) ||
+        (input.heldCanHoldLiquid === true &&
+          !CAN_HOLD_LIQUID_EXCLUDED.has(input.heldArchetype));
+      if (isReceiving) {
+        const spoutX =
+          t.x + Math.cos(t.rotationRadY) * HAND_REDOCK_DISPENSER_SPOUT_OFFSET_M;
+        const spoutZ =
+          t.z - Math.sin(t.rotationRadY) * HAND_REDOCK_DISPENSER_SPOUT_OFFSET_M;
+        const distToSpout = Math.hypot(dropX - spoutX, dropZ - spoutZ);
+        const distToBody = Math.hypot(dropX - t.x, dropZ - t.z);
+        if (
+          distToSpout < HAND_REDOCK_DISPENSER_SPOUT_RADIUS_M ||
+          distToBody < HAND_REDOCK_DISPENSER_BODY_RADIUS_M
+        ) {
+          best = consider(
+            best,
+            {
+              instanceId: input.heldInstanceId,
+              slot: 'dispenser-outlet',
+              targetInstanceId: t.instanceId,
+              centreX: spoutX,
+              centreZ: spoutZ,
+              dropHeightM: heightM,
+            },
+            Math.min(distToSpout, distToBody),
+            -1,
+          );
+        }
+      }
+      continue;
+    }
+    // (0B) Vòng 81: chiều ngược — cầm bình cấp nước đưa vòi tới miệng
+    // bình chứa (chuột §0B). Tâm dock = vị trí bình cấp nước sao cho vòi
+    // nằm đúng trên tâm bình chứa.
+    if (
+      input.heldArchetype === 'water-dispenser' &&
+      WATER_RECEIVING_ARCHETYPES.has(t.archetype)
+    ) {
+      const heldRotY = input.heldRotationRadY ?? 0;
+      const desiredX =
+        t.x - Math.cos(heldRotY) * HAND_REDOCK_DISPENSER_SPOUT_OFFSET_M;
+      const desiredZ =
+        t.z + Math.sin(heldRotY) * HAND_REDOCK_DISPENSER_SPOUT_OFFSET_M;
+      const dist = Math.hypot(dropX - desiredX, dropZ - desiredZ);
+      const distDirect = Math.hypot(dropX - t.x, dropZ - t.z);
+      if (
+        dist < HAND_REDOCK_DISPENSER_SPOUT_RADIUS_M ||
+        distDirect < HAND_REDOCK_DISPENSER_BODY_RADIUS_M
+      ) {
+        best = consider(
+          best,
+          {
+            instanceId: input.heldInstanceId,
+            slot: 'dispenser-outlet',
+            targetInstanceId: t.instanceId,
+            centreX: desiredX,
+            centreZ: desiredZ,
+            dropHeightM: heightM,
+          },
+          Math.min(dist, distDirect),
+          -1,
+        );
+      }
+      continue;
+    }
     // (1) Miệng bình — inside-vessel.
     if (VESSEL_ARCHETYPES.has(t.archetype)) {
       if (
@@ -353,6 +468,7 @@ export function toDockSlot(
   slot: HandRedockSlot,
   gateId?: 'A' | 'B' | 'hold',
 ):
+  | 'dispenser-outlet'
   | 'inside-vessel'
   | 'balance-pan'
   | 'dynamometer-hook'

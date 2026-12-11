@@ -1631,7 +1631,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
         ctx.fillStyle = grad;
         if (qualityMode !== 'performance') {
           ctx.shadowColor = meta.color;
-          ctx.shadowBlur = isSelected ? 22 : 6;
+          ctx.shadowBlur = isSelected ? 26 : 10; // 11/12/2026: nút rõ sáng hơn trên nền mờ
         }
         ctx.fill();
 
@@ -2110,7 +2110,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
           isDraggingToScene
             ? 'opacity-0 scale-[0.98] pointer-events-none'
             : mapTheme === 'transparent'
-              ? 'bg-transparent backdrop-blur-none shadow-none'
+              ? 'bg-[#050B18]/18 backdrop-blur-[3px] shadow-none'
               : 'bg-[#071326]/92 backdrop-blur-2xl shadow-[0_24px_70px_rgba(2,8,23,0.75)]'
         }`}
       >
@@ -2118,7 +2118,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
         <div
           className={`flex items-center justify-between gap-2 px-3 md:px-4 py-2 shrink-0 ${
             mapTheme === 'transparent'
-              ? 'bg-transparent'
+              ? 'bg-[#050B18]/12 backdrop-blur-[2px]'
               : 'border-b border-[rgba(130,180,230,0.18)] bg-[#050B18]/90 backdrop-blur-xl'
           }`}
         >
@@ -2291,7 +2291,7 @@ export const NeuralDeviceNetworkModal: React.FC<NeuralDeviceNetworkModalProps> =
           <div
             className={`transition-all duration-300 flex flex-col p-3.5 gap-3 overflow-y-auto ${
               mapTheme === 'transparent'
-                ? 'bg-transparent'
+                ? 'bg-[#050B18]/12 backdrop-blur-[2px]'
                 : 'border-r border-[rgba(130,180,230,0.18)] bg-[#050B18]/75 backdrop-blur-2xl'
             } ${
               isSidebarOpen ? 'w-[275px] flex-shrink-0' : 'w-0 p-0 overflow-hidden border-none opacity-0 pointer-events-none'

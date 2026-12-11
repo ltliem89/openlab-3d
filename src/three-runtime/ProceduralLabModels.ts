@@ -8639,7 +8639,16 @@ export function applyInstanceStateToObject3D(
       }
       const elapsedSec = (now - (lcdNode.userData.changeTimestamp ?? now)) / 1000.0;
       const resp = IsoGUMMetrologyEngine.calculateLoadcellResponse(rawMass, elapsedSec, tare, 0.01);
-      displayed = powered ? resp.displayString : '';
+      // 11/12/2026 (làn 2): displayString đã kèm ' g', texture LCD tự vẽ
+      // đơn vị riêng — bỏ hậu tố để không hiện '50.00 g g' tràn khung LCD.
+      displayed = powered ? resp.displayString.replace(/\s*g$/, '') : '';
+      // 11/12/2026 (làn 2 — nguyên nhân gốc "đặt vật lên cân không thấy
+      // số"): applyInstanceStateToObject3D chỉ chạy khi instances đổi
+      // (effect đồng bộ), đúng lúc khối lượng vừa đổi → elapsedSec ≈ 0 →
+      // loadcell chưa ổn định → LCD ghi 0.00 rồi không ai tính lại.
+      // Ghi cờ settling để vòng render LabViewport3D tự chạy tiếp khung
+      // hình + gọi lại apply cho tới khi số ổn định về khối lượng thật.
+      lcdNode.userData.lcdSettling = powered && !resp.isSettled;
     } else {
       const netMass = rawMass - tare;
       displayed = powered ? (Math.abs(netMass) < 0.005 ? 0 : netMass).toFixed(2) : '';

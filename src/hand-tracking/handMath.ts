@@ -290,6 +290,28 @@ export const HAND_DEPTH_DEADZONE = 0.05;
 /** Tỉ lệ vẽ tay ảo: 1 đơn vị chuẩn hoá ≈ 0,9 m (bàn tay thật dài ~0,18 m). */
 export const HAND_AVATAR_SCALE_M = 0.9;
 /**
+ * 11/12/2026 (làn 4, yêu cầu tay thật "tay xa nhỏ lại, gần lớn lên" +
+ * thiết kế V58 phụ lục cỡ tay không đổi §2.1): hệ số xòe biểu kiến
+ * k = s/sRef (cỡ tay px hiện tại / cỡ lúc hiệu chuẩn). Độ lệch landmark
+ * thô tỉ lệ với k (phối cảnh s ∝ 1/d) nên vẽ tay ảo phải chia cho k —
+ * cỡ tay ảo trong không gian mô phỏng giữ nguyên như lúc hiệu chuẩn,
+ * không đổi theo khoảng cách tay thật tới camera. k kẹp [0,4, 2,5]
+ * (cùng khoảng tin cậy sâu HAND_DEPTH_RATIO_MIN/MAX); s/sRef không hợp
+ * lệ → k = 1 (không chuẩn hóa — hành vi cũ, không throw).
+ */
+export function handAvatarSpreadScale(s: number, sRef: number): number {
+  if (!(s > 0) || !(sRef > 0) || !Number.isFinite(s) || !Number.isFinite(sRef)) return 1;
+  return clamp(s / sRef, HAND_DEPTH_RATIO_MIN, HAND_DEPTH_RATIO_MAX);
+}
+/** Tỉ lệ vẽ tay ảo đã hiệu chỉnh ngược theo khoảng cách: 0,9 / k. */
+export function handAvatarScaleMForSpread(spreadScale: number): number {
+  const k =
+    Number.isFinite(spreadScale) && spreadScale > 0
+      ? clamp(spreadScale, HAND_DEPTH_RATIO_MIN, HAND_DEPTH_RATIO_MAX)
+      : 1;
+  return HAND_AVATAR_SCALE_M / k;
+}
+/**
  * Vòng 55 (tay robot khớp rõ — Phiên 16 §2.2, thiết kế THIET_KE_V55_TAY_ROBOT
  * §3.1): hình học tay ảo. Cầu khớp to hơn đoạn ngón (6 mm) để khớp đọc được
  * bằng mắt; vòng phát sáng quanh khớp (marker khớp, dùng màu trạng thái —
@@ -460,12 +482,33 @@ export const SHELF_ZONE_HEIGHT_MIN_M = 0.03;
 export const SHELF_ZONE_HEIGHT_MAX_M = 0.32;
 /** Biên X vùng kệ (Vòng 47): kệ nằm trong |x| ≤ 0,69 m. */
 export const SHELF_ZONE_X_MAX_M = 0.69;
-/** Ngưỡng yếu cho dính kệ X+cao (Vòng 47, NCKH #3 §4.3): zDepth ≤ −0,15 m
- *  (Vòng 49: tức s/sRef ≥ 1,269 — tay ở ≤ ~47 cm khi hiệu chuẩn ở 60 cm;
- *  dấu Z đã lật theo D0(b) nên kệ nay tới bằng tay đưa SÁT laptop, không
- *  phải tay vươn xa ≥ ~76 cm như trước) là tín hiệu yếu đủ để dính kệ khi
- *  đã đúng cột X + cao trong dải; không cần đợi Z sâu tới −0,44 m. */
-export const SHELF_SNAP_WEAK_Z_M = -0.15;
+/** Ngưỡng yếu cho dính kệ X+cao (Vòng 47, NCKH #3 §4.3): zDepth ≤ −0,10 m
+ *  (tức s/sRef ≥ 1,172 — tay ở ≤ ~51 cm khi hiệu chuẩn ở 60 cm; dấu Z đã
+ *  lật theo D0(b) nên kệ tới bằng tay đưa SÁT laptop) là tín hiệu yếu đủ
+ *  để dính kệ khi đã đúng cột X + cao trong dải; không cần đợi Z sâu tới
+ *  −0,44 m. 11/12/2026 (làn 4): −0,15 → −0,10 theo đòn V58 gốc §2.1 —
+ *  harness đo: chưa snap thì vật kệ bị loại hẳn khỏi findNearestHandTarget
+ *  (isShelfZone z ≤ −0,40), nên ngưỡng vào là cửa cứng nhất của khâu cầm
+ *  vật kệ; user tay thật báo lấy vật kệ rất khó. Cột X + dải cao + luật
+ *  hơn-hẳn 0,05 m giữ nguyên để chống dính/cầm nhầm vật bàn. */
+export const SHELF_SNAP_WEAK_Z_M = -0.1;
+/** Trần cao vào dính kệ (11/12/2026, làn 4): 0,36 m thay cho trần vùng kệ
+ *  0,32 m ở RIÊNG cửa snap/approach — mặt kệ tầng 2 đã ở 0,277 m nên trần
+ *  0,32 chỉ chừa 43 mm trên mặt tầng 2, tay nhắm tâm vật tầng 2 (cao
+ *  > 0,32) không bao giờ snap được (harness đo). isShelfZone (đáp rơi)
+ *  giữ trần 0,32 — không đụng logic drop của làn 1; cửa cầm trong
+ *  findNearestHandTarget nới tương ứng tới 0,36. Bằng trần thoát
+ *  SHELF_SNAP_EXIT_HEIGHT_MAX_M nên không thêm hysteresis mới. */
+export const SHELF_SNAP_HEIGHT_MAX_M = 0.36;
+/** Bán kính cầm vật bàn (m) — giữ nguyên 0,20. */
+export const HAND_GRAB_RADIUS_M = 0.2;
+/** Bán kính cầm tối thiểu cộng thêm cho vật kệ (r_min, thiết kế V58 phụ
+ *  lục bán kính cầm vật nhỏ §2: khởi điểm 26 mm, tiền lệ cầu trúng nút
+ *  PSU V61). 11/12/2026 (làn 4): áp dụng phương án dự phòng phẳng §2.1
+ *  (findNearestHandTarget không có nguồn r_i theo từng vật) — nhánh kệ
+ *  dùng 0,20 + 0,026 = 0,226 m, nhánh bàn giữ 0,20 m. */
+export const HAND_SHELF_GRAB_R_MIN_M = 0.026;
+export const HAND_SHELF_GRAB_RADIUS_M = HAND_GRAB_RADIUS_M + HAND_SHELF_GRAB_R_MIN_M;
 /** Dung sai cột kệ (Vòng 47): |x − x_vật_kệ| ≤ 0,20 m thì coi như đúng cột. */
 export const SHELF_COLUMN_TOL_M = 0.2;
 /** Hysteresis thoát kệ (Vòng 47): xa cột > 0,30 m thì thoát. */
@@ -502,7 +545,7 @@ export function isShelfSnapPoint(
     nearColumn &&
     zDepth <= SHELF_SNAP_WEAK_Z_M &&
     point.heightM >= SHELF_ZONE_HEIGHT_MIN_M &&
-    point.heightM <= SHELF_ZONE_HEIGHT_MAX_M
+    point.heightM <= SHELF_SNAP_HEIGHT_MAX_M
   );
 }
 
@@ -541,14 +584,33 @@ export function isHandNearFrameEdge(lm9: Landmark | null | undefined): boolean {
 }
 
 /**
- * Màu tay ảo (Vòng 46): cam khi chụm HOẶC cầm — chụm-trượt (chưa chạm
- * vật nào) = cam nhạt 0xfcd34d, đã cầm được vật = cam đặc 0xf59e0b; chưa
- * chụm/cầm = xanh 0x38bdf8 như cũ. Ba trạng thái khác nhau rõ ràng.
+ * Màu tay ảo — 11/12/2026 (làn 4, yêu cầu user): khớp tròn xanh da trời
+ * giữ nguyên; các lóng/đốt ngón tím kết hợp nâu tím; vòng quanh khớp giữ
+ * vai trò báo trạng thái của Vòng 46 (cam khi chụm HOẶC cầm — chụm-trượt
+ * = cam nhạt 0xfcd34d, đã cầm được vật = cam đặc 0xf59e0b; chưa chụm/cầm
+ * = xanh da trời). handAvatarColorHex nay là màu VÒNG trạng thái.
  */
+export const HAND_JOINT_COLOR_HEX = 0x38bdf8;
+export const HAND_SEGMENT_PURPLE_HEX = 0xa855f7;
+export const HAND_SEGMENT_BROWN_PURPLE_HEX = 0x8d5a6b;
 export function handAvatarColorHex(grabbing: boolean, pinching: boolean): number {
   if (grabbing) return 0xf59e0b;
   if (pinching) return 0xfcd34d;
-  return 0x38bdf8;
+  return HAND_JOINT_COLOR_HEX;
+}
+/**
+ * Màu một đoạn nối (lóng/đốt) theo chỉ số trong HAND_LANDMARK_CONNECTIONS:
+ * đoạn lòng bàn tay (nối cổ tay / nối ngang các MCP) = nâu tím; đoạn ngón
+ * luân phiên tím → nâu tím → tím theo đốt để đọc rõ từng đốt. Chỉ số
+ * ngoài danh sách → tím (fallback, không throw).
+ */
+export function handAvatarSegmentColorHex(connectionIndex: number): number {
+  const conn = HAND_LANDMARK_CONNECTIONS[connectionIndex];
+  if (!conn) return HAND_SEGMENT_PURPLE_HEX;
+  const [a, b] = conn;
+  const isPalm = a === 0 || b - a === 4;
+  if (isPalm) return HAND_SEGMENT_BROWN_PURPLE_HEX;
+  return b % 2 === 0 ? HAND_SEGMENT_PURPLE_HEX : HAND_SEGMENT_BROWN_PURPLE_HEX;
 }
 
 /**
@@ -564,7 +626,7 @@ export function isShelfApproach(lm9: Landmark, shelfXs: readonly number[]): bool
   return (
     shelfXs.some((sx) => Math.abs(x - sx) <= SHELF_COLUMN_TOL_M) &&
     heightM >= SHELF_ZONE_HEIGHT_MIN_M &&
-    heightM <= SHELF_ZONE_HEIGHT_MAX_M
+    heightM <= SHELF_SNAP_HEIGHT_MAX_M
   );
 }
 
@@ -805,6 +867,26 @@ export function heldVisualTarget(
 ): [number, number, number] {
   const [x, y, z] = applyGrabDelta(anchor.handPoint, anchor.objectPos, currentHand);
   return [x, Math.min(0.35, Math.max(0, y)), z];
+}
+
+/**
+ * Vòng 81 (11/12/2026): điểm TÂM VẬT đang cầm dưới dạng BenchPoint — một
+ * nguồn sự thật cho mọi verdict/điểm đáp của tay. Chuột đánh giá dock tại
+ * tâm vật (rawX = con trỏ + grabOffset trong LabViewport3D); tay trước đây
+ * đánh giá tại điểm tay thô, mà tay cầm lệch tâm vật tới 20 cm (bán kính
+ * cầm) nên vật đã nằm đúng đĩa cân/vòi nước mà verdict vẫn trượt và R10
+ * đẩy vật ra ngoài (user báo tay thật 11/12). Mọi đường hỏi verdict
+ * (App queryDropVerdicts/queryPullRedockIfNeeded), tạo drop
+ * (handSession release) và vòng snap (viewport) phải dùng điểm này thay
+ * điểm tay. Không có neo cầm → trả điểm tay (fallback cũ).
+ */
+export function heldObjectBenchPoint(
+  anchor: { handPoint: BenchPoint; objectPos: readonly [number, number, number] } | null | undefined,
+  currentHand: BenchPoint,
+): BenchPoint {
+  if (!anchor) return currentHand;
+  const [x, y, z] = heldVisualTarget(anchor, currentHand);
+  return { x, z, heightM: y };
 }
 
 /**

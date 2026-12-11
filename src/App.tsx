@@ -164,7 +164,11 @@ import { getLiveGravityMps2 } from './hand-tracking/handMath';
 // trong module thuần handSession.ts (reducer + hàm patch tách trường).
 // Chỉ giữ lại 2 thứ shell còn dùng trực tiếp: pullDistanceFromAnchor +
 // PULL_REATTACH_DISTANCE_M (hỏi verdict gắn lại trước khi gọi reducer).
-import { PULL_REATTACH_DISTANCE_M, pullDistanceFromAnchor } from './hand-tracking/handMath';
+import {
+  heldObjectBenchPoint,
+  PULL_REATTACH_DISTANCE_M,
+  pullDistanceFromAnchor,
+} from './hand-tracking/handMath';
 import type { BenchPoint } from './hand-tracking/handMath';
 import {
   applyHandEvent,
@@ -2697,6 +2701,16 @@ export default function App() {
       instanceId: string,
       point: BenchPoint,
     ): NonNullable<HandSessionContext['dropVerdicts']> => {
+      // Vòng 81 (11/12/2026): hỏi verdict tại TÂM VẬT đang cầm, không tại
+      // điểm tay thô — chuột đánh giá dock tại tâm vật (con trỏ +
+      // grabOffset); tay cầm lệch tâm tới 20 cm nên điểm tay làm verdict
+      // cân/vòi nước trượt rồi R10 đẩy vật ra (user báo tay thật).
+      // handSession tạo drop tại cùng điểm này (heldObjectBenchPoint).
+      const grabAnchor =
+        handSessionRef.current.grab?.instanceId === instanceId
+          ? handSessionRef.current.grab.grabAnchor
+          : null;
+      point = heldObjectBenchPoint(grabAnchor, point);
       let cylinder: HandDropVerdictEventDetail | null = null;
       const inst = sceneInstancesRef.current.find((i) => i.instanceId === instanceId);
       const heldAsset = inst ? assetsMap.get(inst.assetId) : undefined;
@@ -2750,7 +2764,14 @@ export default function App() {
       if (!grab || !grab.pullAnchor || grab.pullState !== 'pulled') return null;
       const distM = pullDistanceFromAnchor(e.point, grab.pullAnchor);
       if (distM >= PULL_REATTACH_DISTANCE_M) return null;
-      return requestHandRedockVerdict(grab.instanceId, e.point.x, e.point.z, e.point.heightM);
+      // Vòng 81: verdict gắn lại cũng tại tâm vật như chuột (xem trên).
+      const objectPoint = heldObjectBenchPoint(grab.grabAnchor, e.point);
+      return requestHandRedockVerdict(
+        grab.instanceId,
+        objectPoint.x,
+        objectPoint.z,
+        objectPoint.heightM,
+      );
     },
     [requestHandRedockVerdict],
   );
@@ -2962,9 +2983,13 @@ export default function App() {
       if (
         d &&
         typeof d.instanceId === 'string' &&
-        (d.slot === 'inside-vessel' ||
+        (d.slot === 'dispenser-outlet' ||
+          d.slot === 'inside-vessel' ||
           d.slot === 'balance-pan' ||
-          d.slot === 'dynamometer-hook') &&
+          d.slot === 'dynamometer-hook' ||
+          // Vòng 81: 'photogate-notch' (V75) thiếu trong whitelist nên
+          // verdict cổng quang của tay bị nuốt lặng lẽ — bổ sung đủ slot.
+          d.slot === 'photogate-notch') &&
         typeof d.targetInstanceId === 'string' &&
         typeof d.centreX === 'number' &&
         typeof d.centreZ === 'number' &&

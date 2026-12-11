@@ -63,15 +63,21 @@ import {
   fallTimeToGroundS,
   HAND_COMMIT_INTERVAL_MS,
   HAND_DROP_MAX_SUBSTEP_S,
+  HAND_GRAB_RADIUS_M,
+  HAND_SHELF_GRAB_RADIUS_M,
   HAND_REGRAB_WINDOW_MS,
   HAND_RELEASE_DECAY_TAU_S,
+  heldObjectBenchPoint,
   isShelfZone,
   PULL_REATTACH_DISTANCE_M,
+  SHELF_SNAP_HEIGHT_MAX_M,
+  SHELF_ZONE_HEIGHT_MIN_M,
+  SHELF_ZONE_X_MAX_M,
+  SHELF_ZONE_Z_M,
   pullDistanceFromAnchor,
   releaseDrift,
   SHELF_Y_M,
   SHELF_Z_M,
-  SHELF_ZONE_X_MAX_M,
   stepDrop,
   updatePullState,
 } from './handMath';
@@ -496,7 +502,16 @@ export function findNearestHandTarget(
   // khoảng cách Euclid có < 20 cm khi tay ở mép sau bàn, thấp). Lựa chọn này
   // (điều kiện theo vùng, không bỏ hẳn điều kiện loại) giữ đúng vật lý:
   // tay phải lên tới mặt kệ mới chạm được vật trên kệ.
-  const inShelfZone = isShelfZone({ x, z, heightM });
+  // 11/12/2026 (làn 4): cửa CẦM vật kệ nới trần cao tới
+  // SHELF_SNAP_HEIGHT_MAX_M (0,36) khớp cửa snap — mặt tầng 2 ở 0,277 m
+  // nên trần vùng kệ 0,32 chặn tay nhắm tâm vật tầng 2. isShelfZone gốc
+  // (đáp rơi/drop) không đổi; ở đây chỉ quyết định ứng viên cầm/chạm.
+  const inShelfZone =
+    isShelfZone({ x, z, heightM }) ||
+    (Math.abs(x) <= SHELF_ZONE_X_MAX_M &&
+      z <= SHELF_ZONE_Z_M &&
+      heightM >= SHELF_ZONE_HEIGHT_MIN_M &&
+      heightM <= SHELF_SNAP_HEIGHT_MAX_M);
   // Vòng 47 (G10): vị trí kệ HIỂN THỊ theo công thức slotX reconcile
   // (khối kệ App.tsx, reconcile từ dòng 1733) — vật kệ nằm thành hàng căn giữa: stepX =
   // min(0,16, 1,24/count), slotX = (idx − (count−1)/2) × stepX, Y = 0,138,
@@ -536,9 +551,11 @@ export function findNearestHandTarget(
     return true;
   };
   let bestShelf: SceneInstance | null = null;
-  let bestShelfD = 0.2; // chỉ cầm/chạm vật trong bán kính 20 cm quanh con trỏ tay
+  // 11/12/2026 (làn 4, r_min V58 §2): nhánh kệ 0,226 m (0,20 + r_min
+  // 0,026, dự phòng phẳng) cho vật nhỏ trên kệ; nhánh bàn giữ 0,20 m.
+  let bestShelfD = HAND_SHELF_GRAB_RADIUS_M;
   let bestBench: SceneInstance | null = null;
-  let bestBenchD = 0.2;
+  let bestBenchD = HAND_GRAB_RADIUS_M;
   // Vòng 75: bi đang lăn trên máng cổng quang không cầm được (từ chối
   // cầm — viewport hiện toast 'photogate.ballRolling'); bi dừng mới cầm.
   const rollingTrackIds = new Set(
@@ -592,7 +609,11 @@ export function findNearestHandTarget(
         (lp[1] - heightM) * 0.5,
         lp[2] - z,
       );
-      if (dLast < 0.2) return lastInst;
+      const regrabRadius =
+        lastInst.instanceState.attachmentSlot === 'shelf'
+          ? HAND_SHELF_GRAB_RADIUS_M
+          : HAND_GRAB_RADIUS_M;
+      if (dLast < regrabRadius) return lastInst;
     }
   }
   return best;
@@ -1144,7 +1165,13 @@ export function applyHandEvent(
     }
     const velocity: HandVelocity =
       event.type === 'release' ? clampReleaseVelocity(event.velocity) : { x: 0, y: 0, z: 0 };
-    const drop = createHandDropSession(grab.instanceId, event.point, velocity, ctx);
+    // Vòng 81 (11/12/2026): drop tạo tại TÂM VẬT đang cầm, không tại điểm
+    // tay thô — chuột thả tại tâm vật (con trỏ + grabOffset), tay cầm lệch
+    // tâm tới 20 cm nên điểm tay làm verdict trượt + R10 đẩy vật khỏi
+    // cân/vòi nước (user báo tay thật). App hỏi verdict tại cùng điểm này
+    // (heldObjectBenchPoint — một nguồn sự thật).
+    const objectPoint = heldObjectBenchPoint(grab.grabAnchor, event.point);
+    const drop = createHandDropSession(grab.instanceId, objectPoint, velocity, ctx);
     if (!drop) {
       effects.push({ kind: 'dispatch-grab-state', heldInstanceId: null, grabAnchor: null });
       return { state: baseState, effects: [...signHideEffects, ...effects] };

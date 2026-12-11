@@ -144,7 +144,7 @@ import {
 } from '../hand-tracking/handRedockCheck';
 import type { HandRedockVerdict } from '../hand-tracking/handRedockCheck';
 // GĐ1 (Iron Man): tay ảo 3D dựng từ 21 landmark (khung xương chung với panel 2D).
-import { HAND_AVATAR_SCALE_M, HAND_DROP_GHOST_MS, HAND_JOINT_RADIUS_M, HAND_JOINT_RING_RADIUS_M, HAND_JOINT_RING_TUBE_M, HAND_LANDMARK_CONNECTIONS, handAvatarColorHex, handAvatarSegmentLen, heldVisualTarget } from '../hand-tracking/handMath';
+import { HAND_AVATAR_SCALE_M, HAND_DROP_GHOST_MS, HAND_JOINT_COLOR_HEX, HAND_JOINT_RADIUS_M, HAND_JOINT_RING_RADIUS_M, HAND_JOINT_RING_TUBE_M, HAND_LANDMARK_CONNECTIONS, HAND_SEGMENT_BROWN_PURPLE_HEX, HAND_SEGMENT_PURPLE_HEX, handAvatarColorHex, handAvatarScaleMForSpread, handAvatarSegmentColorHex, handAvatarSegmentLen, heldVisualTarget } from '../hand-tracking/handMath';
 import type { BenchPoint, Landmark } from '../hand-tracking/handMath';
 import {
   findNearestHandTarget,
@@ -1184,7 +1184,12 @@ export interface HandAvatarParts {
   segments: THREE.Mesh[];
   rings: THREE.Mesh[];
   jointWorld: THREE.Vector3[];
+  /** Material vòng quanh khớp — màu trạng thái (xanh/cam nhạt/cam đặc). */
   material: THREE.MeshBasicMaterial;
+  /** 11/12/2026 (làn 4): khớp tròn xanh da trời cố định. */
+  jointMaterial: THREE.MeshBasicMaterial;
+  /** 11/12/2026 (làn 4): lóng/đốt tím + nâu tím. */
+  segmentMaterials: THREE.MeshBasicMaterial[];
 }
 
 /**
@@ -1210,8 +1215,20 @@ function createHandAvatarParts(
   const segments: THREE.Mesh[] = [];
   const rings: THREE.Mesh[] = [];
   const jointWorld: THREE.Vector3[] = [];
+  // 11/12/2026 (làn 4): khớp xanh da trời cố định; đoạn tím/nâu tím;
+  // `material` truyền vào là material vòng trạng thái (cam khi chụm/cầm).
+  const jointMaterial = new THREE.MeshBasicMaterial({
+    color: HAND_JOINT_COLOR_HEX,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  });
+  const segmentMaterials = [HAND_SEGMENT_PURPLE_HEX, HAND_SEGMENT_BROWN_PURPLE_HEX].map(
+    (color) =>
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false }),
+  );
   for (let i = 0; i < 21; i++) {
-    const joint = new THREE.Mesh(jointGeo, material);
+    const joint = new THREE.Mesh(jointGeo, jointMaterial);
     joint.scale.setScalar(HAND_AVATAR_SCALE_M);
     joint.position.set(0, BENCH_SURFACE_Y + 0.1, 0);
     const ring = new THREE.Mesh(ringGeo, material);
@@ -1222,11 +1239,25 @@ function createHandAvatarParts(
     jointWorld.push(new THREE.Vector3(0, BENCH_SURFACE_Y + 0.1, 0));
   }
   for (let i = 0; i < HAND_LANDMARK_CONNECTIONS.length; i++) {
-    const seg = new THREE.Mesh(segGeo, material);
+    const segMat =
+      handAvatarSegmentColorHex(i) === HAND_SEGMENT_PURPLE_HEX
+        ? segmentMaterials[0]
+        : segmentMaterials[1];
+    const seg = new THREE.Mesh(segGeo, segMat);
     group.add(seg);
     segments.push(seg);
   }
-  return { group, joints, segments, rings, jointWorld, material };
+  return { group, joints, segments, rings, jointWorld, material, jointMaterial, segmentMaterials };
+}
+
+/** 11/12/2026 (làn 4): mờ dần đồng bộ khớp + đoạn theo opacity vòng trạng thái. */
+function syncHandAvatarOpacity(parts: {
+  material: THREE.MeshBasicMaterial;
+  jointMaterial: THREE.MeshBasicMaterial;
+  segmentMaterials: THREE.MeshBasicMaterial[];
+}): void {
+  parts.jointMaterial.opacity = parts.material.opacity;
+  for (const m of parts.segmentMaterials) m.opacity = parts.material.opacity;
 }
 
 /**
@@ -1241,17 +1272,22 @@ function poseHandAvatar(
   landmarks: Landmark[],
   point: BenchPoint,
   dt: number,
+  // 11/12/2026 (làn 4): k = s/sRef — chia độ xòe landmark cho k để cỡ
+  // tay ảo hằng số trong không gian mô phỏng (tay xa không nhỏ lại, tay
+  // gần không lớn lên). Thiếu/không hợp lệ → k = 1 (hành vi cũ).
+  spreadScale = 1,
 ): boolean {
   const lm9 = landmarks[9];
   if (!lm9) return false;
   const baseY = BENCH_SURFACE_Y + point.heightM;
+  const scaleM = handAvatarScaleMForSpread(spreadScale);
   for (let i = 0; i < 21; i++) {
     const lm = landmarks[i];
     if (!lm) continue;
     parts.jointWorld[i].set(
-      point.x - (lm.x - lm9.x) * HAND_AVATAR_SCALE_M,
-      baseY + (lm9.y - lm.y) * HAND_AVATAR_SCALE_M,
-      point.z - (lm.z - lm9.z) * HAND_AVATAR_SCALE_M,
+      point.x - (lm.x - lm9.x) * scaleM,
+      baseY + (lm9.y - lm.y) * scaleM,
+      point.z - (lm.z - lm9.z) * scaleM,
     );
   }
   for (let i = 0; i < 21; i++) {
@@ -2600,12 +2636,15 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     /** Vòng 46: tay đang chụm (kể cả chụm trượt) — tô cam nhạt, khác cam đặc khi cầm được. */
     pinching: boolean;
     landmarks: Landmark[] | null;
+    /** 11/12/2026 (làn 4): k = s/sRef tay 1 (chuẩn hóa cỡ tay ảo). */
+    spreadScale: number;
     lastSeenMs: number;
     point2: BenchPoint | null;
     grabbing2: boolean;
     /** Vòng 46: tay 2 đang chụm (như pinching của tay 1). */
     pinching2: boolean;
     landmarks2: Landmark[] | null;
+    spreadScale2: number;
     lastSeen2Ms: number;
     heldPoint: BenchPoint | null;
     // GĐ4: đo độ trễ tay→vật đầu-cuối — cursorSeq tăng mỗi sự kiện cursor;
@@ -2619,11 +2658,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     grabbing: false,
     pinching: false,
     landmarks: null,
+    spreadScale: 1,
     lastSeenMs: 0,
     point2: null,
     grabbing2: false,
     pinching2: false,
     landmarks2: null,
+    spreadScale2: 1,
     lastSeen2Ms: 0,
     heldPoint: null,
     cursorSeq: 0,
@@ -2716,6 +2757,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     rings: THREE.Mesh[];
     jointWorld: THREE.Vector3[];
     material: THREE.MeshBasicMaterial;
+    jointMaterial: THREE.MeshBasicMaterial;
+    segmentMaterials: THREE.MeshBasicMaterial[];
     ghostDisc: THREE.Mesh;
     ghostLine: THREE.Mesh;
   } | null>(null);
@@ -4917,6 +4960,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       rings: handParts.rings,
       jointWorld: handParts.jointWorld,
       material: handAvatarMat,
+      jointMaterial: handParts.jointMaterial,
+      segmentMaterials: handParts.segmentMaterials,
       ghostDisc: handGhostDisc,
       ghostLine: handGhostLine,
     };
@@ -6890,6 +6935,33 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               if (loadcell) loadcell.position.y = LOADCELL_BASE_Y_M + mine.loadcellRiseM;
               const anchor = obj.getObjectByName('measurement_anchor');
               if (anchor) anchor.position.y = BALANCE_ANCHOR_BASE_Y_M + mine.anchorRiseM;
+              // 11/12/2026 (làn 2 — sửa lỗi cân không hiện số): LCD cân
+              // tính theo đáp ứng ổn định loadcell (elapsed từ lúc khối
+              // lượng đổi) nhưng applyInstanceStateToObject3D trước đây
+              // chỉ chạy khi instances đổi → số đóng băng ở 0.00 g.
+              // Khi cờ lcdSettling còn bật, gọi lại apply mỗi khung và
+              // giữ vòng render chạy tới khi số ổn định về khối lượng
+              // thật trên đĩa (trần 10 s chống vòng lặp vô hạn).
+              const lcdNode = obj.getObjectByName('scale_display');
+              if (lcdNode?.userData.lcdSettling) {
+                const balAsset = assetsMapRef.current.get(inst.assetId);
+                if (balAsset) applyInstanceStateToObject3D(obj, inst, balAsset);
+                const changeTs = lcdNode.userData.changeTimestamp;
+                if (
+                  lcdNode.userData.lcdSettling &&
+                  typeof changeTs === 'number' &&
+                  now - changeTs < 10000
+                ) {
+                  needsMoreFrames = true;
+                }
+                // apply ghi đè pan.position.y (chỉ độ lún) — đặt lại kèm
+                // offset exploded của khung này.
+                if (pan) {
+                  const depression =
+                    (inst.instanceState.measuredMassG ?? 0) > 0.1 ? -0.0022 : 0;
+                  pan.position.y = depression + mine.panRiseM;
+                }
+              }
             } else {
               const barrelGroup = obj.getObjectByName('lamp_barrel_group');
               if (barrelGroup) barrelGroup.position.x = mine.lampBarrelSlideXM;
@@ -7474,19 +7546,31 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               const snapAsset = snapInst
                 ? assetsMapRef.current.get(snapInst.assetId)
                 : undefined;
+              // Vòng 81 (11/12/2026): vòng snap đánh giá tại TÂM VẬT đang
+              // cầm (neo cầm như đĩa ma V52), không tại điểm tay thô — tay
+              // cầm lệch tâm tới 20 cm nên vòng snap cũ không hiện đúng
+              // lúc vật đã vào khớp cân/vòi nước như chuột.
+              const snapAnchor = handGrabAnchorRef.current;
+              const snapTarget = snapAnchor
+                ? heldVisualTarget(snapAnchor, snapHp)
+                : [snapHp.x, snapHp.heightM, snapHp.z];
               snapState.verdict =
                 snapInst && snapAsset
                   ? checkHandRedock({
                       heldInstanceId: snapInst.instanceId,
-                      dropX: snapHp.x,
-                      dropZ: snapHp.z,
-                      heightM: Math.max(0, snapHp.heightM),
+                      dropX: snapTarget[0],
+                      dropZ: snapTarget[2],
+                      heightM: Math.max(0, snapTarget[1]),
                       heldKind: snapAsset.kind,
                       heldArchetype: snapAsset.geometry.proceduralArchetype,
                       heldAssetId: snapAsset.assetId,
                       heldCanSubmerge:
                         htmlEquipmentModuleRegistry.getModule(snapAsset.assetId)
                           ?.moduleControls.canSubmergeInVessel ?? false,
+                      heldCanHoldLiquid:
+                        htmlEquipmentModuleRegistry.getModule(snapAsset.assetId)
+                          ?.moduleControls.canHoldLiquid ?? false,
+                      heldRotationRadY: snapInst.transform.rotationRad[1] ?? 0,
                       heldBboxWidthMm:
                         (snapAsset.geometry.boundingBoxM.width ?? 0.02) * 1000,
                       heldBboxDepthMm:
@@ -7637,12 +7721,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             8,
             dt,
           );
+          syncHandAvatarOpacity(handAvatar);
           handAvatar.group.visible = handAvatar.material.opacity > 0.01;
           if (handAvatar.group.visible) {
             // Vòng 46: cam khi chụm HOẶC cầm — chụm-trượt = cam nhạt, cầm được = cam đặc.
             handAvatar.material.color.setHex(handAvatarColorHex(hc.grabbing, hc.pinching));
             if (hc.point && hc.landmarks) {
-              if (poseHandAvatar(handAvatar, hc.landmarks, hc.point, dt)) needsMoreFrames = true;
+              if (poseHandAvatar(handAvatar, hc.landmarks, hc.point, dt, hc.spreadScale)) needsMoreFrames = true;
             }
           }
           // Vòng 61 (tap-3D): khung hover nút — tay rảnh lơ lửng trong vùng
@@ -7732,6 +7817,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       heldCanSubmerge:
                         htmlEquipmentModuleRegistry.getModule(heldAsset.assetId)
                           ?.moduleControls.canSubmergeInVessel ?? false,
+                      heldCanHoldLiquid:
+                        htmlEquipmentModuleRegistry.getModule(heldAsset.assetId)
+                          ?.moduleControls.canHoldLiquid ?? false,
+                      heldRotationRadY: heldInst.transform.rotationRad[1] ?? 0,
                       heldBboxWidthMm:
                         (heldAsset.geometry.boundingBoxM.width ?? 0.02) * 1000,
                       heldBboxDepthMm:
@@ -7823,12 +7912,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             8,
             dt,
           );
+          syncHandAvatarOpacity(handAvatar2);
           handAvatar2.group.visible = handAvatar2.material.opacity > 0.01;
           if (handAvatar2.group.visible) {
             // Vòng 46: như tay 1 — cam nhạt khi tay 2 chụm-trượt, cam đặc khi tay 2 cầm.
             handAvatar2.material.color.setHex(handAvatarColorHex(hc.grabbing2, hc.pinching2));
             if (hc.point2 && hc.landmarks2) {
-              if (poseHandAvatar(handAvatar2, hc.landmarks2, hc.point2, dt)) needsMoreFrames = true;
+              if (poseHandAvatar(handAvatar2, hc.landmarks2, hc.point2, dt, hc.spreadScale2)) needsMoreFrames = true;
             }
           }
           if (handAvatar2.material.opacity > 0.01 && handAvatar2.material.opacity < 0.94) {
@@ -11830,6 +11920,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         heldCanSubmerge:
           htmlEquipmentModuleRegistry.getModule(held.assetId)
             ?.moduleControls.canSubmergeInVessel ?? false,
+        heldCanHoldLiquid:
+          htmlEquipmentModuleRegistry.getModule(held.assetId)
+            ?.moduleControls.canHoldLiquid ?? false,
+        heldRotationRadY: held.transform.rotationRad[1] ?? 0,
         heldBboxWidthMm:
           (heldAsset.geometry.boundingBoxM.width ?? 0.02) * 1000,
         heldBboxDepthMm:
@@ -11868,6 +11962,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         grabbing?: boolean;
         pinching?: boolean;
         landmarks?: Landmark[] | null;
+        spreadScale?: number;
         // GĐ4: performance.now() lúc panel dispatch (đo độ trễ tay→vật).
         frameAtMs?: number;
         // GĐ3: tay thứ hai + điểm tay dẫn.
@@ -11875,6 +11970,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         grabbing2?: boolean;
         pinching2?: boolean;
         landmarks2?: Landmark[] | null;
+        spreadScale2?: number;
         heldPoint?: BenchPoint | null;
       }>).detail;
       const prev = handCursorRef.current;
@@ -11883,11 +11979,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       prev.grabbing = d.grabbing ?? false;
       prev.pinching = d.pinching ?? false;
       prev.landmarks = d.landmarks ?? null;
+      prev.spreadScale = d.spreadScale ?? 1;
       if (d.point) prev.lastSeenMs = performance.now();
       prev.point2 = d.point2 ?? null;
       prev.grabbing2 = d.grabbing2 ?? false;
       prev.pinching2 = d.pinching2 ?? false;
       prev.landmarks2 = d.landmarks2 ?? null;
+      prev.spreadScale2 = d.spreadScale2 ?? 1;
       if (d.point2) prev.lastSeen2Ms = performance.now();
       prev.heldPoint = d.heldPoint ?? null;
       // GĐ4: mốc đo độ trễ tay→vật — dùng frameAtMs của panel khi có (đo
@@ -15418,18 +15516,18 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         )}
 
         {/* Vòng 19 (1): hàng đợi Z2 — một pill tại một thời điểm (§4.2b).
-            Dock hint / wire banner / Eureka / lỗi tải / toast dùng chung slot
-            giữa-trên; các pill còn lại chờ trong hàng đợi (chấm •••). */}
+            11/12/2026 (lệnh user): pill dời khỏi giữa-trên vào cột trái,
+            trên/dưới không gian mô phỏng dọn trống cho thiết bị + sơ đồ mạng. */}
         {z2Active && (
-          <div className="absolute top-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex items-center gap-2 max-w-[94%]">
+          <div className="absolute left-2 top-1/2 -translate-y-1/2 z-30 pointer-events-none flex flex-col items-start gap-2 max-w-[min(340px,46vw)]">
             {z2Active.kind === 'dock' && (
               <div className="bg-slate-950/25 backdrop-blur-[2px] border border-[#00BCEB]/40 text-cyan-200 px-3 py-0.5 rounded-full text-[12px] font-bold shadow-xs pointer-events-none whitespace-nowrap">
                 {activeDockHint}
               </div>
             )}
             {z2Active.kind === 'wire' && pendingWireConnection && (
-              <div className="bg-sky-950/90 backdrop-blur-xs border border-sky-400 text-sky-100 px-3.5 py-1.5 rounded-[12px] text-[12px] font-bold shadow-lg flex flex-col items-start gap-0.5 animate-pulse pointer-events-auto">
-                <div className="flex items-center gap-2 whitespace-nowrap">
+              <div className="bg-sky-950/90 backdrop-blur-xs border border-sky-400 text-sky-100 px-3.5 py-1.5 rounded-[12px] text-[12px] font-bold shadow-lg flex flex-col items-start gap-0.5 animate-pulse pointer-events-auto max-w-full">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span>
                     {/* Vòng 13 (1c): cặp đèn↔nguồn giữ banner cũ; chốt mạch dùng
                     banner chung với tên chốt nguồn (đã lưu trong sourceLabel). */}
@@ -15451,7 +15549,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 </div>
                 {/* Vòng 54: dòng hướng dẫn tháo dây trong banner chờ nối
                 (Phiên 15 §8c) — cùng mặt phẳng với thao tác nối dây. */}
-                <div className="text-[11px] font-normal text-sky-200/90 whitespace-nowrap">
+                <div className="text-[11px] font-normal text-sky-200/90">
                   {t('wireUnplug.bannerHint')}
                 </div>
               </div>
@@ -15551,7 +15649,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             thái biên, ngay dưới pill Z2 (top-2) để không che vật. Viền tím
             (phân biệt với chip xoay VẬT / zoom). Ẩn ~1 s sau khi kết thúc. */}
         {viewportRotateChip && (
-          <div className="absolute top-12 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
+          <div className="absolute top-12 right-2 z-30 pointer-events-none">
             <div className="rounded-full border border-violet-400/60 bg-[#1a1033]/85 backdrop-blur-md text-violet-100 px-3 py-1 text-[12px] font-bold shadow-[0_6px_18px_rgba(0,0,0,0.45)] whitespace-nowrap">
               {t(
                 viewportRotateChip.dir === 'right'
@@ -15768,9 +15866,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           !dragStateRef.current.isDragging &&
           viewMode === 'lab-scene' && (
             <div
-              className={`absolute left-1/2 -translate-x-1/2 ${
-                activeInstance ? 'bottom-11' : 'bottom-1.5'
-              } z-30 pointer-events-none rounded-full border border-white/40 bg-[#081528]/82 backdrop-blur-md text-white px-3 py-1 shadow-[0_6px_18px_rgba(0,0,0,0.45)] max-w-[94%] flex items-center gap-2 whitespace-nowrap overflow-hidden`}
+              className="absolute left-2 bottom-16 z-30 pointer-events-none rounded-2xl border border-white/40 bg-[#081528]/82 backdrop-blur-md text-white px-3 py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.45)] max-w-[min(300px,46vw)] flex flex-col items-start gap-0.5 overflow-hidden"
               role="tooltip"
             >
               <span className="text-[11.5px] font-extrabold text-amber-200 shrink-0">
@@ -16044,7 +16140,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             );
 
             return (
-              <div className="absolute inset-x-2 bottom-1 z-30 rounded-xl border border-cyan-400/40 bg-slate-950/25 backdrop-blur-[3px] text-white px-2.5 py-1 shadow-sm flex flex-wrap items-center justify-between gap-1.5">
+              <div className="absolute left-2 right-[156px] bottom-1 z-30 rounded-xl border border-cyan-400/40 bg-slate-950/25 backdrop-blur-[3px] text-white px-2.5 py-1 shadow-sm flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1.5 shrink-0">
                   <span className="text-[11.5px] font-extrabold text-sky-200">
                     {t('vp.u.waterValve', { v: formatLocalizedNumber(dispenserRemainMl, 0, lang) })}
@@ -16250,7 +16346,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             // STATE C / D (COMPACT SINGLE-ROW BAR - NỀN TRONG SUỐT SÁT MÉP ĐÁY KHUNG MÔ PHỎNG)
             return (
               <div
-                className={`absolute inset-x-2 bottom-0.5 z-20 rounded-xl bg-slate-950/25 backdrop-blur-[3px] border border-white/20 shadow-md text-white flex flex-col safe-bottom ${
+                className={`absolute left-2 right-[156px] bottom-0.5 z-20 rounded-xl bg-slate-950/25 backdrop-blur-[3px] border border-white/20 shadow-md text-white flex flex-col safe-bottom ${
                   deviceSheetMode === 'detail'
                     ? 'border-sky-400/50 bg-slate-950/35'
                     : ''

@@ -182,6 +182,9 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   const { lang, t, setLang } = useLanguage();
   const [showNotifPopover, setShowNotifPopover] = useState(false);
   const [showMobileMenuPopover, setShowMobileMenuPopover] = useState(false);
+  // 11/12/2026 (user direction): desktop settings menu at the top bar;
+  // only student-essential buttons stay visible in the bar.
+  const [showSettingsPopover, setShowSettingsPopover] = useState(false);
   const [isSearchDropdownOpen, setIsSearchDropdownOpen] = useState(false);
   const [showResetConfirmModal, setShowResetConfirmModal] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement | null>(null);
@@ -956,29 +959,6 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             <span>{isGuideOpen ? t('nav.guide.hideShort') : t('nav.guide.showShort')}</span>
           </button>
 
-          {/* Neural Assistant toggle button (Alt + N) */}
-          {onToggleNeuralGuide && (
-            <button
-              type="button"
-              onClick={onToggleNeuralGuide}
-              className={`h-8 2xl:h-9 px-2 2xl:px-2.5 rounded-[8px] border flex items-center gap-1 2xl:gap-1.5 transition-all cursor-pointer font-bold text-xs whitespace-nowrap ${
-                isNeuralGuideEnabled
-                  ? 'bg-gradient-to-r from-[#0B1930] to-[#10223D] border-[#48D6A0] text-[#48D6A0] shadow-[0_0_14px_rgba(72,214,160,0.32)]'
-                  : 'bg-[#0B1930]/85 hover:bg-[#10223D] border-[#41D9F5]/25 text-[#A8BCD5]'
-              }`}
-              title={t('nav.neural.toggleTitle')}
-              aria-label={t('nav.neural.toggleAria')}
-            >
-              <span className="text-sm">🧠</span>
-              <span className="hidden xl:inline 2xl:hidden">
-                {isNeuralGuideEnabled ? t('nav.neural.short') : t('nav.common.off')}
-              </span>
-              <span className="hidden 2xl:inline">
-                {isNeuralGuideEnabled ? t('nav.neural.on') : t('nav.neural.off')}
-              </span>
-            </button>
-          )}
-
           {/* Hand-tracking camera toggle button (HAND-01, Vong 2) */}
           {/* Round 15 (C): the teacher disabled the camera for the class →
               the button renders dimmed + unclickable, with a note; the App
@@ -1045,114 +1025,69 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             </button>
           )}
 
-          {/* Fullscreen icon for the experiment area */}
-          {onToggleFullscreen && (
+
+          {/* 11/12/2026 (user direction): settings menu — non-essential
+              actions live here; the bar keeps guide / hand camera / lens /
+              neural map only. */}
+          <div className="relative shrink-0">
             <button
               type="button"
-              onClick={onToggleFullscreen}
-              className={`w-8 h-8 2xl:w-9 2xl:h-9 rounded-[8px] border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                isFullscreen
-                  ? 'bg-[#41D9F5] text-[#050B18] border-white font-bold'
-                  : 'bg-[#0B1930] hover:bg-[#10223D] border-[#41D9F5]/30 text-[#E8F2FF]'
-              }`}
-              title={isFullscreen ? t('nav.fullscreen.exitTitle') : t('nav.fullscreen.enterTitle')}
-              aria-label={isFullscreen ? t('nav.fullscreen.exitAria') : t('nav.fullscreen.enterAria')}
+              onClick={() => setShowSettingsPopover((v) => !v)}
+              className="w-8 h-8 2xl:w-9 2xl:h-9 rounded-[8px] bg-[#0B1930] hover:bg-[#10223D] border border-[#41D9F5]/30 text-[#E8F2FF] flex items-center justify-center transition-colors cursor-pointer"
+              title={t('nav.mobileMenu.title')}
+              aria-label={t('nav.mobileMenu.title')}
+              aria-expanded={showSettingsPopover}
             >
-              {isFullscreen ? (
-                <Minimize2 className="w-4 h-4" />
-              ) : (
-                <Maximize2 className="w-4 h-4 text-[#41D9F5]" />
-              )}
+              <SlidersHorizontal className="w-4 h-4 text-[#41D9F5]" />
             </button>
-          )}
+            {showSettingsPopover && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setShowSettingsPopover(false)} />
+                <div className="absolute right-0 top-[calc(100%+6px)] z-50 w-[268px] rounded-[13px] border border-[#41D9F5]/50 bg-[#0B1930]/95 backdrop-blur-2xl p-2 shadow-[0_16px_42px_rgba(3,8,20,0.72)] space-y-1 text-[#E8F2FF]">
+                  {onToggleNeuralGuide && (
+                    <button type="button" onClick={() => { setShowSettingsPopover(false); onToggleNeuralGuide(); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
+                      <span aria-hidden="true">🧠</span>
+                      <span>{isNeuralGuideEnabled ? t('nav.neural.on') : t('nav.neural.off')}</span>
+                    </button>
+                  )}
+                  {onToggleFullscreen && (
+                    <button type="button" onClick={() => { setShowSettingsPopover(false); onToggleFullscreen(); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
+                      {isFullscreen ? <Minimize2 className="w-4 h-4 text-[#41D9F5] shrink-0" /> : <Maximize2 className="w-4 h-4 text-[#41D9F5] shrink-0" />}
+                      <span>{isFullscreen ? t('nav.fullscreen.exitScreen') : t('nav.fullscreen.enterScreen')}</span>
+                    </button>
+                  )}
+                  {onToggleDarkMode && (
+                    <button type="button" onClick={() => { setShowSettingsPopover(false); onToggleDarkMode(); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
+                      {isDarkMode ? <Sun className="w-4 h-4 text-[#FFB85C] shrink-0" /> : <Moon className="w-4 h-4 text-[#41D9F5] shrink-0" />}
+                      <span>{isDarkMode ? t('nav.theme.lightTitle') : t('nav.theme.darkTitle')}</span>
+                    </button>
+                  )}
+                  <button type="button" onClick={() => { setShowSettingsPopover(false); onOpenStudentHelp(); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
+                    <HelpCircle className="w-4 h-4 text-[#41D9F5] shrink-0" />
+                    <span>{t('nav.help.action')}</span>
+                  </button>
+                  <button type="button" onClick={() => { setShowSettingsPopover(false); setShowResetConfirmModal(true); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
+                    <RotateCcw className="w-4 h-4 text-[#FFB85C] shrink-0" />
+                    <span>{t('nav.common.resetLab')}</span>
+                  </button>
+                  <button type="button" onClick={() => { setShowSettingsPopover(false); onSelectStudentScreen(studentScreen === 'home' ? 'lab-room' : 'home'); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
+                    <Home className="w-4 h-4 text-[#41D9F5] shrink-0" />
+                    <span>{studentScreen === 'home' ? t('nav.home.enterLab') : t('nav.home.goHome')}</span>
+                  </button>
+                  <button type="button" onClick={() => { setShowSettingsPopover(false); setLang(lang === 'vi' ? 'en' : 'vi'); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 cursor-pointer">
+                    <span aria-hidden="true">🌐</span>
+                    <span>{lang === 'vi' ? t('nav.language.nameEnglish') : t('nav.language.nameVietnamese')}</span>
+                  </button>
+                  <button type="button" onClick={() => { setShowSettingsPopover(false); onChangeUserRole('teacher'); }} className="w-full min-h-[40px] px-3 py-2 rounded-[9px] hover:bg-white/10 text-left text-[13.5px] font-bold flex items-center gap-2.5 border-t border-[#41D9F5]/25 cursor-pointer">
+                    <SlidersHorizontal className="w-4 h-4 text-[#41D9F5] shrink-0" />
+                    <span>{t('nav.role.technical')}</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
 
-          {/* Dark / Light theme toggle icon */}
-          {onToggleDarkMode && (
-            <button
-              type="button"
-              onClick={onToggleDarkMode}
-              className={`w-8 h-8 2xl:w-9 2xl:h-9 rounded-[8px] border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                isDarkMode
-                  ? 'bg-[#0B1930] hover:bg-[#10223D] border-[#41D9F5]/50 text-[#FFB85C]'
-                  : 'bg-[#0B1930] hover:bg-[#10223D] border-[#41D9F5]/30 text-[#E8F2FF]'
-              }`}
-              title={isDarkMode ? t('nav.theme.lightTitle') : t('nav.theme.darkTitle')}
-              aria-label={t('nav.theme.toggleAria')}
-            >
-              {isDarkMode ? (
-                <Sun className="w-4 h-4 text-[#FFB85C]" />
-              ) : (
-                <Moon className="w-4 h-4 text-[#41D9F5]" />
-              )}
-            </button>
-          )}
-
-          {/* Quick Help icon */}
-          <button
-            type="button"
-            onClick={onOpenStudentHelp}
-            className="w-8 h-8 2xl:w-9 2xl:h-9 rounded-[8px] bg-[#0B1930] hover:bg-[#10223D] border border-[#41D9F5]/30 text-[#E8F2FF] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            title={t('nav.common.help')}
-            aria-label={t('nav.common.help')}
-          >
-            <HelpCircle className="w-4 h-4 text-[#41D9F5]" />
-          </button>
-
-          {/* Reset lab bench icon (with confirmation dialog to avoid losing progress) */}
-          <button
-            type="button"
-            onClick={() => setShowResetConfirmModal(true)}
-            className="w-8 h-8 2xl:w-9 2xl:h-9 rounded-[8px] bg-[#0B1930] hover:bg-[#10223D] border border-[#41D9F5]/30 text-[#E8F2FF] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            title={t('nav.common.resetLab')}
-            aria-label={t('nav.common.resetLab')}
-          >
-            <RotateCcw className="w-4 h-4 text-[#FFB85C]" />
-          </button>
-
-          {/* Home icon */}
-          <button
-            type="button"
-            onClick={() =>
-              onSelectStudentScreen(
-                studentScreen === 'home' ? 'lab-room' : 'home',
-              )
-            }
-            className={`w-8 h-8 2xl:w-9 2xl:h-9 rounded-[8px] flex items-center justify-center transition-colors border cursor-pointer shrink-0 ${
-              studentScreen === 'home'
-                ? 'bg-[#4D8DFF] text-white border-[#41D9F5]'
-                : 'bg-[#0B1930] text-[#E8F2FF] border-[#41D9F5]/30 hover:bg-[#10223D]'
-            }`}
-            title={studentScreen === 'home' ? t('nav.home.enterLab') : t('nav.home.home')}
-            aria-label={t('nav.home.home')}
-          >
-            <Home className="w-4 h-4 text-[#41D9F5]" />
-          </button>
-
-          {/* Switch to Teacher / Technical mode */}
-          <button
-            type="button"
-            onClick={() => onChangeUserRole('teacher')}
-            className="hidden sm:flex px-2 2xl:px-2.5 h-8 2xl:h-9 rounded-[8px] bg-[#0B1930] hover:bg-[#10223D] border border-[#41D9F5]/30 text-[#A8BCD5] hover:text-[#E8F2FF] text-[12.5px] 2xl:text-[13.5px] font-bold items-center gap-1 2xl:gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            title={t('nav.role.technical')}
-          >
-            <SlidersHorizontal className="w-4 h-4 text-[#41D9F5]" />
-            <span className="hidden md:inline">{t('nav.role.technicalShort')}</span>
-          </button>
-
-          {/* Vong 9 (5): badge LMS khi co session LTI da xac thuc */}
           {renderLtiBadge()}
-
-          {/* Vong 7 (C): nut chuyen ngon ngu, dat canh nut doi vai tro */}
-          <button
-            type="button"
-            onClick={() => setLang(lang === 'vi' ? 'en' : 'vi')}
-            className="hidden sm:flex px-2 2xl:px-2.5 h-8 2xl:h-9 rounded-[8px] bg-[#0B1930] hover:bg-[#10223D] border border-[#41D9F5]/30 text-[#E8F2FF] text-[12.5px] 2xl:text-[13.5px] font-bold items-center gap-1 2xl:gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            title={lang === 'vi' ? t('nav.language.switchToEnglish') : t('nav.language.switchToVietnamese')}
-            aria-label={lang === 'vi' ? t('nav.language.switchToEnglish') : t('nav.language.switchToVietnamese')}
-          >
-            <span aria-hidden="true">🌐</span>
-            <span>{lang === 'vi' ? 'EN' : 'VI'}</span>
-          </button>
         </div>
         {renderResetConfirmationModal()}
       </header>

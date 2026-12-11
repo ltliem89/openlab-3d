@@ -399,8 +399,12 @@ export class IsoGUMMetrologyEngine {
     isSettled: boolean;
     displayString: string;
   } {
-    const netTarget = Math.max(0.0, targetMassG - tareG);
-    if (netTarget <= 1e-9) {
+    // 11/12/2026 (làn 2 sửa lỗi cân không hiện số): giữ dấu khối lượng
+    // tịnh — trừ bì rồi nhấc vật ra, cân thật hiện số âm ([-] TARE trên
+    // LCD), không kẹp về 0. Đáp ứng bậc 2 phía dưới tuyến tính theo
+    // netTarget nên số âm ổn định về đúng −tare.
+    const netTarget = targetMassG - tareG;
+    if (Math.abs(netTarget) <= 1e-9) {
       return {
         indicatedMassG: 0.0,
         netSettledMassG: 0.0,
