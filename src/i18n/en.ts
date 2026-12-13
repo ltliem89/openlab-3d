@@ -382,6 +382,11 @@ export const STRINGS_EN = {
     handModelLoadFailed: 'Could not load the hand-recognition model — check your network and try again',
     handCameraRegion: 'Hand-recognition camera',
     handTwoHandsBadge: '2 HANDS',
+    handDiagWaiting: 'RELEASE DIAGNOSTICS: waiting for data…',
+    handDiagNoRelease: 'no release yet',
+    handDiagNoSafety: 'no forced drop yet',
+    handDiagAt: 'at',
+    handDiagHeight: 'h',
     handGuideLong:
       'Pinch your thumb and index finger to grab, release to drop. Pinch quickly to tap-open a device. Open both hands and spread them apart to zoom the view (when the machine is fast enough). Pinch with both hands and twist like a steering wheel to rotate the object. Push one hand forward and pull the other back to rotate the view. Raise one open hand high and hold still for 1 second to control the pointer and click buttons by hand. Video is processed only on this machine and sent nowhere.',
     handNoDeviceTouched: 'No device touched — move your hand close to a device, then pinch',
@@ -1594,6 +1599,12 @@ export const STRINGS_EN = {
       submerge: 'Submerge into {name} (ΔV = +{v} cm³)',
       hookAdd: 'Hook another onto the spring dynamometer (total weight P = {p} N)',
       hook: 'Hook onto the spring dynamometer (weight P = {p} N)',
+      scalePlaceUnknown: 'Place on the electronic balance pan (mass not measured)',
+      scaleAddUnknown: 'Add to the electronic balance (total {n} items, mass not fully measured)',
+      submergeUnknown: 'Submerge into {name} (object volume not measured)',
+      submergeAddUnknown: 'Drop another into {name} (volume not fully measured)',
+      hookUnknown: 'Hook onto the spring dynamometer (object mass not measured)',
+      hookAddUnknown: 'Hook another onto the spring dynamometer (mass not fully measured)',
       hookReject: '⚠️ Cannot hook "{name}" onto the dynamometer! Only standard weights or specimens with a hook are accepted.',
       caliperMeasure: '📏 Measure with the vernier caliper: d = {d} mm (main {main} mm + vernier {vern} mm)',
       caliperReverse: '📏 Bring the caliper to measure "{name}": d = {d} mm (main {main} + vernier {vern} mm)',
@@ -1636,6 +1647,7 @@ export const STRINGS_EN = {
       leverHint: 'Lever with symmetric 18-hole scale (-9..+9). Adjust the counterweight screw or hang weights to explore the torque rule ∑M = 0',
       vesselsHint: 'Three-branch communicating vessels: the free surface of a still liquid is always at the same horizontal level in all branches',
       customHint: '{label} ({min}..{max} {unit}) · Place on the electronic balance ({mass} g) or combine with a solution cup',
+      customHintNoMass: '{label} ({min}..{max} {unit}) · Place on the electronic balance (mass not measured) or combine with a solution cup',
       beamOn: 'BEAM: ON',
       beamOff: 'BEAM: OFF',
       prismHint: 'Disperse white light through a prism (A = 60°) into a 7-colour spectrum',
@@ -2170,5 +2182,20 @@ export const STRINGS_EN = {
       selfWire: '⚠️ Cannot wire a device to itself — pick a terminal on another device.',
       pendingWire: '👉 Selected {label} — tap another terminal to connect a wire (tap it again to cancel).',
     },
+  },
+  // P0-5 (audit 2026-12-12): saved HTML modules awaiting confirmation /
+  // blocked for sensitive APIs — scripts run inside the page, no sandbox.
+  moduleSecurity: {
+    pendingTitle: 'Saved modules awaiting confirmation',
+    pendingBody:
+      'The modules below were loaded from the library saved on this device. Module scripts run inside the page (there is no isolating sandbox), so they only run after a teacher confirms. Only confirm modules from a trusted source.',
+    pendingBlocked:
+      'Contains sensitive APIs ({apis}) — will stay blocked even if confirmed.',
+    confirmOne: 'Run this module',
+    confirmAll: 'Run all',
+    dismiss: 'Dismiss',
+    blockedTitle: 'Module blocked',
+    blockedBody:
+      'The script contains sensitive APIs ({apis}) and was not run. HTML modules run inside the page with no isolating sandbox — only load modules from a trusted source.',
   },
 } as const;

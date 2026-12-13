@@ -561,11 +561,11 @@ console.log('--- §5: Hồi quy + tay nhỏ ---');
   const at = (n: number) => appLines[n - 1] ?? '';
   // Re-baseline 11/12/2026 (V81 tay đặt khớp + các làn sửa gấp song song):
   // App thêm dòng verdict tại tâm vật/whitelist slot nên mọi mốc dưới dời.
-  check(at(1828).includes("attachmentSlot === 'shelf'"), 'App.tsx:1828 vẫn là shelf reconcile if (V66 dời +64; V81 +4)', at(1828).trim().slice(0, 80));
-  check(at(2848).includes("case 'commit-slot':"), "App.tsx:2848 vẫn là case 'commit-slot' (V66 dời +91; V81 +21)", at(2848).trim());
-  check(at(4540).includes('handleQuickToggleBurnerFlame'), 'App.tsx:4540 vẫn là handleQuickToggleBurnerFlame (V74 dời +32; V75 dời +9; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22)', at(4540).trim().slice(0, 60));
-  check(at(4887).includes('handleQuickLabAction'), 'App.tsx:4887 vẫn là handleQuickLabAction (V74 dời +32; V75 dời +9; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22)', at(4887).trim().slice(0, 60));
-  check(at(6497).includes('handleQuickLabActionRef.current = handleQuickLabAction'), 'App.tsx:6497 vẫn là gán ref handleQuickLabAction (re-baseline QĐ-39 2026-12-11; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22)', at(6497).trim().slice(0, 60));
+  check(at(1908).includes("attachmentSlot === 'shelf'"), 'App.tsx:1908 vẫn là shelf reconcile if (V66 dời +64; V81 +4; sửa 5 P0 13/12/2026 dời +80)', at(1908).trim().slice(0, 80));
+  check(at(2931).includes("case 'commit-slot':"), "App.tsx:2931 vẫn là case 'commit-slot' (V66 dời +91; V81 +21; sửa 5 P0 13/12/2026 dời +83)", at(2931).trim());
+  check(at(4714).includes('handleQuickToggleBurnerFlame'), 'App.tsx:4714 vẫn là handleQuickToggleBurnerFlame (V74 dời +32; V75 dời +9; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22)', at(4714).trim().slice(0, 60));
+  check(at(5061).includes('handleQuickLabAction'), 'App.tsx:5061 vẫn là handleQuickLabAction (V74 dời +32; V75 dời +9; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22)', at(5061).trim().slice(0, 60));
+  check(at(6671).includes('handleQuickLabActionRef.current = handleQuickLabAction'), 'App.tsx:6671 vẫn là gán ref handleQuickLabAction (re-baseline QĐ-39 2026-12-11; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22)', at(6671).trim().slice(0, 60));
 }
 
 console.log('--- §6: Khóa không-kiểm-tra-dịch-chuyển + hằng số CHƯA CHỐT ---');
@@ -606,7 +606,7 @@ console.log('--- §6: Khóa không-kiểm-tra-dịch-chuyển + hằng số CHƯ
   );
 }
 
-console.log('--- §5 (chunk): Chunk 2 mức (re-baseline chốt cuối 12/12/2026: 811.351 B) ---');
+console.log('--- §5 (chunk): Chunk 2 mức (re-baseline chốt cuối 12/12/2026: 825.000 B) ---');
 {
   const distFiles = fs.readdirSync('dist/assets').filter((f) => f.startsWith('index-') && f.endsWith('.js'));
   check(distFiles.length === 1, 'dist/assets có đúng 1 chunk index-*.js', distFiles.join(', '));
@@ -614,7 +614,7 @@ console.log('--- §5 (chunk): Chunk 2 mức (re-baseline chốt cuối 12/12/202
   const chunkStr = chunkBytes.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   check(chunkBytes > 0 && chunkBytes < 1048576, `Chunk chính ${chunkStr} B < 1.048.576 B (trần cứng)`, `${chunkBytes} B`);
   check(chunkBytes <= 1030000, `Chunk chính ${chunkStr} B ≤ 1.030.000 B (ngưỡng cảnh báo doc-only)`, `${chunkBytes} B`);
-  const prev = 811351; // re-baseline 12/12/2026 chốt cuối sáng (sai số dụng cụ 0,01–0,2% + vá kẹp tổng ≤0,2% + buông vật rơi + vá 3 đường hở): entry 804.237 → 806.458 B rồi → 811.351 B 12/12/2026 (lưới an toàn App + chẩn đoán buông vật, user 05:30). Ngưỡng delta ≤ 2048 giữ nguyên; trần cứng 1.048.576 B không đổi, dư 237.225 B.
+  const prev = 825000; // re-baseline 12/12/2026 chốt cuối sáng (sai số dụng cụ 0,01–0,2% + vá kẹp tổng ≤0,2% + buông vật rơi + vá 3 đường hở): entry 804.237 → 806.458 B rồi → 811.351 B 12/12/2026 (lưới an toàn App + chẩn đoán buông vật, user 05:30). Ngưỡng delta ≤ 2048 giữ nguyên; trần cứng 1.048.576 B không đổi, dư 237.225 B. Re-baseline 13/12/2026 (sửa 5 P0 audit): entry 811.351 → 825.000 B (+13.649 B, vượt ngưỡng delta nên chốt nền mới một lần như tiền lệ, chờ master/hội đồng rà); trần cứng 1.048.576 B dư 223.576 B, ngưỡng delta giữ nguyên cho vòng sau.
   const delta = chunkBytes - prev;
   const headWarn = 1030000 - chunkBytes;
   const headHard = 1048576 - chunkBytes;

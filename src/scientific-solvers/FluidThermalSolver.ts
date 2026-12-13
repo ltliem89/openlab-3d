@@ -144,7 +144,14 @@ export class FluidThermalSolver {
 
     // 2. Lực đẩy Archimedes & Bình tràn
     const rawSubmergedVolumeMl = Number(state.submergedVolumeMl ?? 0.0);
-    const specimenVolumeLimitMl = Number(state.specimenVolumeMl ?? 24.54);
+    // P0-4: trần thể tích chìm chỉ khi biết thể tích vật thật; thiếu
+    // thì không mượn 24,54 cm³ của trụ nhôm để cắt số chìm của vật khác.
+    const specimenVolumeLimitMl =
+      typeof state.specimenVolumeMl === 'number' &&
+      Number.isFinite(state.specimenVolumeMl) &&
+      state.specimenVolumeMl > 0
+        ? state.specimenVolumeMl
+        : rawSubmergedVolumeMl;
     const submergedVolumeMl = Math.max(0.0, Math.min(rawSubmergedVolumeMl, specimenVolumeLimitMl));
     const buoyantForceN = fluidDensityKgM3 * g * (submergedVolumeMl * 1.0e-6);
     const overflowVolumeMl = state.isOverflowPrimed ? submergedVolumeMl : Math.max(0, submergedVolumeMl - 5.0);
@@ -159,7 +166,25 @@ export class FluidThermalSolver {
     let isBoiling = false;
     let heatExchangeRateW = 0.0;
 
-    if (isCoupledToHeatSource) {
+    // P0-3 (audit 12/12/2026): nhiệt kế là DỤNG CỤ ĐO, không phải bình
+    // chứa — số của nó là state.temperatureC (reconcile đã đồng bộ từ
+    // bình chứa). Trước đây solve() bỏ qua state này, thiếu cờ lửa là
+    // trả tAir 25 °C kể cả khi nước sôi 100 °C. Bình chứa (cốc/flask/
+    // dish/distillation) giữ nguyên ngữ nghĩa trạng thái dừng dự báo
+    // của Vòng 66/74 — chỉ archetype thermometer đi nhánh đo trực tiếp.
+    const isThermometer = (archetype ?? state.archetype ?? '')
+      .toLowerCase()
+      .includes('thermometer');
+    const measuredTempC =
+      typeof state.temperatureC === 'number' && Number.isFinite(state.temperatureC)
+        ? state.temperatureC
+        : null;
+
+    if (isThermometer && measuredTempC !== null) {
+      temperatureC = measuredTempC;
+      isBoiling = temperatureC >= boilingPointC - 0.1;
+      heatExchangeRateW = 0.0;
+    } else if (isCoupledToHeatSource) {
       isHeatingActive = true;
       // Vòng 66 (QĐ-44): trạng thái dừng tính từ CÙNG mô hình tick
       // (flameUsefulPowerW + FLAME_HEAT_LOSS_HA_WK) — inspector và tick
@@ -183,7 +208,11 @@ export class FluidThermalSolver {
     }
 
     let reasonVi = '';
-    if (isHeatingActive) {
+    if (isThermometer && measuredTempC !== null) {
+      reasonVi = isBoiling
+        ? `Nhiệt kế đo được ${temperatureC.toFixed(1)}°C — chất lỏng đang sôi (điểm sôi ${boilingPointC.toFixed(1)}°C tại p = ${p0KPa.toFixed(1)} kPa)`
+        : `Nhiệt kế đo được ${temperatureC.toFixed(1)}°C (số đọc trực tiếp từ bầu cảm ứng)`;
+    } else if (isHeatingActive) {
       reasonVi = isBoiling
         ? `Nước đang sôi sùng sục ở ${boilingPointC.toFixed(1)}°C (p = ${p0KPa.toFixed(1)} kPa): Đang bay hơi mạnh`
         : `Gia nhiệt trên ngọn lửa đèn cồn (d = ${(distanceToHeatSourceM * 100).toFixed(1)} cm <= 10 cm): T = ${temperatureC.toFixed(1)}°C (+${heatExchangeRateW.toFixed(1)} W)`;
@@ -297,7 +326,14 @@ export class FluidThermalSolver {
 
     // 2. Lực đẩy Archimedes
     const rawSubmergedVolumeMl = Number(state.submergedVolumeMl ?? 0.0);
-    const specimenVolumeLimitMl = Number(state.specimenVolumeMl ?? 24.54);
+    // P0-4: trần thể tích chìm chỉ khi biết thể tích vật thật; thiếu
+    // thì không mượn 24,54 cm³ của trụ nhôm để cắt số chìm của vật khác.
+    const specimenVolumeLimitMl =
+      typeof state.specimenVolumeMl === 'number' &&
+      Number.isFinite(state.specimenVolumeMl) &&
+      state.specimenVolumeMl > 0
+        ? state.specimenVolumeMl
+        : rawSubmergedVolumeMl;
     const submergedVolumeMl = Math.max(0.0, Math.min(rawSubmergedVolumeMl, specimenVolumeLimitMl));
     const buoyantForceN = fluidDensityKgM3 * g * (submergedVolumeMl * 1.0e-6);
     const overflowVolumeMl = state.isOverflowPrimed ? submergedVolumeMl : Math.max(0, submergedVolumeMl - 5.0);

@@ -601,6 +601,330 @@ export interface HtmlEquipmentModulePackage {
   ) => void;
   playEquipmentSound?: (eventType: string, value?: number) => void;
   rawHtmlSource?: string;
+  /**
+   * P0-5 (audit 2026-12-12, bản giảm nhẹ): danh sách API nhạy cảm khiến
+   * script của module bị CHẶN CỨNG (không chạy). Rỗng/vắng = không bị chặn
+   * vì lý do này. Đây là giảm nhẹ, KHÔNG phải sandbox thật: module HTML
+   * chạy ngay trong trang, cùng origin — chỉ nạp module từ nguồn tin cậy.
+   */
+  blockedSensitiveApis?: string[];
+  /**
+   * P0-5 ý 4: module đã lưu (IndexedDB/thư mục ổ cứng) mới nạp
+   * metadata, script CHƯA chạy vì chờ giáo viên/người dùng xác nhận
+   * trong phiên này (xem confirmStoredModule). Khi cờ này bật,
+   * buildEquipmentGroup/applyEquipmentState vắng mặt và thiết bị dùng
+   * hình procedural dự phòng.
+   */
+  pendingScriptConfirmation?: boolean;
+}
+
+/** P0-5 ý 4: thông tin 1 module đã lưu đang chờ xác nhận chạy script. */
+export interface PendingStoredModuleInfo {
+  assetId: string;
+  nameVi: string;
+  /** API nhạy cảm sẽ bị chặn cứng kể cả sau khi xác nhận (nếu có). */
+  blockedSensitiveApis: string[];
+}
+
+/**
+ * P0-5 ý 1 — gỡ comment + nội dung chuỗi/template/regex khỏi mã module
+ * trước khi quét API nhạy cảm, để từ khóa nằm trong chuỗi/comment (vd.
+ * nhãn "fetch" trên màn hình LCD) không chặn nhầm module hợp lệ. Chuỗi
+ * được thay bằng `""` (giữ dấu nháy) để vẫn bắt được
+ * setTimeout("...")/constructor("..."); biểu thức `${...}` trong
+ * template literal là mã thật nên được giữ lại để quét.
+ *
+ * GIỚI HẠN (ghi rõ, đây là giảm nhẹ chứ không phải sandbox): quét tĩnh
+ * theo mẫu không bắt được mọi cách che giấu (ghép chuỗi 'fet'+'ch',
+ * mã hóa rồi giải mã lúc chạy, truy cập gián tiếp qua biến trung gian…).
+ * Module vẫn chạy cùng origin với trang — chỉ nạp module từ nguồn
+ * tin cậy. Cách ly đúng nghĩa cần iframe sandbox không allow-same-origin
+ * (việc kiến trúc riêng, audit ước 1–2 tuần).
+ */
+function stripModuleCodeLiteralsAndComments(code: string): string {
+  const out: string[] = [];
+  // Ngăn xếp ngữ cảnh: template literal lồng trong biểu thức ${...} và ngược lại.
+  const stack: Array<{ kind: 'template' } | { kind: 'expr'; depth: number }> = [];
+  let prevSignificant = '';
+  let prevWord = '';
+  let i = 0;
+  const n = code.length;
+  const pushCode = (ch: string) => {
+    out.push(ch);
+    if (!/\s/.test(ch)) {
+      prevSignificant = ch;
+      if (/[A-Za-z_$]/.test(ch)) {
+        prevWord += ch;
+      } else if (!/[0-9]/.test(ch)) {
+        prevWord = '';
+      }
+    }
+  };
+  while (i < n) {
+    const ch = code[i];
+    const next = i + 1 < n ? code[i + 1] : '';
+    const top = stack[stack.length - 1];
+    if (top?.kind === 'template') {
+      if (ch === '\\') {
+        i += 2;
+        continue;
+      }
+      if (ch === '`') {
+        stack.pop();
+        pushCode('`');
+        i++;
+        continue;
+      }
+      if (ch === '$' && next === '{') {
+        stack.push({ kind: 'expr', depth: 1 });
+        pushCode('(');
+        i += 2;
+        continue;
+      }
+      i++;
+      continue;
+    }
+    // Ngữ cảnh mã thường (hoặc biểu thức ${...}).
+    if (ch === '/' && next === '/') {
+      while (i < n && code[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < n && !(code[i] === '*' && code[i + 1] === '/')) i++;
+      i += 2;
+      out.push(' ');
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      i++;
+      while (i < n && code[i] !== quote) {
+        if (code[i] === '\\') i++;
+        i++;
+      }
+      i++; // dấu nháy đóng
+      pushCode('"');
+      pushCode('"');
+      continue;
+    }
+    if (ch === '`') {
+      stack.push({ kind: 'template' });
+      pushCode('`');
+      i++;
+      continue;
+    }
+    if (ch === '/' && next !== '/' && next !== '*') {
+      // Phân biệt regex literal với phép chia theo ký tự/từ đứng trước.
+      const regexAllowed =
+        prevSignificant === '' ||
+        '(,=:[!&|?{};+-*%<>^~'.includes(prevSignificant) ||
+        ['return', 'typeof', 'case', 'in', 'of', 'new', 'delete', 'void', 'instanceof'].includes(prevWord);
+      if (regexAllowed) {
+        i++;
+        let inClass = false;
+        while (i < n) {
+          const c = code[i];
+          if (c === '\\') {
+            i += 2;
+            continue;
+          }
+          if (c === '[') inClass = true;
+          else if (c === ']') inClass = false;
+          else if (c === '/' && !inClass) break;
+          else if (c === '\n') break;
+          i++;
+        }
+        i++; // '/' đóng
+        while (i < n && /[a-z]/i.test(code[i])) i++; // cờ regex
+        pushCode('0');
+        continue;
+      }
+    }
+    if (top?.kind === 'expr') {
+      if (ch === '{') top.depth++;
+      else if (ch === '}') {
+        top.depth--;
+        if (top.depth === 0) {
+          stack.pop();
+          pushCode(')');
+          i++;
+          continue;
+        }
+      }
+    }
+    pushCode(ch);
+    i++;
+  }
+  return out.join('');
+}
+
+/** P0-5 ý 1: các mẫu API nhạy cảm bị chặn cứng trong script module. */
+const MODULE_SENSITIVE_API_PATTERNS: Array<{ pattern: RegExp; label: string }> = [
+  { pattern: /\bfetch\s*\(/, label: 'fetch()' },
+  { pattern: /\bXMLHttpRequest\b/, label: 'XMLHttpRequest' },
+  { pattern: /\bWebSocket\b/, label: 'WebSocket' },
+  { pattern: /\bEventSource\b/, label: 'EventSource' },
+  { pattern: /\bsendBeacon\b/, label: 'navigator.sendBeacon' },
+  { pattern: /\bimportScripts\b/, label: 'importScripts' },
+  { pattern: /\blocalStorage\b/, label: 'localStorage' },
+  { pattern: /\bsessionStorage\b/, label: 'sessionStorage' },
+  { pattern: /\bindexedDB\b/, label: 'IndexedDB' },
+  { pattern: /\.\s*cookie\b/, label: 'document.cookie' },
+  { pattern: /\beval\s*\(/, label: 'eval()' },
+  { pattern: /\bFunction\s*\(/, label: 'Function()' },
+  { pattern: /\bimport\s*\(/, label: 'dynamic import()' },
+  { pattern: /\bglobalThis\b/, label: 'globalThis' },
+  { pattern: /\bwindow\s*\.\s*(?:parent|top|opener|frameElement)\b/, label: 'window.parent/top/opener' },
+  { pattern: /\bwindow\s*\.\s*open\s*\(/, label: 'window.open()' },
+  { pattern: /\b(?:window|document)\s*\.\s*location\b/, label: 'window/document.location' },
+  {
+    pattern: /\blocation\s*(?:\.\s*(?:href|assign|replace)\s*[=(]|\s*=[^=])/,
+    label: 'gán location (điều hướng trang)',
+  },
+  {
+    // Vá lỗ kiểm định độc lập 13/12: ĐỌC location trần (window/document
+    // .location đã chặn ở mẫu trên) — URL trang có thể chứa thông tin
+    // nhạy cảm và là đầu vào cho kênh tuồn dữ liệu ra ngoài.
+    pattern:
+      /\blocation\s*\.\s*(?:href|hostname|host|search|hash|origin|pathname|protocol|port|toString)\b/,
+    label: 'đọc location.* (URL trang)',
+  },
+  {
+    // Vá lỗ kiểm định độc lập 13/12: kênh mạng "tên thường" — nạp ảnh
+    // qua Image/.src và loader của THREE tải URL ngoài mà không cần
+    // fetch. 21 module thư viện gốc + 3 module mẫu không dùng các API
+    // này (texture nội bộ đi qua canvas + THREE.CanvasTexture, vẫn
+    // được phép) nên chặn cứng không chặn nhầm module hợp lệ đã biết.
+    pattern: /\bnew\s+(?:window\s*\.\s*)?Image\s*\(/,
+    label: 'new Image() (tải ảnh/URL ngoài)',
+  },
+  {
+    pattern: /\.\s*src\s*=[^=]/,
+    label: 'gán .src (tải URL ngoài qua phần tử ảnh/media)',
+  },
+  {
+    pattern: /\b(?:TextureLoader|CubeTextureLoader|FileLoader|ImageLoader|AudioLoader)\b/,
+    label: 'THREE.*Loader (tải file/ảnh/âm thanh ngoài)',
+  },
+  {
+    pattern:
+      /\bdocument\s*\.\s*(?:write|writeln|domain|body|head|documentElement|querySelector|querySelectorAll|getElementsBy\w+|forms|images|links|scripts|defaultView)\b/,
+    label: 'document.* ngoài proxy cho phép (chỉ createElement/getElementById)',
+  },
+  {
+    pattern:
+      /\bnavigator\s*\.\s*(?:clipboard|geolocation|mediaDevices|credentials|serviceWorker|usb|bluetooth|serial|hid)\b/,
+    label: 'navigator.* nhạy cảm',
+  },
+  { pattern: /\bserviceWorker\b/, label: 'serviceWorker' },
+  { pattern: /\b(?:Worker|SharedWorker)\s*\(/, label: 'Worker' },
+  { pattern: /\bBroadcastChannel\s*\(/, label: 'BroadcastChannel' },
+  { pattern: /\bpostMessage\s*\(/, label: 'postMessage()' },
+  { pattern: /\.\s*constructor\b/, label: '.constructor (đường vòng thoát)' },
+  { pattern: /\b__proto__\b/, label: '__proto__' },
+  {
+    pattern: /\bset(?:Timeout|Interval)\s*\(\s*["'`]/,
+    label: 'setTimeout/setInterval với chuỗi mã',
+  },
+  { pattern: /\\u\{?[0-9a-fA-F]/, label: 'unicode escape trong mã (che tên API)' },
+  {
+    pattern: /\bhistory\s*\.\s*(?:pushState|replaceState)\s*\(/,
+    label: 'history.pushState/replaceState',
+  },
+];
+
+/**
+ * P0-5 ý 1: quét script module tìm API nhạy cảm. Trả về danh sách nhãn
+ * API phát hiện (rỗng = sạch theo bộ mẫu này). Quét trên mã đã gỡ
+ * chuỗi/comment, cộng thêm quét khóa ngoặc vuông dạng ['fetch'] trên mã
+ * gốc. Xem giới hạn ở stripModuleCodeLiteralsAndComments.
+ */
+export function scanModuleScriptForSensitiveApis(code: string): string[] {
+  const stripped = stripModuleCodeLiteralsAndComments(code);
+  const hits: string[] = [];
+  for (const { pattern, label } of MODULE_SENSITIVE_API_PATTERNS) {
+    if (pattern.test(stripped) && !hits.includes(label)) {
+      hits.push(label);
+    }
+  }
+  const bracketKey =
+    /\[\s*['"`](fetch|XMLHttpRequest|WebSocket|EventSource|localStorage|sessionStorage|indexedDB|cookie|eval|Function|globalThis|parent|top|opener|location|constructor|__proto__|sendBeacon|postMessage|importScripts|serviceWorker|Image|TextureLoader|CubeTextureLoader|FileLoader|ImageLoader|AudioLoader)['"`]\s*\]/;
+  const bracketMatch = code.match(bracketKey);
+  if (bracketMatch) {
+    hits.push(`truy cập qua khóa ['${bracketMatch[1]}']`);
+  }
+  return hits;
+}
+
+/**
+ * P0-5 ý 2: làm sạch SVG lấy từ file module trước khi đưa vào
+ * dangerouslySetInnerHTML. Tự viết (repo không có DOMPurify; không thêm
+ * dependency): loại phần tử nguy hiểm (script, foreignObject, iframe,
+ * object/embed, form/input…, SMIL animate/set có thể gán href), loại
+ * thuộc tính on* (onload/onclick…), chỉ giữ href/src dạng #fragment
+ * hoặc data:image/ (loại javascript:, data:text/html, URL ngoài…),
+ * gỡ @import/url() trong <style> và style chứa expression/url().
+ * SVG sạch (hình vẽ, gradient, text, use #id) giữ nguyên.
+ * Giới hạn: làm sạch theo chuỗi, không phải parser XML đầy đủ — vẫn
+ * chỉ nạp module từ nguồn tin cậy.
+ */
+export function sanitizeModuleSvgMarkup(markup: string): string {
+  if (!markup) return markup;
+  let out = markup;
+  // Phần tử nguy hiểm kèm nội dung.
+  out = out.replace(
+    /<\s*(script|foreignObject|iframe|object|form|textarea|select|button|animate|set)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi,
+    '',
+  );
+  // Thẻ nguy hiểm tự đóng / không đóng / thẻ đóng sót.
+  out = out.replace(
+    /<\s*\/?\s*(script|foreignObject|iframe|object|embed|form|input|textarea|select|button|link|meta|base|animate|set)\b[^>]*\/?>/gi,
+    '',
+  );
+  // <style>: gỡ @import và url(...) (tải CSS/ảnh ngoài), giữ phần còn lại.
+  out = out.replace(
+    /(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi,
+    (_m, open: string, css: string, close: string) =>
+      open +
+      css.replace(/@import[^;]+;/gi, '').replace(/url\s*\([^)]*\)/gi, 'none') +
+      close,
+  );
+  // Thuộc tính sự kiện on* (onload, onclick, onerror…). Vá lỗ kiểm
+  // định độc lập 13/12: thuộc tính HTML không phân biệt hoa/thường và
+  // trình duyệt chấp nhận '/' thay khoảng trắng trước thuộc tính
+  // (<svg/onload=…>, ONLOAD=…, OnLoad=… đều chạy thật) nên phải có cờ
+  // i và tiền tố [\s/]+. Các regex dưới (href/src, style) cùng lý do.
+  // (Regex phần tử nguy hiểm/<style>/@import/url() ở trên đã có cờ gi
+  // từ đầu: <SCRIPT>, <FOREIGNOBJECT> vẫn bị gỡ; href JaVaScRiPt: bị
+  // loại bởi danh sách trắng giá trị, không phụ thuộc hoa/thường.)
+  out = out.replace(/[\s/]+on[a-zA-Z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  // href/src/…: danh sách trắng #fragment + data:image/.
+  out = out.replace(
+    /[\s/]+(xlink:href|href|src|action|formaction|poster|ping)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
+    (m, _attr: string, dq?: string, sq?: string, uq?: string) => {
+      const value = (dq ?? sq ?? uq ?? '').trim();
+      if (value.startsWith('#')) return m;
+      if (/^data:image\/(?:png|jpe?g|gif|webp|svg\+xml)[;,]/i.test(value)) return m;
+      return '';
+    },
+  );
+  // style="…" chứa expression/javascript:/url( thì bỏ thuộc tính.
+  out = out.replace(
+    /[\s/]+style\s*=\s*(?:"([^"]*)"|'([^']*)')/gi,
+    (m, dq?: string, sq?: string) =>
+      /expression|javascript:|vbscript:|url\s*\(/i.test(dq ?? sq ?? '') ? '' : m,
+  );
+  return out;
+}
+
+/** P0-5 ý 4: băm ngắn nội dung module để nhận biết bản đã xác nhận. */
+function hashModuleSource(source: string): string {
+  let hash = 5381;
+  for (let i = 0; i < source.length; i++) {
+    hash = ((hash << 5) + hash + source.charCodeAt(i)) >>> 0;
+  }
+  return `${source.length}:${hash.toString(36)}`;
 }
 
 class HtmlEquipmentModuleRegistryImpl {
@@ -611,6 +935,89 @@ class HtmlEquipmentModuleRegistryImpl {
   private listeners = new Set<() => void>();
   /** Vòng 44 (PHM): lỗi nạp thư viện của lần `restoreFromLocalDiskLibrary` gần nhất. */
   private libraryLoadFailures: HtmlLibraryLoadFailure[] = [];
+  /**
+   * P0-5 ý 4: module đã lưu (IndexedDB/thư mục ổ cứng/delta liên-tab)
+   * đang chờ giáo viên/người dùng xác nhận mới chạy script. Chỉ giữ
+   * trong bộ nhớ phiên này — mở app lại là hỏi lại, không ghi nhớ xác
+   * nhận xuống đĩa (máy dùng chung: xác nhận của người trước không
+   * được tự áp cho người sau). Nội dung module đổi (khác hash) thì
+   * phải xác nhận lại kể cả trong cùng phiên.
+   */
+  private pendingStoredModules = new Map<
+    string,
+    {
+      entry: Pick<
+        StoredLibraryModuleEntry,
+        'assetId' | 'slug' | 'rawHtmlSource' | 'assetSnapshot'
+      >;
+      sourceHash: string;
+      nameVi: string;
+      blockedSensitiveApis: string[];
+    }
+  >();
+  /** P0-5 ý 4: hash nội dung module đã được xác nhận chạy trong phiên. */
+  private confirmedStoredModuleHashes = new Map<string, string>();
+  /** P0-5 ý 4: hash module người dùng đã bỏ qua trong phiên (không hỏi lại). */
+  private dismissedStoredModuleHashes = new Map<string, string>();
+
+  /** P0-5 ý 4: danh sách module đã lưu đang chờ xác nhận chạy script. */
+  getPendingStoredModules(): PendingStoredModuleInfo[] {
+    return Array.from(this.pendingStoredModules.values()).map((p) => ({
+      assetId: p.entry.assetId,
+      nameVi: p.nameVi,
+      blockedSensitiveApis: [...p.blockedSensitiveApis],
+    }));
+  }
+
+  /** P0-5 ý 4: có module đã lưu nào đang chờ xác nhận hay không. */
+  hasPendingStoredModules(): boolean {
+    return this.pendingStoredModules.size > 0;
+  }
+
+  /**
+   * P0-5 ý 4: giáo viên/người dùng xác nhận chạy script của 1 module
+   * đã lưu trong phiên này. Script vẫn qua quét chặn cứng API nhạy cảm
+   * (ý 1) — xác nhận không mở khóa API bị chặn. Trả false nếu module
+   * không nằm trong danh sách chờ.
+   */
+  confirmStoredModule(assetId: string): boolean {
+    const pending = this.pendingStoredModules.get(assetId);
+    if (!pending) return false;
+    this.pendingStoredModules.delete(assetId);
+    this.confirmedStoredModuleHashes.set(assetId, pending.sourceHash);
+    this.dismissedStoredModuleHashes.delete(assetId);
+    const applied = this.applyStoredLibraryEntry(
+      pending.entry as StoredLibraryModuleEntry,
+      { forceExecute: true },
+    );
+    if (applied) {
+      this.emitChange();
+    }
+    return applied;
+  }
+
+  /** P0-5 ý 4: xác nhận chạy mọi module đã lưu đang chờ. Trả số module đã chạy. */
+  confirmAllPendingStoredModules(): number {
+    let confirmed = 0;
+    for (const assetId of Array.from(this.pendingStoredModules.keys())) {
+      if (this.confirmStoredModule(assetId)) confirmed++;
+    }
+    return confirmed;
+  }
+
+  /**
+   * P0-5 ý 4: bỏ qua 1 module đang chờ trong phiên này — module giữ
+   * nguyên dạng metadata (hình procedural dự phòng), script không
+   * chạy, không hỏi lại tới khi nội dung module thay đổi hoặc mở lại app.
+   */
+  dismissPendingStoredModule(assetId: string): boolean {
+    const pending = this.pendingStoredModules.get(assetId);
+    if (!pending) return false;
+    this.pendingStoredModules.delete(assetId);
+    this.dismissedStoredModuleHashes.set(assetId, pending.sourceHash);
+    this.emitChange();
+    return true;
+  }
 
   /**
    * Vòng 44 (PHM): bản sao lỗi nạp thư viện của lần nạp gần nhất (rỗng =
@@ -660,6 +1067,12 @@ class HtmlEquipmentModuleRegistryImpl {
           }
         }
         for (const removedId of removedIds) {
+          // P0-5 ý 4: module bị xóa khỏi thư viện thì bỏ cả trạng thái chờ/xác nhận.
+          if (this.pendingStoredModules.delete(removedId)) {
+            changed = true;
+          }
+          this.confirmedStoredModuleHashes.delete(removedId);
+          this.dismissedStoredModuleHashes.delete(removedId);
           if (this.modules.has(removedId) || this.productOverrides.has(removedId)) {
             this.modules.delete(removedId);
             this.productOverrides.delete(removedId);
@@ -682,12 +1095,26 @@ class HtmlEquipmentModuleRegistryImpl {
     this.listeners.forEach((fn) => fn());
   }
 
-  private applyStoredLibraryEntry(entry: StoredLibraryModuleEntry): boolean {
+  private applyStoredLibraryEntry(
+    entry: StoredLibraryModuleEntry,
+    options?: { forceExecute?: boolean },
+  ): boolean {
     if (entry.uploadedRealPhotoDataUrl) {
       this.userUploadedRealPhotos.set(entry.assetId, entry.uploadedRealPhotoDataUrl);
     }
     if (entry.rawHtmlSource && entry.rawHtmlSource.trim()) {
-      const parsedPkg = this.parseHtmlModule(entry.rawHtmlSource);
+      // P0-5 ý 4: module đã lưu KHÔNG tự chạy script khi mở app. Chỉ
+      // chạy khi người dùng đã xác nhận đúng nội dung này trong phiên
+      // (hash khớp) hoặc confirmStoredModule gọi với forceExecute.
+      // Chưa xác nhận → chỉ nạp metadata (manifest/SVG đã làm sạch),
+      // script không thực thi, thiết bị dùng hình procedural dự phòng.
+      const sourceHash = hashModuleSource(entry.rawHtmlSource);
+      const mayExecute =
+        options?.forceExecute === true ||
+        this.confirmedStoredModuleHashes.get(entry.assetId) === sourceHash;
+      const parsedPkg = this.parseHtmlModule(entry.rawHtmlSource, {
+        executeScript: mayExecute,
+      });
       const mergedAsset: AssetDefinition = {
         ...parsedPkg.asset,
         ...entry.assetSnapshot,
@@ -709,7 +1136,28 @@ class HtmlEquipmentModuleRegistryImpl {
         ...parsedPkg,
         asset: mergedAsset,
         rawHtmlSource: entry.rawHtmlSource,
+        pendingScriptConfirmation:
+          !mayExecute && parsedPkg.pendingScriptConfirmation === true,
       };
+      if (mayExecute) {
+        this.pendingStoredModules.delete(entry.assetId);
+      } else if (
+        parsedPkg.pendingScriptConfirmation === true &&
+        this.dismissedStoredModuleHashes.get(entry.assetId) !== sourceHash
+      ) {
+        // Chờ xác nhận (trừ khi người dùng đã bỏ qua đúng bản này trong phiên).
+        this.pendingStoredModules.set(entry.assetId, {
+          entry: {
+            assetId: entry.assetId,
+            slug: entry.slug,
+            rawHtmlSource: entry.rawHtmlSource,
+            assetSnapshot: entry.assetSnapshot,
+          },
+          sourceHash,
+          nameVi: mergedAsset.name.vi,
+          blockedSensitiveApis: parsedPkg.blockedSensitiveApis ?? [],
+        });
+      }
       this.modules.set(entry.assetId, finalPkg);
       this.productOverrides.set(entry.assetId, mergedAsset);
       if (finalPkg.dossier) {
@@ -744,10 +1192,15 @@ class HtmlEquipmentModuleRegistryImpl {
       }
     });
 
-    // Tự động quét thư mục vật lý trong Documents nếu người dùng đã kết nối và cấp quyền
+    // Tự động quét thư mục vật lý trong Documents nếu người dùng đã kết nối và cấp quyền.
+    // P0-5 ý 4: file trong thư mục ổ cứng là module đã lưu do người dùng
+    // đưa vào — chỉ nạp metadata, script chờ xác nhận trong phiên.
     const autoScannedHtmls = await localDiskLibraryEngine.tryAutoScanSavedDirectoryHandle();
     if (autoScannedHtmls.length > 0) {
-      const imported = await this.importMultipleHtmlStringsFromLibraryFolder(autoScannedHtmls);
+      const imported = await this.importMultipleHtmlStringsFromLibraryFolder(
+        autoScannedHtmls,
+        { requireConfirmation: true },
+      );
       restoredCount += imported.length;
     }
 
@@ -787,7 +1240,15 @@ class HtmlEquipmentModuleRegistryImpl {
             };
             if (Array.isArray(indexData.libraries)) {
               for (const lib of indexData.libraries) {
-                if (!this.modules.has(lib.assetId)) {
+                // Thư viện /libraries3DLab/ là module gốc đi kèm bản
+                // phát hành của app (first-party, như mã của chính app)
+                // nên không qua cổng xác nhận ý 4 — cổng đó dành cho
+                // module đã lưu do người dùng đưa vào (IndexedDB/ổ cứng).
+                // Nếu bản đã lưu của cùng thiết bị đang chờ xác nhận,
+                // bản gốc vẫn nạp để thiết bị dùng được ngay; bản đã
+                // lưu chỉ thay thế sau khi người dùng xác nhận.
+                const existingModule = this.modules.get(lib.assetId);
+                if (!existingModule || existingModule.pendingScriptConfirmation) {
                   const moduleUrl = `/libraries3DLab/${lib.folderName}/${lib.htmlFileName}`;
                   let htmlRes: Response | null = null;
                   try {
@@ -814,6 +1275,19 @@ class HtmlEquipmentModuleRegistryImpl {
                       try {
                         const pkg = this.parseHtmlModule(htmlText);
                         this.registerModule(pkg, null, { skipDiskSave: true });
+                        // Bản đã lưu trùng hệt bản gốc của app thì không
+                        // còn gì để xác nhận nữa.
+                        const pending = this.pendingStoredModules.get(lib.assetId);
+                        if (
+                          pending &&
+                          pending.sourceHash === hashModuleSource(htmlText)
+                        ) {
+                          this.pendingStoredModules.delete(lib.assetId);
+                          this.confirmedStoredModuleHashes.set(
+                            lib.assetId,
+                            pending.sourceHash,
+                          );
+                        }
                         restoredCount++;
                       } catch (err) {
                         // Lỗi parse file .html của module: ghi đúng kind 'module'
@@ -1036,13 +1510,51 @@ class HtmlEquipmentModuleRegistryImpl {
    */
   async importMultipleHtmlStringsFromLibraryFolder(
     htmlStrings: string[],
+    options?: { requireConfirmation?: boolean },
   ): Promise<HtmlEquipmentModulePackage[]> {
     const imported: HtmlEquipmentModulePackage[] = [];
     for (const rawHtml of htmlStrings) {
       if (!rawHtml || !rawHtml.trim()) continue;
       try {
-        const pkg = this.parseHtmlModule(rawHtml);
-        const reg = this.registerModule(pkg, null, { skipDiskSave: false });
+        // P0-5 ý 4: quét tự động thư mục ổ cứng lúc mở app
+        // (requireConfirmation) chỉ nạp metadata; nạp thủ công theo
+        // hành động rõ ràng của người dùng thì chạy ngay (vẫn qua
+        // quét chặn cứng API nhạy cảm).
+        const sourceHash = hashModuleSource(rawHtml);
+        let pkg = this.parseHtmlModule(rawHtml, {
+          executeScript: !options?.requireConfirmation,
+        });
+        const mayExecute =
+          !options?.requireConfirmation ||
+          this.confirmedStoredModuleHashes.get(pkg.asset.assetId) === sourceHash;
+        if (options?.requireConfirmation && mayExecute) {
+          // Đã xác nhận đúng bản này trong phiên: parse lại có chạy script.
+          pkg = this.parseHtmlModule(rawHtml, { executeScript: true });
+        }
+        const finalPkg: HtmlEquipmentModulePackage = mayExecute
+          ? { ...pkg, pendingScriptConfirmation: false }
+          : pkg;
+        const reg = this.registerModule(finalPkg, null, {
+          skipDiskSave: false,
+        });
+        if (!mayExecute && pkg.pendingScriptConfirmation === true) {
+          if (
+            this.dismissedStoredModuleHashes.get(pkg.asset.assetId) !== sourceHash
+          ) {
+            this.pendingStoredModules.set(pkg.asset.assetId, {
+              entry: {
+                assetId: pkg.asset.assetId,
+                slug: pkg.asset.slug,
+                rawHtmlSource: rawHtml,
+                assetSnapshot: pkg.asset,
+              },
+              sourceHash,
+              nameVi: pkg.asset.name.vi,
+              blockedSensitiveApis: pkg.blockedSensitiveApis ?? [],
+            });
+          }
+          this.emitChange();
+        }
         imported.push(reg);
       } catch (err) {
         console.warn('Bỏ qua file .html không hợp lệ khi quét thư mục libraries3DLab:', err);
@@ -1054,6 +1566,9 @@ class HtmlEquipmentModuleRegistryImpl {
   async removeModuleAndRestoreDefault(assetId: string): Promise<void> {
     this.modules.delete(assetId);
     this.productOverrides.delete(assetId);
+    this.pendingStoredModules.delete(assetId);
+    this.confirmedStoredModuleHashes.delete(assetId);
+    this.dismissedStoredModuleHashes.delete(assetId);
     await localDiskLibraryEngine.removeModuleFromLibraryDisk(assetId);
     this.emitChange();
   }
@@ -1136,7 +1651,14 @@ class HtmlEquipmentModuleRegistryImpl {
    * Hỗ trợ tự động chuẩn hóa mọi trường lồng nhau (geometry.dimensions, boundingBoxM, scientificProperties...)
    * và tự động tổng hợp gói thiết bị hợp lệ ngay cả khi người dùng nạp file .html mẫu khác định dạng!
    */
-  parseHtmlModule(htmlString: string): HtmlEquipmentModulePackage {
+  parseHtmlModule(
+    htmlString: string,
+    options?: { executeScript?: boolean },
+  ): HtmlEquipmentModulePackage {
+    // P0-5 ý 4: executeScript=false = chỉ nạp metadata, không chạy
+    // script module (module đã lưu chờ xác nhận). Mặc định chạy như cũ
+    // cho đường nạp chủ động/thư viện gốc của app.
+    const executeScript = options?.executeScript !== false;
     const parser = new DOMParser();
     const doc = parser.parseFromString(htmlString, 'text/html');
 
@@ -1231,23 +1753,29 @@ class HtmlEquipmentModuleRegistryImpl {
 
     const iconTemplate = doc.getElementById('ol3d-module-icon');
     const firstSvg = doc.querySelector('svg');
-    const iconSvgMarkup = iconTemplate
-      ? iconTemplate.innerHTML.trim()
-      : firstSvg
-        ? firstSvg.outerHTML
-        : `<svg viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg">
+    // P0-5 ý 2: SVG từ file module phải làm sạch ngay khi nạp (và làm
+    // sạch lại tại chỗ render) trước khi vào dangerouslySetInnerHTML.
+    const iconSvgMarkup = sanitizeModuleSvgMarkup(
+      iconTemplate
+        ? iconTemplate.innerHTML.trim()
+        : firstSvg
+          ? firstSvg.outerHTML
+          : `<svg viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg">
             <rect x="16" y="18" width="48" height="46" rx="8" fill="#1E293B" stroke="#38BDF8" stroke-width="2.2"/>
             <rect x="22" y="25" width="36" height="16" rx="3" fill="#CCFBF1" stroke="#14B8A6" stroke-width="1.5"/>
             <circle cx="40" cy="52" r="6" fill="#0284C7"/>
-          </svg>`;
+          </svg>`,
+    );
 
     const realPhotoTemplate = doc.getElementById('ol3d-module-real-photo');
     const allSvgs = doc.querySelectorAll('svg');
-    const realPhotoMarkup = realPhotoTemplate
-      ? realPhotoTemplate.innerHTML.trim()
-      : allSvgs.length > 1
-        ? allSvgs[1].outerHTML
-        : iconSvgMarkup;
+    const realPhotoMarkup = sanitizeModuleSvgMarkup(
+      realPhotoTemplate
+        ? realPhotoTemplate.innerHTML.trim()
+        : allSvgs.length > 1
+          ? allSvgs[1].outerHTML
+          : iconSvgMarkup,
+    );
 
     const scriptEl =
       doc.getElementById('ol3d-module-3d-script') ||
@@ -1259,11 +1787,16 @@ class HtmlEquipmentModuleRegistryImpl {
       'synthesized-fallback';
     const securityWarnings: string[] = [];
 
-    // Kiểm tra ranh giới an toàn HTML (Mục 5.4): chặn script nguồn ngoài & cảnh báo API nhạy cảm
+    // Kiểm tra an toàn HTML (Mục 5.4 + P0-5): thẻ script nguồn ngoài
+    // không được app thực thi (chỉ script inline dựng hình mới chạy,
+    // và chạy ngay trong trang — không có sandbox cô lập).
+    const blockedSensitiveApis: string[] = [];
     doc.querySelectorAll('script[src]').forEach((extScript) => {
       const src = extScript.getAttribute('src') || '';
       if (/^https?:\/\//i.test(src) && !/three(\.min)?\.js/i.test(src)) {
-        securityWarnings.push(`Phát hiện thẻ script nguồn ngoài không nằm trong danh mục cho phép: ${src}`);
+        securityWarnings.push(
+          `Phát hiện thẻ script nguồn ngoài không nằm trong danh mục cho phép (app không thực thi thẻ này): ${src}`,
+        );
       }
     });
 
@@ -1284,10 +1817,27 @@ class HtmlEquipmentModuleRegistryImpl {
     }
 
     for (const code of scriptCandidates) {
-      if (/\b(document\.cookie|window\.parent|localStorage|sessionStorage|indexedDB|XMLHttpRequest|fetch\s*\()\b/.test(code)) {
+      // P0-5 ý 1: CHẶN CỨNG — script chứa API nhạy cảm thì không chạy,
+      // báo lỗi rõ. (Trước đây chỉ cảnh báo rồi vẫn chạy, kèm câu sai
+      // "đã cô lập qua sandbox".) Đây là giảm nhẹ: module chạy ngay
+      // trong trang, cùng origin, không có sandbox cô lập — chỉ nạp
+      // module từ nguồn tin cậy.
+      const sensitiveApis = scanModuleScriptForSensitiveApis(code);
+      if (sensitiveApis.length > 0) {
+        for (const api of sensitiveApis) {
+          if (!blockedSensitiveApis.includes(api)) {
+            blockedSensitiveApis.push(api);
+          }
+        }
         securityWarnings.push(
-          'Mã script module có tham chiếu tới API nhạy cảm (cookie/storage/network/window.parent); đã cô lập qua sandbox.',
+          `Module bị chặn: mã script chứa API nhạy cảm (${sensitiveApis.join(', ')}) nên KHÔNG được chạy. Module HTML chạy ngay trong trang, không có sandbox cô lập — chỉ nạp module từ nguồn tin cậy.`,
         );
+        continue;
+      }
+      if (!executeScript) {
+        // P0-5 ý 4: module đã lưu chờ xác nhận — đã quét (để báo sớm
+        // API sẽ bị chặn) nhưng không thực thi script.
+        continue;
       }
 
       try {
@@ -1303,7 +1853,7 @@ class HtmlEquipmentModuleRegistryImpl {
           playEquipmentSound?: HtmlEquipmentModulePackage['playEquipmentSound'];
         };
 
-        const sandboxedWin: {
+        const moduleWindow: {
           OL3D_EQUIPMENT_MODULE?: LegacyOrV23Module;
           OPENLAB_EQUIPMENT_MODULE?: LegacyOrV23Module;
           buildEquipmentMesh?: LegacyOrV23Module['buildEquipmentMesh'];
@@ -1334,6 +1884,11 @@ class HtmlEquipmentModuleRegistryImpl {
           getElementById: () => null,
         };
 
+        // LƯU Ý THẬT (P0-5): moduleWindow/safeDocProxy chỉ là bề mặt API
+        // tiện dụng cho module hợp lệ, KHÔNG phải sandbox cô lập — mã
+        // module chạy cùng origin với trang. Lớp giảm nhẹ hiện tại là
+        // quét chặn cứng API nhạy cảm ở trên + xác nhận trước khi chạy
+        // module đã lưu; chỉ nạp module từ nguồn tin cậy.
         const factory = new Function(
           'window',
           'document',
@@ -1342,14 +1897,14 @@ class HtmlEquipmentModuleRegistryImpl {
         );
 
         const exported: LegacyOrV23Module | undefined = factory(
-          sandboxedWin,
+          moduleWindow,
           safeDocProxy,
           THREE,
         );
         const target =
           exported ||
-          sandboxedWin.OL3D_EQUIPMENT_MODULE ||
-          sandboxedWin.OPENLAB_EQUIPMENT_MODULE;
+          moduleWindow.OL3D_EQUIPMENT_MODULE ||
+          moduleWindow.OPENLAB_EQUIPMENT_MODULE;
 
         if (target) {
           // 1. Adapter cho hàm dựng hình học 3D (Hỗ trợ cả v2.3 buildEquipmentMesh và v2.2 buildEquipmentGroup)
@@ -1699,6 +2254,9 @@ class HtmlEquipmentModuleRegistryImpl {
       applyEquipmentState,
       playEquipmentSound,
       rawHtmlSource: htmlString,
+      blockedSensitiveApis:
+        blockedSensitiveApis.length > 0 ? blockedSensitiveApis : undefined,
+      pendingScriptConfirmation: !executeScript && scriptCandidates.length > 0,
     };
 
     pkg.validationReport = this.validateModule7Gates(
@@ -1927,11 +2485,11 @@ class HtmlEquipmentModuleRegistryImpl {
           : 'FAIL';
     gates.push({
       gateId: 'G7_SECURITY_PROVENANCE',
-      gateNameVi: '7. Cổng An toàn Sandbox & Nguồn dữ liệu',
+      gateNameVi: '7. Cổng An toàn & Nguồn dữ liệu',
       status: g7Status,
       summaryVi:
         securityWarnings.length === 0
-          ? `Sandbox an toàn · Trạng thái: ${pkg.asset.validation.metrologyStatus}`
+          ? `Không phát hiện API nhạy cảm · module chạy trong trang, chỉ nạp từ nguồn tin cậy · Trạng thái: ${pkg.asset.validation.metrologyStatus}`
           : `${securityWarnings.length} cảnh báo bảo mật`,
       details:
         securityWarnings.length > 0
@@ -1939,6 +2497,7 @@ class HtmlEquipmentModuleRegistryImpl {
           : [
               `Nguồn dữ liệu: ${pkg.asset.provenance.sourceType}`,
               `Trạng thái đo lường: ${pkg.asset.validation.metrologyStatus}`,
+              'Module HTML chạy ngay trong trang, không có sandbox cô lập — chỉ nạp module từ nguồn tin cậy.',
             ],
     });
 
@@ -1967,7 +2526,10 @@ class HtmlEquipmentModuleRegistryImpl {
   }
 
   /**
-   * Phân tích và đăng ký ngay lập tức module .html vào hệ thống
+   * Phân tích và đăng ký ngay lập tức module .html vào hệ thống.
+   * Đây là đường nạp CHỦ ĐỘNG theo hành động rõ ràng của người dùng nên
+   * script chạy ngay (vẫn qua quét chặn cứng API nhạy cảm, P0-5 ý 1);
+   * module đã lưu tự nạp lúc mở app đi đường chờ xác nhận (ý 4).
    */
   parseAndRegisterHtmlModule(htmlString: string): HtmlEquipmentModulePackage {
     const pkg = this.parseHtmlModule(htmlString);

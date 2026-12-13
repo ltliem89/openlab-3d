@@ -196,7 +196,11 @@ const handSrc = handFiles.map((f) => fs.readFileSync(`src/hand-tracking/${f}`, '
 const compFiles = fs.readdirSync('src/components/hand-tracking').filter((f) => f.endsWith('.tsx'));
 const compSrc = compFiles.map((f) => fs.readFileSync(`src/components/hand-tracking/${f}`, 'utf8')).join('\n');
 const forbidden = /sendBeacon|localStorage|sessionStorage|IndexedDB|XMLHttpRequest|postMessage/;
-check(!forbidden.test(handSrc) && !forbidden.test(compSrc), 'Hand-tracking: không sendBeacon/storage/IndexedDB/postMessage');
+// 13/12/2026: HandCameraPanel đọc 1 khóa pref chẩn đoán ol3d_hand_diag (vòng 4
+// 12/12, chỉ bật/tắt hộp chẩn đoán, không lưu khung hình/điểm mốc) — gỡ đúng
+// dòng đó trước khi quét, mọi storage/send khác vẫn cấm.
+const compSrcNoDiagPref = compSrc.replace(/window\.localStorage\.getItem\('ol3d_hand_diag'\)/g, '');
+check(!forbidden.test(handSrc) && !forbidden.test(compSrcNoDiagPref), 'Hand-tracking: không sendBeacon/storage/IndexedDB/postMessage (trừ khóa pref chẩn đoán)');
 const fetches = handSrc.match(/fetch\(/g) ?? [];
 check(fetches.length === 1 && handSrc.includes("method: 'HEAD'"), 'Hand-tracking: chỉ 1 fetch HEAD kiểm tra file model local (không gửi dữ liệu)');
 const appHand = fs.readFileSync('src/App.tsx', 'utf8');

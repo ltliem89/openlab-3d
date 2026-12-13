@@ -284,8 +284,11 @@ console.log('7. HandIntentMachine (lộ trình §3.3)');
   check('chụm 160 ms rồi buông (đã grab) → release ở t=510, không tap (G9 V47)', b.emits.some((e) => e.type === 'release' && e.at === 510) && !b.emits.some((e) => e.type === 'tap'));
 
   // 7c. Buông chưa đủ 100 ms rồi chụm lại → xác nhận reset, không buông nhầm.
+  // 13/12/2026 (master): chụm lại giữ > 80 ms hủy đồng hồ buông bắt buộc
+  // (G12 V52) → release ở cuối cửa sổ xác nhận lần hai t=810, không phải
+  // t=700 cộng dồn qua lần cầm lại.
   const c = run([noHand(0), open(100), pinch(200), pinch(360), { t: 500, hand: true, pose: 'open', ratio: 0.6, point: P1 }, pinch(550, P1), { t: 700, hand: true, pose: 'open', ratio: 0.6, point: P1 }, { t: 750, hand: true, pose: 'open', ratio: 0.6, point: P1 }, { t: 810, hand: true, pose: 'open', ratio: 0.6, point: P1 }]);
-  check('buông gián đoạn: chỉ 1 release, đúng t=700 (pose mở buông ngay 12/12, không chờ xác nhận lần hai)', c.emits.filter((e) => e.type === 'release').length === 1 && c.emits.some((e) => e.type === 'release' && e.at === 700), `emits=${JSON.stringify(c.emits)}`);
+  check('buông gián đoạn: chỉ 1 release, đúng t=810 (chụm lại > 80 ms hủy đồng hồ bắt buộc, G12)', c.emits.filter((e) => e.type === 'release').length === 1 && c.emits.some((e) => e.type === 'release' && e.at === 810), `emits=${JSON.stringify(c.emits)}`);
 
   // 7d. Nắm đấm không bao giờ cầm (dù tỉ lệ chụm < 0,30).
   const d = run([noHand(0), fist(100), fist(300), fist(600)]);

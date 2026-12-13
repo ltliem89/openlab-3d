@@ -318,7 +318,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     ratioA: NaN,
     ratioB: NaN,
     tightGrip: false,
-    lastRelease: 'chưa buông lần nào',
+    lastRelease: t('layout.handDiagNoRelease'),
   });
   useEffect(() => {
     const onToggle = (e: Event) => {
@@ -334,7 +334,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
         appHeldId: d.appHeldId ?? null,
         drops: d.drops ?? [],
         floating: d.floating ?? null,
-        lastSafety: d.lastSafety ?? 'chưa ép rơi lần nào',
+        lastSafety: d.lastSafety ?? t('layout.handDiagNoSafety'),
       });
     };
     window.addEventListener('openlab:hand-diag-toggle', onToggle);
@@ -747,8 +747,8 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       // Chẩn đoán buông vật: ghi sự kiện buông gần nhất panel đã phát.
       if (e.type === 'release' || e.type === 'place' || e.type === 'tracking-lost') {
         handDiagPanelRef.current.lastRelease =
-          `${e.type} lúc ${new Date().toLocaleTimeString('vi-VN')} ` +
-          `x=${Math.round(e.point.x * 1000)}mm z=${Math.round(e.point.z * 1000)}mm cao=${Math.round(e.point.heightM * 1000)}mm`;
+          `${e.type} ${t('layout.handDiagAt')} ${new Date().toLocaleTimeString('vi-VN')} ` +
+          `x=${Math.round(e.point.x * 1000)}mm z=${Math.round(e.point.z * 1000)}mm ${t('layout.handDiagHeight')}=${Math.round(e.point.heightM * 1000)}mm`;
       }
       onHandEventRef.current(e);
     };
@@ -2806,10 +2806,10 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
         {handDiagEnabled && (
           <div
             ref={handDiagRef}
-            aria-live="off"
+            aria-hidden="true"
             className="pointer-events-none absolute bottom-full right-0 mb-1 w-[300px] whitespace-pre-line rounded-md bg-black/80 px-2 py-1 font-mono text-[10px] leading-snug text-amber-200"
           >
-            CHẨN ĐOÁN BUÔNG VẬT: đang chờ số liệu…
+            {t('layout.handDiagWaiting')}
           </div>
         )}
         {/* Vòng 46: viền video đổi màu theo vị trí tay — vàng khi tay gần
@@ -2966,10 +2966,10 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       {handDiagEnabled && (
         <div
           ref={handDiagRef}
-          aria-live="off"
+          aria-hidden="true"
           className="pointer-events-none mt-1 whitespace-pre-line rounded-md bg-black/80 px-2 py-1 font-mono text-[10px] leading-snug text-amber-200"
         >
-          CHẨN ĐOÁN BUÔNG VẬT: đang chờ số liệu…
+          {t('layout.handDiagWaiting')}
         </div>
       )}
       <div

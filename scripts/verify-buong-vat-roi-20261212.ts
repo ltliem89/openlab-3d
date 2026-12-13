@@ -497,12 +497,14 @@ console.log('--- §11: rơi thẳng đứng tại XZ buông, không lái/damp l�
 console.log('--- §12: lưới an toàn App — vật treo không ai cầm chặt ≤500 ms phải đáp (user 05:30, khớp vàng→xanh) ---');
 {
   // Vật treo tự do y=0,25 (lệnh buông đã nhận, drop không chạy): quét
-  // 50 ms/lần, ép rơi sau 200 ms quan sát.
+  // 50 ms/lần, ép rơi sau 200 ms quan sát. 13/12 (P0-2): lưới chỉ quét
+  // khi camera tay bật/vừa tắt — các ca §12 truyền handCameraActive:true
+  // như App sau patch; ca camera tắt nằm ở verify-p0-luoi-an-toan-20261213.
   const sweep = new FloatingObjectSweep();
   const floating = mkInst('bkr', BKR, [0.1, 0.25, 0.05]);
   let forcedAt: number | null = null;
   for (let t = 0; t <= 1000; t += 50) {
-    const c = sweep.update({ instances: [floating], nowMs: t, heldInstanceId: null, tightGripFresh: false });
+    const c = sweep.update({ instances: [floating], nowMs: t, heldInstanceId: null, tightGripFresh: false, handCameraActive: true });
     if (c.length > 0 && forcedAt === null) forcedAt = t;
   }
   check('treo tự do → lưới ép rơi ≤ 500 ms', forcedAt !== null && forcedAt <= 500, `forcedAt=${forcedAt}`);
@@ -510,14 +512,14 @@ console.log('--- §12: lưới an toàn App — vật treo không ai cầm chặ
   const sweep2 = new FloatingObjectSweep();
   let forced2 = false;
   for (let t = 0; t <= 3000; t += 50) {
-    if (sweep2.update({ instances: [floating], nowMs: t, heldInstanceId: 'bkr', tightGripFresh: true }).length > 0) forced2 = true;
+    if (sweep2.update({ instances: [floating], nowMs: t, heldInstanceId: 'bkr', tightGripFresh: true, handCameraActive: true }).length > 0) forced2 = true;
   }
   check('cầm chặt liên tục → lưới không ép rơi', !forced2);
   // Đang cầm nhưng hết chặt (tay mở, panel chưa buông) → ép sau 500 ms.
   const sweep3 = new FloatingObjectSweep();
   let forced3At: number | null = null;
   for (let t = 0; t <= 1500; t += 50) {
-    const c = sweep3.update({ instances: [floating], nowMs: t, heldInstanceId: 'bkr', tightGripFresh: false });
+    const c = sweep3.update({ instances: [floating], nowMs: t, heldInstanceId: 'bkr', tightGripFresh: false, handCameraActive: true });
     if (c.length > 0 && forced3At === null) forced3At = t;
   }
   check('cầm mà hết chặt → lưới ép rơi tại 500 ms', forced3At !== null && forced3At >= 500 && forced3At <= 600, `forced3At=${forced3At}`);
@@ -528,7 +530,7 @@ console.log('--- §12: lưới an toàn App — vật treo không ai cầm chặ
   const sweep4 = new FloatingObjectSweep();
   let forced4 = false;
   for (let t = 0; t <= 2000; t += 50) {
-    if (sweep4.update({ instances: [docked, onBench], nowMs: t, heldInstanceId: null, tightGripFresh: false }).length > 0) forced4 = true;
+    if (sweep4.update({ instances: [docked, onBench], nowMs: t, heldInstanceId: null, tightGripFresh: false, handCameraActive: true }).length > 0) forced4 = true;
   }
   check('dock thật trên đĩa cân + vật trên bàn → lưới không đụng', !forced4 && handSafetySupportYM(docked) === null);
   // Slot dock ma (không cha) treo y=0,2 → mặt đỡ là bàn, bị quét.

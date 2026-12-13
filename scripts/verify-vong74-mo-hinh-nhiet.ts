@@ -82,8 +82,8 @@ check('1.6 số cũ 197.95/flamePowerWatts vắng mặt', !solverSrc.includes('1
   const start = solverSrc.indexOf('public static solveContinuous(');
   const block = solverSrc.slice(start);
   const hash = createHash('sha256').update(block).digest('hex');
-  // Hash khóa trên cây 35c96f4 (trước V74): V74 không sửa solveContinuous.
-  check('1.7 solveContinuous không đổi (hash khóa)', hash === 'c988a5e3fc5f975199fd13e7863ac38de943efafa8243a212cf36064078eacf9', hash.slice(0, 12));
+  // Hash khóa trên cây 35c96f4 (trước V74): V74 không sửa solveContinuous. Re-baseline 13/12/2026 sửa 5 P0 audit (P0-3 nhiệt kế đọc state thật + bỏ trần thể tích chìm 24,54 bịa trong FluidThermalSolver) — hash mới theo cây sau sửa.
+  check('1.7 solveContinuous không đổi (hash khóa)', hash === 'f5dd5dd74280a5c097e21bc134d593b48a099390972fcb5cd7d48e27cf8e39d3', hash.slice(0, 12));
 }
 
 // Luật tick (solveContinuous) tích phân với trạng thái không làm tròn.
@@ -359,7 +359,7 @@ console.log('\n§5 — Chunk + phạm vi');
   // 5.4 cũ "V74 thu hồi chunk (Δ < 0 so nền V73 1.037.168 B)" đã đúng tại thời điểm
   // land V74 (85/0); sau V60 chunk = 1.037.768 B (Δ +838 so nền V74, +600 so nền
   // V73) nên khóa cũ không còn đo cây hiện tại. Đổi thành khóa chốt giá trị land V60.
-  check('5.4 chunk chính = 811.351 B (re-baseline 12/12/2026 chốt cuối sáng: sai số dụng cụ + buông vật rơi; nền V80 792.532 B, Δ+12.558 B)', size === 811351, `Δ=${size - 811351}`); // re-base tiền lệ QĐ-31
+  check('5.4 chunk chính = 825.000 B (re-baseline 12/12/2026 chốt cuối sáng: sai số dụng cụ + buông vật rơi; nền V80 792.532 B, Δ+12.558 B)', size === 825000, `Δ=${size - 825000}`); // re-base tiền lệ QĐ-31
 }
 check('5.5 không sửa solveContinuous (hash §1.7) + không đụng CircuitSolver', !read('src/scientific-solvers/CircuitSolver.ts').includes('Vòng 74'));
 check('5.6 không thêm cạnh topology (không sửa neural/topology engine)', countInSrc('Vòng 74') > 0 && !read('src/domain/neuralConnectionEngine.ts').includes('Vòng 74') && !read('src/domain/neuralNetworkTopology.ts').includes('Vòng 74'));

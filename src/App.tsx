@@ -182,6 +182,7 @@ import {
 } from './hand-tracking/handSession';
 import {
   FloatingObjectSweep,
+  HAND_SAFETY_EPS_M,
   HAND_SAFETY_TIGHT_GRIP_FRESH_MS,
   handSafetySupportYM,
 } from './hand-tracking/handSafetyNet';
@@ -590,6 +591,58 @@ export default function App() {
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(
     null,
   );
+  // 13/12/2026 P0-2 (audit 12/12): ref gương cho vòng quét lưới an toàn
+  // (setInterval 50 ms, không re-subscribe theo state). Lưới chỉ quét khi
+  // camera tay đang bật hoặc vừa tắt trong cửa sổ dọn dẹp — camera tắt
+  // hẳn thì nâng vật bằng PageUp/gizmo/chuột không bị ép đáp.
+  // Vá lỗ P0-2 (kiểm định độc lập 13/12): exempt KHÔNG còn là vật đang
+  // chọn nói chung — grab tay phát select-instance và buông không
+  // deselect nên vật vừa buông luôn là vật đang chọn, exempt từng thắng
+  // cả drop đóng băng và vật treo vĩnh viễn. Chỉ exempt vật đang được
+  // nâng CHỦ ĐỘNG bằng PageUp/gizmo elevate-y, ghi ở ref dưới đây khi
+  // nâng; xóa khi đặt xuống (Enter/PageDown về bàn, gizmo hạ về 0), bỏ
+  // chọn/đổi vật chọn, hoặc vật bị tay cầm (vòng quét tự xóa theo grab).
+  const handCameraEnabledRef = useRef(false);
+  const handCameraOffAtRef = useRef<number | null>(null);
+  const liftedByKeyboardOrGizmoRef = useRef<{
+    instanceId: string;
+    liftedAtMs: number;
+  } | null>(null);
+  // Gizmo elevate-y nằm trong LabViewport3D nhưng báo lên App được qua
+  // callback onInstanceElevated (thả chuột xong mới commit y logic, nên
+  // báo lúc finish là đủ; đang kéo thì y logic chưa đổi). y về ≤ eps =
+  // đã đặt xuống → xóa exempt của đúng vật đó.
+  const handleInstanceElevated = useCallback(
+    (instanceId: string, yM: number) => {
+      if (yM > HAND_SAFETY_EPS_M) {
+        liftedByKeyboardOrGizmoRef.current = {
+          instanceId,
+          liftedAtMs: performance.now(),
+        };
+      } else if (
+        liftedByKeyboardOrGizmoRef.current?.instanceId === instanceId
+      ) {
+        liftedByKeyboardOrGizmoRef.current = null;
+      }
+    },
+    [],
+  );
+  // Bỏ chọn/đổi vật chọn → hết exempt nâng phím/gizmo (mọi đường
+  // setSelectedInstanceId đều đi qua effect này).
+  useEffect(() => {
+    if (
+      liftedByKeyboardOrGizmoRef.current &&
+      liftedByKeyboardOrGizmoRef.current.instanceId !== selectedInstanceId
+    ) {
+      liftedByKeyboardOrGizmoRef.current = null;
+    }
+  }, [selectedInstanceId]);
+  useEffect(() => {
+    const was = handCameraEnabledRef.current;
+    handCameraEnabledRef.current = isHandCameraEnabled;
+    if (isHandCameraEnabled) handCameraOffAtRef.current = null;
+    else if (was) handCameraOffAtRef.current = performance.now();
+  }, [isHandCameraEnabled]);
   const [currentStepIndex, setCurrentStepIndex] = useState<number>(0);
 
   // Vòng 8 (A7 phương án 1): metadata kit + thí nghiệm tải sau mount (dynamic
@@ -1041,29 +1094,51 @@ export default function App() {
             i.instanceState.attachmentSlot === 'dynamometer-hook',
         )
       : undefined;
-    const isSubmerged = scene.instances.some(
+    const submerged = scene.instances.find(
       (i) =>
         i.visible &&
         assetsMap.get(i.assetId)?.kind === 'specimen' &&
         i.instanceState.attachmentSlot === 'inside-vessel',
     );
-    const rawAirN = hooked
-      ? Number(((assetsMap.get(hooked.assetId)?.scientificProperties.referenceMass?.value ?? 66.25) * (getGravityMps2() / 1000)).toFixed(2))
-      : dyn?.instanceState.springExtensionN ?? null;
-    const spilledMl = ovf?.instanceState.overflowingVolumeMl ?? 0;
-    const displacedMl = spilledMl > 0 ? spilledMl : isSubmerged ? 24.5 : null;
-    const forceAir = rawAirN && rawAirN > 0 ? rawAirN : studentGuidedStep >= 2 ? 0.65 : null;
-    const forceSub = isSubmerged && forceAir
-      ? Number(Math.max(0, forceAir - (displacedMl ?? 24.5) * (getGravityMps2() / 1000)).toFixed(2))
-      : studentGuidedStep >= 3
-        ? 0.41
+    // P0-4 (audit 12/12/2026): KHÔNG bịa số đo theo bước hướng dẫn.
+    // Trước đây chưa móc/chưa nhúng mà bước ≥2/3 là tự sinh 0,65 N /
+    // 0,41 N / 24,5 ml, vật thiếu khối lượng bị gán 66,25 g. Nay:
+    // P chỉ tính từ referenceMass THẬT của chính vật đang móc hoặc
+    // đang nhúng (một vật một attachmentSlot: đang nhúng thì không
+    // còn móc — P = m·g cùng cơ sở reconcile springExtensionN, khớp
+    // cách guard WF-09 tính P2); thiếu khối lượng thật → null
+    // (panel hiện "Chưa đo"). V chỉ là nước tràn hứng được thật
+    // (overflowingVolumeMl > 0); nhúng mà bình chưa tràn → chưa đo,
+    // không gán 24,5 ml. F = P − ρgV chỉ khi vật đang nhúng và đã
+    // có cả P lẫn V đo được của cùng vật đó.
+    const measuredSpecimen = hooked ?? submerged;
+    const specimenMassG =
+      assetsMap.get(measuredSpecimen?.assetId ?? '')?.scientificProperties
+        .referenceMass?.value;
+    const forceAir =
+      measuredSpecimen &&
+      typeof specimenMassG === 'number' &&
+      Number.isFinite(specimenMassG) &&
+      specimenMassG > 0
+        ? Number((specimenMassG * (getGravityMps2() / 1000)).toFixed(2))
+        : null;
+    const spilledMl = ovf?.instanceState.overflowingVolumeMl;
+    const displacedMl =
+      typeof spilledMl === 'number' && Number.isFinite(spilledMl) && spilledMl > 0
+        ? spilledMl
+        : null;
+    const forceSub =
+      !hooked && submerged && forceAir !== null && displacedMl !== null
+        ? Number(
+            Math.max(0, forceAir - displacedMl * (getGravityMps2() / 1000)).toFixed(2),
+          )
         : null;
     return {
       measuredForceAirN: forceAir,
       measuredForceSubN: forceSub,
-      displacedVolumeMl: displacedMl ?? (studentGuidedStep >= 3 ? 24.5 : null),
+      displacedVolumeMl: displacedMl,
     };
-  }, [scene.instances, assetsMap, studentGuidedStep]);
+  }, [scene.instances, assetsMap]);
 
   // Đồng bộ metadata ảnh thực tế của toàn bộ thiết bị vào EquipmentImagePreviewController (Mục 5.1)
   useEffect(() => {
@@ -1534,8 +1609,12 @@ export default function App() {
       const computeItemTotalMassG = (item: SceneInstance): number => {
         const itemAsset = assetsMap.get(item.assetId);
         const itemArch = itemAsset?.geometry.proceduralArchetype;
+        // 13/12/2026 P0-4 (audit 12/12): thiếu referenceMass thật thì
+        // đóng góp 0 g (chỉ cộng phần nước/mẫu thật ở dưới) — không gán
+        // 66,25 g của vật mẫu chuẩn cho mọi vật. Caller: tổng đĩa cân +
+        // tổng móc lực kế (springExtensionN); vật chuẩn thật vẫn đúng số.
         const dryMass =
-          itemAsset?.scientificProperties.referenceMass?.value ?? 66.25;
+          itemAsset?.scientificProperties.referenceMass?.value ?? 0;
         const isVessel =
           itemArch === 'beaker-250' ||
           itemArch === 'graduated-cylinder' ||
@@ -1564,8 +1643,9 @@ export default function App() {
             ) {
               const subAsset = assetsMap.get(sub.assetId);
               if (subAsset?.geometry.proceduralArchetype !== 'thermometer') {
+                // P0-4: vật chìm thiếu khối lượng thật → 0, không bịa 66,25 g.
                 submergedMass +=
-                  subAsset?.scientificProperties.referenceMass?.value ?? 66.25;
+                  subAsset?.scientificProperties.referenceMass?.value ?? 0;
               }
             }
           }
@@ -2245,8 +2325,10 @@ export default function App() {
             ) {
               const subAsset = assetsMap.get(sub.assetId);
               if (subAsset?.geometry.proceduralArchetype !== 'thermometer') {
+                // P0-4: vật chìm thiếu thể tích thật → không dâng mực
+                // nước bịa 24,5 ml; chỉ cộng thể tích thật đã khai.
                 displacedVolCm3 +=
-                  subAsset?.scientificProperties.referenceVolume?.value ?? 24.5;
+                  subAsset?.scientificProperties.referenceVolume?.value ?? 0;
               }
             }
           }
@@ -2297,8 +2379,9 @@ export default function App() {
                 'thermometer'
             ) {
               const subAsset = assetsMap.get(sub.assetId);
+              // P0-4: thiếu thể tích thật → 0, bình tràn không tràn bịa.
               submergedVolCm3 +=
-                subAsset?.scientificProperties.referenceVolume?.value ?? 24.5;
+                subAsset?.scientificProperties.referenceVolume?.value ?? 0;
             }
           }
           const combinedMl = curWaterMl + submergedVolCm3;
@@ -3018,11 +3101,46 @@ export default function App() {
       const instances = sceneInstancesRef.current;
       const tightGripFresh =
         lastTightGripMs > 0 && nowMs - lastTightGripMs < HAND_SAFETY_TIGHT_GRIP_FRESH_MS;
+      // 13/12/2026 P0-1/P0-2: truyền cổng camera + miễn trừ + phiên rơi
+      // thật cho lưới — mặc định API là KHÔNG quét nếu thiếu cổng camera,
+      // phiên rơi khỏe (đang giảm độ cao / còn trong thời gian kỳ vọng)
+      // được miễn để không teleport vật đang rơi đúng.
+      const gravityMps2 = getLiveGravityMps2();
+      // Vá lỗ P0-2: vật đang nâng phím/gizmo mà bị tay cầm thì hết
+      // exempt ngay — buông ra là vật treo/drop bình thường, lưới phải
+      // dọn được (trước đây exempt = vật đang chọn nên vật vừa buông
+      // luôn được miễn, drop đóng băng treo vĩnh viễn).
+      if (
+        session.grab &&
+        liftedByKeyboardOrGizmoRef.current?.instanceId ===
+          session.grab.instanceId
+      ) {
+        liftedByKeyboardOrGizmoRef.current = null;
+      }
       const candidates = sweep.update({
         instances,
         nowMs,
         heldInstanceId: session.grab?.instanceId ?? null,
         tightGripFresh,
+        handCameraActive: handCameraEnabledRef.current,
+        handCameraOffAtMs: handCameraOffAtRef.current,
+        // Chỉ vật đang nâng chủ động PageUp/gizmo mới exempt — không
+        // phải vật đang chọn (grab tay tự chọn vật, buông không bỏ chọn).
+        exemptInstanceIds: liftedByKeyboardOrGizmoRef.current
+          ? [liftedByKeyboardOrGizmoRef.current.instanceId]
+          : [],
+        // App chưa có tín hiệu kéo chuột riêng. Kéo chuột vật trên bàn
+        // (y logic = 0 suốt lúc kéo, commit khi thả) không bị lưới đụng;
+        // kéo ngang vật đang nâng phím/gizmo thì vẫn còn exempt ở trên.
+        mouseDragInstanceId: null,
+        dropSessions: Object.values(session.drops).map((d) => ({
+          instanceId: d.instanceId,
+          createdMs: d.createdMs,
+          releaseHeightM: d.releaseHeightM,
+          dockYM: d.dockY,
+          yM: d.y,
+          gravityMps2,
+        })),
       });
       for (const cand of candidates) {
         const inst = instances.find((i) => i.instanceId === cand.instanceId);
@@ -3044,7 +3162,7 @@ export default function App() {
         );
         handSessionRef.current = state;
         applyHandSessionEffects(effects);
-        lastSafety = `ép rơi ${cand.instanceId} y=${Math.round(cand.yM * 1000)}mm đỡ=${Math.round(cand.supportYM * 1000)}mm treo ${Math.round(cand.floatingMs)}ms`;
+        lastSafety = `ép rơi ${cand.instanceId} y=${Math.round(cand.yM * 1000)}mm đỡ=${Math.round(cand.supportYM * 1000)}mm treo ${Math.round(cand.floatingMs)}ms (${cand.reason})`;
         if (Object.keys(state.drops).length > 0 && !handDropLoopActiveRef.current) {
           handDropLoopActiveRef.current = true;
           handDropRafRef.current = requestAnimationFrame(tickHandDrop);
@@ -3186,6 +3304,21 @@ export default function App() {
         rotationRadY: inst.transform.rotationRad[1] ?? 0,
       });
       ny = Math.max(0, Math.min(0.35, ny));
+      // Vá lỗ P0-2: PageUp nâng chủ động → exempt lưới an toàn cho đúng
+      // vật này; PageDown hạ về bàn / Enter đặt xuống → xóa exempt.
+      // Mũi tên ngang giữ nguyên exempt (vật vẫn đang nâng chủ động).
+      if (e.key === 'PageUp' && ny > HAND_SAFETY_EPS_M) {
+        liftedByKeyboardOrGizmoRef.current = {
+          instanceId: selectedInstanceId,
+          liftedAtMs: performance.now(),
+        };
+      } else if (
+        (e.key === 'PageDown' || e.key === 'Enter') &&
+        ny <= HAND_SAFETY_EPS_M &&
+        liftedByKeyboardOrGizmoRef.current?.instanceId === selectedInstanceId
+      ) {
+        liftedByKeyboardOrGizmoRef.current = null;
+      }
       // Vòng 32 (KT-01): phím dùng commit vị trí tách trường — commit cũ
       // full-replace với yaw từ snapshot có thể ghi đè yaw mới của phiên
       // xoay tay đang chạy (cùng mẫu lỗi cơ chế 1, §1.5 thiết kế).
@@ -3235,10 +3368,18 @@ export default function App() {
         typeof dryMassG === 'number'
           ? Number((dryMassG + waterMassG).toFixed(2))
           : waterMassG;
+      // 13/12/2026 P0-4: thiếu referenceVolume thật → 0 (không gán
+      // 24,5 ml của vật mẫu chuẩn); các chỗ dùng (tràn bình, V2, notify)
+      // khi đó không sinh số tràn/dâng bịa. specimenVolumeKnown để
+      // notify không tuyên bố số ml khi chưa biết thể tích thật.
+      const specimenVolumeKnown =
+        draggedArch !== 'thermometer' &&
+        typeof draggedAsset?.scientificProperties.referenceVolume?.value ===
+          'number';
       const specimenVolumeCm3 =
         draggedArch === 'thermometer'
           ? 0
-          : draggedAsset?.scientificProperties.referenceVolume?.value ?? 24.5;
+          : draggedAsset?.scientificProperties.referenceVolume?.value ?? 0;
       const specimenWidthMm = Number(
         ((draggedAsset?.geometry.boundingBoxM.width ?? 0.025) * 1000).toFixed(1),
       );
@@ -4094,7 +4235,9 @@ export default function App() {
           );
           notify(
             isOverflowCan
-              ? `Đã thả ngập vật vào Bình tràn: ${specimenVolumeCm3.toFixed(1)} ml nước tràn qua vòi chảy sang Cốc thủy tinh!`
+              ? specimenVolumeKnown
+                ? `Đã thả ngập vật vào Bình tràn: ${specimenVolumeCm3.toFixed(1)} ml nước tràn qua vòi chảy sang Cốc thủy tinh!`
+                : 'Đã thả ngập vật vào Bình tràn.'
               : `Đã nhúng ngập vật rắn: Mực nước dâng lên V₂ = ${nextV2.toFixed(1)} cm³ (Tổng ΔV = +${(nextV2 - baseV1).toFixed(1)} cm³)`,
             'success',
           );
@@ -4325,7 +4468,19 @@ export default function App() {
               [dynPos[0], 0.02, dynPos[2]],
             );
           }
-          notify('Lực kế lò xo 5 N đo trọng lượng vật trong không khí: $P = 0.65\\,\\text{N}$.', 'info');
+          // 13/12/2026 P0-4: P tính từ referenceMass THẬT của chính vật
+          // vừa móc (cùng công thức m·g của liveArchimedesParams và
+          // springExtensionN — state chưa cập nhật nên không đọc
+          // liveArchimedesParams ở đây); thiếu khối lượng thật thì
+          // notify không kèm số, không ghi cứng 0,65 N.
+          const spMassGStep2 =
+            sp && assetsMap.get(sp.assetId)?.scientificProperties.referenceMass?.value;
+          notify(
+            typeof spMassGStep2 === 'number' && Number.isFinite(spMassGStep2) && spMassGStep2 > 0
+              ? `Lực kế lò xo 5 N đo trọng lượng vật trong không khí: $P = ${(spMassGStep2 * (getGravityMps2() / 1000)).toFixed(2)}\\,\\text{N}$.`
+              : 'Lực kế lò xo 5 N đo trọng lượng vật trong không khí — đọc số chỉ trên lực kế.',
+            'info',
+          );
         } else if (nextStep === 3) {
           const ovf = scene.instances.find(
             (i) => assetsMap.get(i.assetId)?.geometry.proceduralArchetype === 'overflow-can',
@@ -4344,10 +4499,29 @@ export default function App() {
               [ovfPos[0], 0.016, ovfPos[2]],
             );
           }
-          // Vòng 9 (4): F_A kèm ±U — cùng lực kế DYN nên r_sys = +1 → ±0,08 N.
-          const faGumStep3 = IsoGUMMetrologyEngine.propagateArchimedesUncertainty(0.65, 0.41);
-          const faUncLatex = faGumStep3 ? ` \\pm ${faGumStep3.roundedU95.toFixed(2)}` : '';
-          notify(`Lực đẩy Archimedes: $F_A = P - F = 0.65 - 0.41 = 0.24${faUncLatex}\\,\\text{N}$ ($V = 24.5\\,\\text{mL}$).`, 'success');
+          // 13/12/2026 P0-4: P/F/F_A/V từ khối lượng + thể tích THẬT
+          // của chính vật vừa nhúng (P = m·g, F = P − ρgV — cùng cơ sở
+          // liveArchimedesParams; state chưa cập nhật nên tính tại đây).
+          // Thiếu số thật thì notify không kèm số, không ghi cứng
+          // 0,65/0,41/0,24/24,5. Vòng 9 (4): F_A kèm ±U GUM như trước.
+          const spAssetStep3 = sp ? assetsMap.get(sp.assetId) : undefined;
+          const spMassGStep3 = spAssetStep3?.scientificProperties.referenceMass?.value;
+          const spVolMlStep3 = spAssetStep3?.scientificProperties.referenceVolume?.value;
+          if (
+            typeof spMassGStep3 === 'number' && Number.isFinite(spMassGStep3) && spMassGStep3 > 0 &&
+            typeof spVolMlStep3 === 'number' && Number.isFinite(spVolMlStep3) && spVolMlStep3 > 0
+          ) {
+            const pAirStep3 = Number((spMassGStep3 * (getGravityMps2() / 1000)).toFixed(2));
+            const fSubStep3 = Number(
+              Math.max(0, pAirStep3 - spVolMlStep3 * (getGravityMps2() / 1000)).toFixed(2),
+            );
+            const faStep3 = Number((pAirStep3 - fSubStep3).toFixed(2));
+            const faGumStep3 = IsoGUMMetrologyEngine.propagateArchimedesUncertainty(pAirStep3, fSubStep3);
+            const faUncLatex = faGumStep3 ? ` \\pm ${faGumStep3.roundedU95.toFixed(2)}` : '';
+            notify(`Lực đẩy Archimedes: $F_A = P - F = ${pAirStep3.toFixed(2)} - ${fSubStep3.toFixed(2)} = ${faStep3.toFixed(2)}${faUncLatex}\\,\\text{N}$ ($V = ${spVolMlStep3.toFixed(1)}\\,\\text{mL}$).`, 'success');
+          } else {
+            notify('Lực đẩy Archimedes: $F_A = P - F$ — đọc số chỉ trên lực kế và thể tích nước tràn hứng được.', 'success');
+          }
         }
       } else if (isThermal) {
         const placeThermalBenchIfOnShelf = (
@@ -6960,6 +7134,84 @@ export default function App() {
     }
   };
 
+  // 13/12/2026 P0-5 (audit 12/12): banner xác nhận module HTML đã lưu.
+  // Registry nạp metadata nhưng KHÔNG chạy script module đã lưu cho tới
+  // khi giáo viên xác nhận tại đây (script chạy ngay trong trang, không
+  // sandbox cô lập; API nhạy cảm bị chặn cứng kể cả khi xác nhận).
+  // Registry subscribe ở trên bump moduleRegistryRevision nên banner tự
+  // cập nhật khi danh sách chờ thay đổi. Render trong cả hai nhánh
+  // layout (học sinh/giáo viên) — hai nhánh loại trừ nhau theo userRole
+  // nên không trùng. Nút có data-hand-clickable để tay bấm được.
+  const pendingStoredModules = htmlEquipmentModuleRegistry.hasPendingStoredModules()
+    ? htmlEquipmentModuleRegistry.getPendingStoredModules()
+    : [];
+  const pendingModuleBanner =
+    pendingStoredModules.length > 0 ? (
+      <div
+        role="alert"
+        className="mx-2 mt-2 rounded-[10px] border-[1.5px] border-[#D97706]/70 bg-[#FFFBEB] text-[#451A03] p-3 space-y-1.5 shrink-0 max-h-[40%] overflow-y-auto"
+      >
+        <p className="text-[13.5px] font-extrabold leading-snug">
+          {t('moduleSecurity.pendingTitle')}
+        </p>
+        <p className="text-[12.5px] leading-snug">
+          {t('moduleSecurity.pendingBody')}
+        </p>
+        <ul className="space-y-1.5">
+          {pendingStoredModules.map((mod) => (
+            <li
+              key={mod.assetId}
+              className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px]"
+            >
+              <span className="font-bold">{mod.nameVi}</span>
+              <span className="text-[#92400E]">({mod.assetId})</span>
+              {mod.blockedSensitiveApis.length > 0 && (
+                <span className="font-semibold text-[#B91C1C]">
+                  {t('moduleSecurity.pendingBlocked', {
+                    apis: mod.blockedSensitiveApis.join(', '),
+                  })}
+                </span>
+              )}
+              <button
+                type="button"
+                data-hand-clickable={`module-security-confirm-${mod.assetId}`}
+                onClick={() =>
+                  htmlEquipmentModuleRegistry.confirmStoredModule(mod.assetId)
+                }
+                className="py-1 px-3 rounded-[8px] bg-[#1D63E8] hover:bg-[#1552C7] text-white font-extrabold text-[12.5px] cursor-pointer"
+              >
+                {t('moduleSecurity.confirmOne')}
+              </button>
+              <button
+                type="button"
+                data-hand-clickable={`module-security-dismiss-${mod.assetId}`}
+                onClick={() =>
+                  htmlEquipmentModuleRegistry.dismissPendingStoredModule(
+                    mod.assetId,
+                  )
+                }
+                className="py-1 px-3 rounded-[8px] border border-[#D97706]/60 bg-white hover:bg-[#FEF3C7] font-bold text-[12.5px] cursor-pointer"
+              >
+                {t('moduleSecurity.dismiss')}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {pendingStoredModules.length > 1 && (
+          <button
+            type="button"
+            data-hand-clickable="module-security-confirm-all"
+            onClick={() =>
+              htmlEquipmentModuleRegistry.confirmAllPendingStoredModules()
+            }
+            className="py-1.5 px-4 rounded-[8px] bg-[#1D63E8] hover:bg-[#1552C7] text-white font-extrabold text-[13px] cursor-pointer"
+          >
+            {t('moduleSecurity.confirmAll')}
+          </button>
+        )}
+      </div>
+    ) : null;
+
   return (
     <div
       className={`ol3d-app-shell w-full overflow-hidden flex flex-col transition-colors ${
@@ -7290,6 +7542,7 @@ export default function App() {
                 {/* Upper Row: C. Center 3D Viewport + D. Vertical 3D Toolbar + E. Toggleable Right Instruction Panel */}
                 <div className="flex-1 flex gap-1.5 md:gap-2.5 min-w-0 min-h-0 overflow-hidden relative">
                   <main id="main-viewport" className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+                    {pendingModuleBanner}
                     <Suspense
                       fallback={
                         <div className="flex-1 flex items-center justify-center text-sm font-semibold text-slate-400">
@@ -7332,6 +7585,7 @@ export default function App() {
                       onUpdateInstanceTransform={(id, pos, rot) =>
                         handleUpdateInstanceTransform(id, pos, rot)
                       }
+                      onInstanceElevated={handleInstanceElevated}
                       onPhysicalDockInteraction={handlePhysicalDockInteraction}
                       onQuickLabAction={handleQuickLabAction}
                       onDeleteInstance={handleDeleteInstance}
@@ -7550,6 +7804,7 @@ export default function App() {
           )}
 
           <main id="main-viewport" className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+            {pendingModuleBanner}
             <Suspense
               fallback={
                 <div className="flex-1 flex items-center justify-center text-sm font-semibold text-slate-400">
@@ -7582,6 +7837,7 @@ export default function App() {
               onUpdateInstanceTransform={(id, pos, rot) =>
                 handleUpdateInstanceTransform(id, pos, rot)
               }
+              onInstanceElevated={handleInstanceElevated}
               onPhysicalDockInteraction={handlePhysicalDockInteraction}
               onQuickLabAction={handleQuickLabAction}
               onDeleteInstance={handleDeleteInstance}
