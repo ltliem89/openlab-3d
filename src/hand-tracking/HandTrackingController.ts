@@ -25,6 +25,11 @@ import {
 } from './handMath';
 // GĐ4 (Iron Man): kho số đo tay dùng chung cho HUD dev (?perf=1).
 import { resetHandPerfStats, updateHandPerfStats } from '../three-runtime/perfStats';
+// Làn 2 (13/12/2026): cổng bỏ khung thích ứng khi rảnh (ít nóng máy) —
+// không tay/tay đứng yên bền thì giảm tần suất suy luận, đang cầm/di
+// chuyển thì đầy đủ ngay (logic thuần + hằng số ở handPerf.ts).
+import { AdaptiveInferenceGate } from './handPerf';
+import type { HandInferenceMode } from './handPerf';
 // GĐ3 (Iron Man): nhãn trái/phải sau mirror (xem mirrorHandedness).
 import type { HandSide } from './handMath';
 
@@ -83,6 +88,8 @@ export class HandTrackingController {
   private lastInferenceMs = 0;
   private droppedFrames = 0;
   private resolution = '640×480';
+  // Làn 2 (13/12/2026): lịch suy luận thích ứng khi rảnh (xem handPerf).
+  private idleGate = new AdaptiveInferenceGate();
 
   get isRunning(): boolean {
     return this.running;
@@ -91,6 +98,20 @@ export class HandTrackingController {
   /** Số tay đang nhận diện (1 hoặc 2). */
   get handsCount(): number {
     return this.numHands;
+  }
+
+  /** Chế độ lịch suy luận hiện tại ('full' | 'idle-no-hand' | 'idle-still'). */
+  get inferenceMode(): HandInferenceMode {
+    return this.idleGate.mode;
+  }
+
+  /**
+   * Làn 2 (13/12/2026): panel báo đang cầm vật hay không (mỗi khung đã
+   * giao). Đang cầm → cổng rảnh không bao giờ giảm tần suất suy luận, kể
+   * cả khi mất tay giữa chừng (mốc buông/tracking-lost phải đúng giờ).
+   */
+  setActivityHint(holding: boolean): void {
+    this.idleGate.setHolding(holding, performance.now());
   }
 
   /** Nạp model. Trả về nguồn đã dùng ('local' | 'cdn') để UI ghi rõ. */
@@ -172,6 +193,8 @@ export class HandTrackingController {
     this.droppedFrames = 0;
     this.resolution = '640×480';
     resetHandPerfStats();
+    // Làn 2: phiên camera mới đo rảnh lại từ đầu (đầy đủ ít nhất 1 s).
+    this.idleGate.reset(performance.now());
     this.gate.reset();
     this.onTwoHandsGate = onTwoHandsGate ?? null;
     let degradedNotified = false;
@@ -253,6 +276,18 @@ export class HandTrackingController {
           this.rafId = requestAnimationFrame(loop);
           return;
         }
+        // Làn 2 (13/12/2026): rảnh bền (không tay ≥1 s / tay đứng yên
+        // ≥1,5 s, không đang cầm) thì bỏ khung này — model không chạy,
+        // panel không nhận khung (tư thế/mốc thời gian đã qua hết grace
+        // trước khi vào rảnh). Tay xuất hiện/di chuyển/chụm ở khung suy
+        // luận kế tiếp là cổng tự về đầy đủ (xem handPerf.ts). Đếm chung
+        // droppedFrames cho HUD dev như các kiểu bỏ khung khác.
+        if (!this.idleGate.shouldInfer(nowMs)) {
+          this.droppedFrames += 1;
+          updateHandPerfStats({ droppedFrames: this.droppedFrames });
+          this.rafId = requestAnimationFrame(loop);
+          return;
+        }
         try {
           const t0 = performance.now();
           const result = (
@@ -290,8 +325,16 @@ export class HandTrackingController {
               handedness: mirrorHandedness(label === 'Left' ? 'Left' : 'Right'),
             });
           }
+          // Làn 2: cổng rảnh học từ kết quả thật (tay/di chuyển/chụm).
+          this.idleGate.observe(
+            hands.map((h) => h.landmarks),
+            nowMs,
+          );
           onFrame(hands.length > 0 ? { hands, timestampMs: nowMs } : null);
         } catch {
+          // Detect lỗi coi như không tay cho cổng rảnh (lỗi lặp lại cũng
+          // được giảm tần suất sau 1 s thay vì quay hết tốc).
+          this.idleGate.observe([], nowMs);
           onFrame(null);
         }
       }
@@ -461,6 +504,7 @@ export class HandTrackingController {
     this.droppedFrames = 0;
     this.resolution = '640×480';
     resetHandPerfStats();
+    this.idleGate.reset();
     if (this.rafId) cancelAnimationFrame(this.rafId);
     this.rafId = 0;
     // Vòng 16 §6 (HAND-02): gỡ listener tạm dừng khi tab ẩn.

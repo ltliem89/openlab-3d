@@ -363,12 +363,21 @@ export function handAvatarSegmentLen(jointDistM: number): number {
     jointDistM - 2 * (HAND_JOINT_RADIUS_M + HAND_JOINT_GAP_M),
   );
 }
-/** Tốc độ tay tối đa (kẹp delta từng khung): X/Z 1,5 m/s (Vòng 48, từ 1,0),
- *  cao 0,6 m/s. Kèm sửa cơ chế kẹp→lọc (gốc kẹp là đích đã kẹp, không phải
- *  điểm đã lọc) nên tốc độ hiệu dụng nay bằng tốc độ kẹp, không còn bị
- *  nhân alpha ≈ 0,17 (KT-15-S-2). */
-export const HAND_MAX_SPEED_XZ_MPS = 1.5;
-export const HAND_MAX_SPEED_H_MPS = 0.6;
+/**
+ * Tốc độ tay tối đa (kẹp delta từng khung): X/Z 2,0 m/s, cao 1,0 m/s.
+ * Vòng 48: X/Z 1,0 → 1,5 kèm sửa cơ chế kẹp→lọc (gốc kẹp là đích đã
+ * kẹp, không phải điểm đã lọc) nên tốc độ hiệu dụng bằng tốc độ kẹp,
+ * không còn bị nhân alpha ≈ 0,17 (KT-15-S-2).
+ * 13/12/2026 (làn 1, đo harness verify-tay-zoom-quay-tocdo-20261213):
+ * X/Z 1,5 → 2,0, cao 0,6 → 1,0 — quẹt tay thật 2,0 m/s tay ảo tụt
+ * 21,5 cm (kẹp 1,5 là sàn tụt 15 cm + trễ lọc), nâng vật 0,15 m mất
+ * 333 ms đạt 90% vì kẹp cao 0,6 m/s. Kẹp vẫn chặn nhảy landmark
+ * (≤ 6,7 cm/khung ở 30 fps); jitter tay yên σ ~7 mm không chạm kẹp
+ * nên độ mượt lúc dừng không đổi. Guard cầm/buông không phụ thuộc
+ * kẹp này (pose/ratio + đồng hồ), lưới an toàn P0 không đổi.
+ */
+export const HAND_MAX_SPEED_XZ_MPS = 2.0;
+export const HAND_MAX_SPEED_H_MPS = 1.0;
 /** Grace mất tay giữa lúc cầm (ms) — quá thì tự buông nhẹ, không lơ lửng. */
 export const HAND_LOST_GRACE_MS = 300;
 /** Xác nhận buông: tỉ lệ pinch > 0,45 giữ liên tục 100 ms mới buông (chống buông nhầm do nhiễu). */
@@ -956,7 +965,7 @@ export function heldObjectBenchPoint(
 }
 
 /**
- * Kẹp delta tay từng khung theo tốc độ tối đa (X/Z 1,0 m/s, cao 0,6 m/s).
+ * Kẹp delta tay từng khung theo tốc độ tối đa (X/Z 2,0 m/s, cao 1,0 m/s — 13/12/2026 làn 1).
  * GĐ3: `speedScale` (mặc định 1) — cầm 2 tay (G9) truyền 0,5 để di chuyển
  * chậm + ổn định hơn (tay dẫn vẫn đi đúng hướng, chỉ đi chậm lại một nửa).
  */
@@ -983,6 +992,26 @@ export interface HandPointFilters {
   x: OneEuroFilter;
   z: OneEuroFilter;
   h: OneEuroFilter;
+}
+
+/**
+ * 13/12/2026 (làn 1 zoom/quay/tốc độ tay): bộ lọc điểm tay dùng chung một
+ * nguồn — panel tạo qua factory này thay vì tự ghi tham số, để harness
+ * verify-tay-zoom-quay-tocdo-20261213 đo đúng đường code thật (trước đây
+ * tham số nằm trong HandCameraPanel, script phải chép lại).
+ * Tham số 13/12/2026 (đo trước: bước X 0,15 m đạt 90% sau 233 ms, bước
+ * nhỏ 0,05 m đuôi lê 267 ms, Z 0,20 m 333 ms — lọc mở quá chậm khi tay
+ * đi nhanh vì β thấp + dCutoff 1 Hz làm dxHat dâng chậm): X/H minCutoff
+ * 1,0 Hz β 2,5 dCutoff 2,0 trần 6 Hz; Z minCutoff 0,8 Hz β 1,5 dCutoff
+ * 2,0 trần 5 Hz. minCutoff giữ thấp nên tay yên jitter vẫn σ ~2–3 mm;
+ * β/dCutoff cao mở lọc theo tốc độ tay thật (lọc thích ứng).
+ */
+export function makeHandPointFilters(): HandPointFilters {
+  return {
+    x: new OneEuroFilter(1.0, 2.5, 2.0, 6),
+    z: new OneEuroFilter(0.8, 1.5, 2.0, 5),
+    h: new OneEuroFilter(1.0, 2.5, 2.0, 6),
+  };
 }
 
 /** Kết quả một bước điểm tay (Vòng 48): `point` là điểm đã lọc (đầu ra cho
@@ -1945,19 +1974,34 @@ export class TwoHandGate {
 // ---------------------------------------------------------------------------
 // Phóng to khung nhìn 2 tay (G7 — lộ trình §2.2).
 // ---------------------------------------------------------------------------
-/** Span 2 lòng bàn tay đổi > 10% mới tính là bắt đầu phóng to/thu nhỏ. */
-export const HAND_ZOOM_SPAN_CHANGE = 0.1;
-/** Giữ hướng đổi span ≥ 200 ms mới vào zoom (chống zoom nhầm do nhiễu). */
-export const HAND_ZOOM_CONFIRM_MS = 200;
+/**
+ * Span 2 lòng bàn tay đổi > 7% mới tính là bắt đầu phóng to/thu nhỏ.
+ * 13/12/2026 (làn 1, đo harness verify-tay-zoom-quay-tocdo-20261213):
+ * 10% → 7% — jitter span σ ≈ 1,4% nên 7% vẫn ≈ 5σ (tay yên 0/20 vệt
+ * vào zoom rác), nhưng dang +30%/0,5 s vượt ngưỡng sớm hơn ~50 ms và
+ * dang chậm +8–12% không còn chết trong vùng chết như ngưỡng 10%.
+ */
+export const HAND_ZOOM_SPAN_CHANGE = 0.07;
+/**
+ * Giữ hướng đổi span ≥ 120 ms mới vào zoom (chống zoom nhầm do nhiễu).
+ * 13/12/2026 (làn 1): 200 → 120 ms — đo trước: trễ vào zoom 333–400 ms
+ * từ lúc bắt đầu dang (đồng hồ chỉ chạy sau khi span vượt ngưỡng, cộng
+ * 200 ms xác nhận); 120 ms vẫn ≥ 3 khung cùng hướng ở 30 fps, jitter
+ * đối xứng không giữ được tỉ lệ > 1,07 suốt 120 ms.
+ */
+export const HAND_ZOOM_CONFIRM_MS = 120;
 /** Kẹp hệ số zoom mỗi khung hình: ±6%/khung (≈ 5,7×/s ở 30 fps). 12/12/2026 (lệnh user 23:05 11/12, làn D): gấp đôi trần tốc độ zoom 2 tay (±3% → ±6%/khung); ánh xạ span 1:1 giữ nguyên nên nhiễu span không bị khuếch đại, nợ spanDebt trả nhanh gấp đôi qua kẹp mới. */
 export const HAND_ZOOM_FRAME_FACTOR_MIN = 0.94;
 export const HAND_ZOOM_FRAME_FACTOR_MAX = 1.06;
 /**
- * Trần nợ zoom (Vòng 50, cửa 3): phần zoom bị mất do chờ xác nhận 200 ms +
- * kẹp ±6%/khung được tích lũy và trả dần, nhưng không quá ±20% (nợ > 20%
- * là cử chỉ đã đổi hướng / nhiễu — phần thừa bỏ, không dồn thêm).
+ * Trần nợ zoom (Vòng 50, cửa 3): phần zoom bị mất do chờ xác nhận +
+ * kẹp ±6%/khung được tích lũy và trả dần, nhưng không quá ±35%.
+ * 13/12/2026 (làn 1): trần 20% → 35% — đo trước: dang +50%/0,5 s chỉ
+ * đạt +40% zoom (nợ bị cắt ở trần 20% trong lúc chờ xác nhận); trần
+ * 35% + xác nhận 120 ms đưa tổng zoom về sát quãng span 1:1, nợ vẫn
+ * HỦY khi đổi hướng thật nên không dồn zoom ngược ý.
  */
-export const HAND_ZOOM_DEBT_MAX = 1.2;
+export const HAND_ZOOM_DEBT_MAX = 1.35;
 /** Số khung liên tiếp không mở mới tính là rời zoom (Vòng 50, cửa 2 — tha nhỡ 1 khung). */
 export const HAND_ZOOM_POSE_GRACE_FRAMES = 2;
 
@@ -1979,8 +2023,8 @@ export interface TwoHandZoomUpdate {
   spanRatio: number;
   /**
    * Nợ zoom chưa trả (Vòng 50): hệ số nhân còn nợ do kẹp ±6%/khung hoặc do
-   * chờ xác nhận 200 ms — = 1 khi không nợ; > 1 = còn nợ phóng to,
-   * < 1 = còn nợ thu nhỏ; kẹp trong [1/1,2, 1,2]. Chỉ để test, panel không dùng.
+   * chờ xác nhận — = 1 khi không nợ; > 1 = còn nợ phóng to,
+   * < 1 = còn nợ thu nhỏ; kẹp trong [1/1,35, 1,35]. Chỉ để test, panel không dùng.
    */
   debt: number;
 }
@@ -1989,27 +2033,34 @@ export interface TwoHandZoomUpdate {
  * Tracker phóng to 2 tay (thuần, có trạng thái).
  *
  * - idle → intent khi thấy 2 tay cùng mở (G1); intent → zooming khi span
- *   đổi > 10% theo CÙNG MỘT hướng liên tục ≥ 200 ms; zooming → idle khi
+ *   đổi > 7% theo CÙNG MỘT hướng liên tục ≥ 120 ms (13/12/2026 làn 1:
+ *   10%/200 ms → 7%/120 ms theo đo harness); zooming → idle khi
  *   1 tay rời / 1 tay không còn mở 2 khung liên tiếp — zoom DỪNG tại mức
  *   hiện tại, không quay về mức cũ (lộ trình §3.3).
  * - Trong lúc zooming: factor = span khung này / span khung trước, kẹp
  *   ±6%/khung (mượt, không nhảy nấc).
- * - Span quay về gần mức bắt đầu (|tỉ lệ − 1| ≤ 10%) → đếm lại từ đầu;
+ * - Span quay về gần mức bắt đầu (|tỉ lệ − 1| ≤ 7%) → đếm lại từ đầu;
  *   đổi hướng giữa chừng → đếm lại từ span hiện tại.
  * - Không biết "đang cầm vật" — panel chỉ gọi update khi KHÔNG cầm
  *   (đang cầm thì tay thứ hai bị bỏ qua, luật tay đầu tiên thắng §3.4).
  * - Vòng 50 (cửa 2–3, NCKH #4 §3.2–§3.3): (a) hướng ý định bắt đầu CHƯA
  *   ĐẶT (intentDir = 0) và lấy từ hướng span đầu tiên — sửa bất đối xứng
  *   zoom-in (trước đây intentDir khởi tạo = 1 nên thu nhỏ trước bị đếm
- *   lại oan 1 lần); (b) phần zoom bị mất do chờ xác nhận 200 ms + kẹp
- *   ±6%/khung được TÍCH LŨY thành nợ spanDebt (trần ±20%) và trả dần qua
- *   kẹp — tay mở nhanh +20% trong 0,2 s vẫn đạt ~1,20× chứ không mất;
- *   nợ HỦY khi đổi hướng THẬT (1 khung nhảy ngược > 10% hoặc span quay
+ *   lại oan 1 lần); (b) phần zoom bị mất do chờ xác nhận + kẹp
+ *   ±6%/khung được TÍCH LŨY thành nợ spanDebt (trần ±35% từ 13/12/2026)
+ *   và trả dần qua kẹp;
+ *   nợ HỦY khi đổi hướng THẬT (1 khung nhảy ngược > 7% hoặc span quay
  *   về qua mốc bắt đầu — giữ yên/jitter không hủy) / tay rời / bắt đầu
  *   cầm (panel reset khi cầm);
  *   (c) tư thế mở nhỡ 1 khung (nhiễu phân loại) được tha — chỉ về idle
  *   sau 2 khung liên tiếp không mở; KHÔNG dùng vùng chết (jitter đối xứng
- *   nên nợ không tích lũy có hệ thống, nợ đã kẹp ±20% — xem doc V50 §5).
+ *   nên nợ không tích lũy có hệ thống, nợ đã kẹp ±35% — xem doc V50 §5).
+ * - 13/12/2026 (làn 1): span (đã bù phối cảnh) đi qua One Euro trên
+ *   log-span (minCutoff 3,0 Hz, β 8, trần 12 Hz) trước mọi tính toán —
+ *   đo trước: factor lúc giữ yên jitter σ 1,4–1,6%/khung (camera goal
+ *   "thở" dù tay yên); lọc thích ứng theo tốc độ dang nên ramp thật
+ *   gần như không trễ thêm, jitter bị nén. Nợ vẫn tính trên span đã
+ *   lọc nên tổng zoom vẫn hội tụ về quãng span 1:1 khi tay dừng.
  */
 export class TwoHandZoomTracker {
   private state: TwoHandZoomState = 'idle';
@@ -2019,6 +2070,7 @@ export class TwoHandZoomTracker {
   private lastSpan = 0;
   private spanDebt = 1;
   private poseMissFrames = 0;
+  private spanFilter = new OneEuroFilter(3.0, 8, 1.5, 12);
 
   get current(): TwoHandZoomState {
     return this.state;
@@ -2049,12 +2101,13 @@ export class TwoHandZoomTracker {
     // to do tay tiến/lùi. Chia span cho hệ số chiều sâu (panel tính từ
     // depthLogRatio) TRƯỚC mọi tính toán: spanAtIntent, lastSpan, tỉ lệ và
     // nợ spanDebt đều trên thang đã bù, nên đẩy/kéo thuần cho tỉ lệ ≈ 1
-    // (zoom không vào nhầm) còn dang tay thật vẫn > 1,10. Hệ số không hữu
-    // hạn / ≤ 0 → coi như 1 (không bù). depthSpanFactor = 1 → hành vi cũ
-    // từng chữ (caller cũ không truyền tham số thứ 4).
+    // (zoom không vào nhầm) còn dang tay thật vẫn vượt ngưỡng. Hệ số không
+    // hữu hạn / ≤ 0 → coi như 1 (không bù).
     const spanFactor =
       Number.isFinite(depthSpanFactor) && depthSpanFactor > 0 ? depthSpanFactor : 1;
-    const span = spanRaw / spanFactor;
+    // 13/12/2026 (làn 1): lọc One Euro trên log-span đã bù (xem doc class)
+    // — spanAtIntent/lastSpan/nợ đều trên thang đã lọc.
+    const span = Math.exp(this.spanFilter.filter(Math.log(spanRaw / spanFactor), nowMs));
     if (this.state === 'idle') {
       this.state = 'intent';
       this.intentSinceMs = nowMs;
@@ -2089,7 +2142,7 @@ export class TwoHandZoomTracker {
       this.lastSpan = span;
       if (nowMs - this.intentSinceMs >= HAND_ZOOM_CONFIRM_MS) {
         // Vòng 50 (cửa 3): phần span đã đổi trong lúc chờ xác nhận không
-        // bỏ nữa — thành nợ, trả dần qua kẹp ở nhánh zooming (trần ±20%).
+        // bỏ nữa — thành nợ, trả dần qua kẹp ở nhánh zooming (trần ±35%).
         this.state = 'zooming';
         this.spanDebt = clamp(
           span / this.spanAtIntent,
@@ -2113,7 +2166,7 @@ export class TwoHandZoomTracker {
     ) {
       // Vòng 50 (cửa 3): đổi hướng lúc đang zoom → HỦY nợ cũ (phần phóng
       // to đang nợ không còn đúng hướng nữa), đổi hướng, vẫn zooming.
-      // Chỉ hủy khi đổi hướng THẬT: 1 khung nhảy ngược > 10%, hoặc span
+      // Chỉ hủy khi đổi hướng THẬT: 1 khung nhảy ngược > 7%, hoặc span
       // đã quay về qua mốc bắt đầu (spanRatio qua 1) — tay giữ yên
       // (raw = 1) hay jitter nhỏ KHÔNG hủy (raw = 1 tính là hướng +1
       // nên thu nhỏ giữ yên từng bị hủy nợ oan sau 1 khung).
@@ -2144,6 +2197,7 @@ export class TwoHandZoomTracker {
     this.lastSpan = 0;
     this.spanDebt = 1;
     this.poseMissFrames = 0;
+    this.spanFilter.reset();
   }
 }
 
@@ -2816,18 +2870,29 @@ export class TwoHandRotateTracker {
  * đa số quẹo ngược (M5a < 80% đúng chiều) — 1 hằng số, không đổi cử chỉ.
  */
 export const HAND_VIEWPORT_ROTATE_SIGN = 1;
-/** Vùng chết P (thiết kế §2.3, G11): |P| < 0,05 → coi như 0 (không xoay). P₀ = 0 theo Q7 nên |P − P₀| = |P|. */
-export const HAND_VIEWPORT_ROTATE_DEADZONE = 0.05;
-/** Ngưỡng vào (thiết kế §2.3): |P| ≥ 0,12 giữ liên tục cùng dấu mới bắt đầu xoay. */
+/**
+ * Vùng chết P (thiết kế §2.3, G11): |P| < 0,04 → coi như 0 (không xoay).
+ * P₀ = 0 theo Q7 nên |P − P₀| = |P|. 13/12/2026 (làn 1): 0,05 → 0,04 —
+ * P đã lọc lúc tay yên σ ≈ 0,009 nên 0,04 vẫn ≈ 4,5σ (đo: lệch bẩm
+ * sinh +0,08 tay yên 0/20 vệt quay rác), mà lệch sâu nhỏ P = 0,16
+ * không còn bị vùng chết ăn mất 1/3 tín hiệu.
+ */
+export const HAND_VIEWPORT_ROTATE_DEADZONE = 0.04;
+/** Ngưỡng vào (thiết kế §2.3): |P| ≥ 0,12 giữ liên tục cùng dấu mới bắt đầu xoay. Giữ 0,12 (13/12/2026 làn 1): lệch P bẩm sinh khi chưa hiệu chuẩn hồ sơ tay tới ~0,08, hạ ngưỡng vào sẽ quay rác; vào nhanh hơn nhờ lọc P + xác nhận ngắn hơn, không nhờ hạ ngưỡng. */
 export const HAND_VIEWPORT_ROTATE_ENTER = 0.12;
 /** Ngưỡng ra — hysteresis 2:1 (thiết kế §2.3): |P| < 0,06 → dừng. */
 export const HAND_VIEWPORT_ROTATE_EXIT = 0.06;
-/** Xác nhận vào (thiết kế §2.3): giữ |signal| ≥ 0,12 cùng dấu ≥ 200 ms. */
-export const HAND_VIEWPORT_ROTATE_CONFIRM_MS = 200;
+/**
+ * Xác nhận vào (thiết kế §2.3): giữ |signal| ≥ 0,12 cùng dấu ≥ 130 ms.
+ * 13/12/2026 (làn 1): 200 → 130 ms — đo trước: P = 0,16 trễ 500 ms,
+ * P dâng thật 0→0,25/0,4 s trễ 567 ms mới có delta đầu (lọc P 1 Hz
+ * τ ≈ 159 ms + xác nhận 200 ms chồng nhau).
+ */
+export const HAND_VIEWPORT_ROTATE_CONFIRM_MS = 130;
 /** Xác nhận dừng (thiết kế §2.3): |signal| < 0,06 liên tục ≥ 100 ms → dừng. */
 export const HAND_VIEWPORT_ROTATE_STOP_MS = 100;
-/** Hệ số tốc độ (thiết kế §2.4): ω = 300°/s trên 1 đơn vị P (tính trên |signal| − vùng chết). 12/12/2026 (lệnh user 23:05 11/12, làn D): gấp đôi độ nhạy quay khung nhìn 2 tay (150 → 300); lọc One Euro trên P giữ nguyên nên nhiễu không tăng, damp camera λ=10 ở viewport làm mượt. */
-export const HAND_VIEWPORT_ROTATE_K_DEG_PER_S = 300;
+/** Hệ số tốc độ (thiết kế §2.4): ω = 330°/s trên 1 đơn vị P (tính trên |signal| − vùng chết). 12/12/2026 (lệnh user 23:05 11/12, làn D): gấp đôi độ nhạy quay khung nhìn 2 tay (150 → 300). 13/12/2026 (làn 1): 300 → 330 cùng vùng chết 0,04 — P = 0,16 (±5 cm) từ 32 → ~40°/s, P = 0,25 từ 59 → ~69°/s, trần 120°/s giữ nguyên. */
+export const HAND_VIEWPORT_ROTATE_K_DEG_PER_S = 330;
 /** Tốc độ tối đa (thiết kế §2.4, G12): 120°/s — tính theo dt THỰC
  *  (ở 15 fps là 8°/khung, không phải 4°/khung cố định — kẹp theo khung
  *  làm máy yếu xoay chậm một nửa). 12/12/2026 (làn D): gấp đôi trần
@@ -2940,15 +3005,16 @@ export interface TwoHandViewportRotateUpdate {
  *   (Q7 Phiên 15: "P₀ = 0 lúc vào intent, không dùng P lúc vào làm gốc").
  *   KHÔNG ghi P₀ = P lúc vào: P₀ đó sẽ đuổi theo lọc One Euro (lọc còn
  *   đang dâng sau bước nhảy) khiến tín hiệu không bao giờ giữ ≥ 0,12 đủ
- *   200 ms — tracker không bao giờ confirm (xem doc V51 §5 mục 1).
+ *   lâu — tracker không bao giờ confirm (xem doc V51 §5 mục 1).
  * - intent: |signal| < 0,12 → về idle (thiết kế §6.1: "0,12 chưa đủ
- *   200 ms mà rớt → về idle"); đổi dấu trong intent → reset bộ đếm về 0
- *   (không lật chiều giữa chừng); giữ |signal| ≥ 0,12 cùng dấu ≥ 200 ms
- *   → rotating.
- * - rotating: mỗi khung tính ω = 300 × (|signal| − 0,05), kẹp 120°/s theo
+ *   lâu mà rớt → về idle"); đổi dấu trong intent → reset bộ đếm về 0
+ *   (không lật chiều giữa chừng); giữ |signal| ≥ 0,12 cùng dấu ≥ 130 ms
+ *   (13/12/2026 làn 1: 200 → 130 ms) → rotating.
+ * - rotating: mỗi khung tính ω = 330 × (|signal| − 0,04), kẹp 120°/s theo
  *   dt thực; Δyaw = −SIGN × dấu(signal) × ω × dt; tích lũy yawAccumDeg,
  *   kẹp ±120°/phiên (phần vượt biên vứt, không dồn — như twist, khác nợ
- *   zoom). Đổi dấu P trong lúc rotating → DỪNG về idle ngay (không quay
+ *   zoom). Đổi dấu P trong lúc rotating → DỪNG về idle ngay + khóa tới
+ *   khi P về trung tính (13/12/2026 làn 1, flipLatched — không quay
  *   ngược — chống say), TRỪ khi đang ở biên: ở biên thì quay ngược lại
  *   bình thường, không cần về idle (E10 — ở biên khung nhìn đã đứng yên
  *   nên quay ngược không gây ngoặt đột ngột; hòa giải §2.5 với E10).
@@ -2961,9 +3027,13 @@ export interface TwoHandViewportRotateUpdate {
  *   về": góc giữ nguyên.
  * - 2 tay đều mất → idle ngay, không grace (E2). Khóa chéo (allowed=false)
  *   → idle ngay (zoom đã confirm trước).
- * - P đi qua One Euro RIÊNG (minCutoff 1,0 Hz, β = 0 — thiết kế §4.2) trên
- *   P ĐÃ TRỪ, không lọc từng d rồi mới trừ (G3 — lọc riêng từng d sẽ méo
- *   P khi 2 tay chuyển động với vận tốc khác nhau, đúng trường hợp đẩy/kéo).
+ * - P đi qua One Euro RIÊNG trên P ĐÃ TRỪ, không lọc từng d rồi mới trừ
+ *   (G3 — lọc riêng từng d sẽ méo P khi 2 tay chuyển động với vận tốc
+ *   khác nhau, đúng trường hợp đẩy/kéo). 13/12/2026 (làn 1): lọc thích
+ *   ứng theo tốc độ đẩy/kéo (minCutoff 1,6 Hz, β 1,2, dCutoff 1,5 Hz,
+ *   trần 5 Hz) thay cho 1,0 Hz β = 0 cố định — đo trước: lọc cố định
+ *   τ ≈ 159 ms làm P = 0,16 mất ~300 ms mới qua ngưỡng vào; β mở lọc
+ *   khi đẩy thật, tay yên cutoff ~1,9 Hz nên σ P đã lọc vẫn ≈ 0,009.
  * - KHÔNG có ramp-up/ramp-down riêng trong tracker (thiết kế §2.4 đề xuất):
  *   vòng camera-goal damp λ = 10 sẵn có của viewport đã làm mượt onset/
  *   offset; nếu tay thật thấy giật ở đầu/cuối thì bổ sung ramp ở vòng sau
@@ -2971,12 +3041,12 @@ export interface TwoHandViewportRotateUpdate {
  */
 export class TwoHandViewportRotateTracker {
   private state: TwoHandViewportRotateState = 'idle';
-  private pFilter = new OneEuroFilter(1.0, 0, 1.0, Infinity);
+  private pFilter = new OneEuroFilter(1.6, 1.2, 1.5, 5);
   private intentSinceMs = 0;
   // V56-fix (đòn 3): grace intent — intent sống qua 1 khung tụt (tín hiệu
   // < ENTER hoặc mất pose/trust thoáng qua); khung tụt thứ 2 liên tiếp mới
   // về idle. intentHeldMs = thời gian đã giữ ≥ ENTER tích lũy (đóng băng
-  // qua khung tụt, không đếm lại từ 0); confirm khi held ≥ 200 ms. Cùng lớp
+  // qua khung tụt, không đếm lại từ 0); confirm khi held ≥ CONFIRM_MS. Cùng lớp
   // sửa zoom đã có từ V50 (HAND_ZOOM_POSE_GRACE_FRAMES = 2).
   private intentMissFrames = 0;
   private intentHeldMs = 0;
@@ -2990,6 +3060,13 @@ export class TwoHandViewportRotateTracker {
   // V56-fix (P2-02): khóa sau dừng hẳn vì máy chậm — true từ lúc Panel
   // gọi latchSlowStop() tới khi thấy |P đã lọc| < EXIT (trung tính thật).
   private slowStopLatched = false;
+  // 13/12/2026 (làn 1): khóa sau dừng vì đổi dấu P — lọc P nhanh hơn +
+  // xác nhận 130 ms làm phiên chiều ngược vào lại trong ~250 ms (đo:
+  // 11,5° ngược chiều trong 400 ms đầu sau lật dấu), phá luật chống say
+  // "dừng trước, vào lại từ đầu". Khóa tới khi P về trung tính
+  // |signal| < EXIT mới cho vào intent lại (ratchet: về giữa rồi đẩy
+  // chiều kia). reset() thường không xóa khóa (cùng lý do slowStop).
+  private flipLatched = false;
 
   get current(): TwoHandViewportRotateState {
     return this.state;
@@ -3009,6 +3086,7 @@ export class TwoHandViewportRotateTracker {
       // E2: không còn tay = không còn tín hiệu — khóa dừng hẳn hết ý
       // nghĩa (phiên sau vào intent từ đầu như thường).
       this.slowStopLatched = false;
+      this.flipLatched = false;
       return { state: 'idle', deltaYawDeg: 0, dir: null, atEdge: false, signalAbs: 0 };
     }
     // Khóa chéo: zoom đã confirm trước → về idle, không được vào.
@@ -3034,7 +3112,7 @@ export class TwoHandViewportRotateTracker {
     // Tín hiệu = P đã lọc, KHÔNG trừ P₀ — Q7 chốt P₀ = 0 lúc vào intent
     // (không dùng P lúc vào làm gốc). Đặt P₀ = P lúc vào sẽ làm P₀ đuổi
     // theo lọc One Euro (lọc còn đang dâng sau bước nhảy) khiến tín hiệu
-    // không bao giờ giữ ≥ 0,12 đủ 200 ms — tracker không bao giờ confirm
+    // không bao giờ giữ ≥ 0,12 đủ lâu — tracker không bao giờ confirm
     // (đã kiểm chứng bằng harness: bước P 0 → 0,2 dao động idle↔intent
     // mãi). Xem doc V51 §5 mục 1.
     const pF = Number.isFinite(p) ? this.pFilter.filter(p, nowMs) : NaN;
@@ -3048,9 +3126,10 @@ export class TwoHandViewportRotateTracker {
       // ~230 ms khi máy còn chậm (góc luôn 0° nhưng đếm/HUD/event
       // churn mỗi chu kỳ). P NaN (mất tay) không mở khóa: phải thấy P
       // trung tính thật mới mở.
-      if (this.slowStopLatched) {
+      if (this.slowStopLatched || this.flipLatched) {
         if (Number.isFinite(signal) && signalAbs < HAND_VIEWPORT_ROTATE_EXIT) {
           this.slowStopLatched = false;
+          this.flipLatched = false;
         } else {
           return { state: 'idle', deltaYawDeg: 0, dir: null, atEdge: false, signalAbs };
         }
@@ -3076,10 +3155,9 @@ export class TwoHandViewportRotateTracker {
     if (this.state === 'intent') {
       // V56-fix (đòn 3): khung tốt = mở + trust + hữu hạn + |P| ≥ ENTER +
       // cùng dấu → held += dt (kẹp dt ≤ 100 ms như ω), confirm khi
-      // held ≥ 200 ms. Khung tụt (mất pose/trust thoáng qua hoặc |P| <
+      // held ≥ CONFIRM_MS. Khung tụt (mất pose/trust thoáng qua hoặc |P| <
       // ENTER) → miss += 1, held đóng băng; miss ≥ 2 liên tiếp → idle.
-      // Đổi dấu → held = 0, ở lại intent. Đồng hồ 200 ms / ENTER / EXIT
-      // không đổi — chỉ cách tích lũy thời gian giữ thay đổi.
+      // Đổi dấu → held = 0, ở lại intent.
       const goodFrame =
         bothOpen && trusted && Number.isFinite(pF) && signalAbs >= HAND_VIEWPORT_ROTATE_ENTER;
       if (!goodFrame) {
@@ -3160,7 +3238,10 @@ export class TwoHandViewportRotateTracker {
         this.stopSinceMs = 0;
       } else {
         // §2.5: không quay ngược ngay — dừng về idle, vào lại từ đầu.
+        // 13/12/2026 (làn 1): khóa flipLatched tới khi P về trung tính
+        // mới cho vào lại (xem khai báo field) — reset() không xóa khóa.
         this.reset();
+        this.flipLatched = true;
         return { state: 'idle', deltaYawDeg: 0, dir: null, atEdge: false, signalAbs };
       }
     }
@@ -3240,7 +3321,7 @@ export class TwoHandViewportRotateTracker {
 // Khóa chéo zoom ↔ xoay khung nhìn (Vòng 51, thiết kế §3.5 + NCKH G5).
 //
 // Hai cử chỉ cùng cổng vào (2 tay mở + không cầm vật) nên phải có luật khóa:
-// - Tracker nào CONFIRM trước (đủ 200 ms giữ hướng) thì khóa: tracker kia
+// - Tracker nào CONFIRM trước (đủ thời gian xác nhận giữ hướng) thì khóa: tracker kia
 //   bị reset về idle và không được vào lại cho tới khi cả 2 tay về trạng
 //   thái trung tính (cả 2 tín hiệu dưới ngưỡng ra, hoặc 1 tay rời khung
 //   rồi quay lại).
@@ -3250,12 +3331,13 @@ export class TwoHandViewportRotateTracker {
 //   ngang dù tín hiệu của nó mạnh hơn — phải đợi phiên hiện tại kết thúc hẳn.
 //
 // Lưu ý G5.1 (đã kiểm chứng bằng code thật, không tin mù thiết kế): đồng hồ
-// 200 ms của zoom KHÔNG chạy từ lúc 2 tay vừa mở — nó reset khi
-// |spanRatio − 1| ≤ 0,10 (TwoHandZoomTracker, nhánh intent), tức chạy từ
-// lúc span vượt ngưỡng; đồng hồ viewport-rotate cũng chạy từ lúc |signal|
-// vượt 0,12. Hai đồng hồ đối xứng nên luật "confirm trước thì khóa" là
-// công bằng, không thiên về zoom như NCKH lo ngại. Twist không tranh với
-// 2 cử chỉ này (pose chụm vs mở loại trừ nhau) nên không nằm trong arbiter.
+// xác nhận của zoom KHÔNG chạy từ lúc 2 tay vừa mở — nó reset khi
+// |spanRatio − 1| ≤ HAND_ZOOM_SPAN_CHANGE (TwoHandZoomTracker, nhánh
+// intent), tức chạy từ lúc span vượt ngưỡng; đồng hồ viewport-rotate
+// cũng chạy từ lúc |signal| vượt 0,12. 13/12/2026 (làn 1): zoom xác
+// nhận 120 ms, quay 130 ms — vẫn đối xứng, luật "confirm trước thì
+// khóa" + so độ mạnh giữ nguyên. Twist không tranh với 2 cử chỉ này
+// (pose chụm vs mở loại trừ nhau) nên không nằm trong arbiter.
 // ---------------------------------------------------------------------------
 
 export type TwoHandGestureLock = 'zoom' | 'viewport' | null;

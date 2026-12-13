@@ -204,7 +204,8 @@ console.log('4. applyGrabDelta (Vòng 26 §2.5)');
     return approx(t[0], 0.3) && approx(t[1], 0.05) && approx(t[2], 0.2);
   })());
   const d = clampHandDelta(0.5, 0.3, -0.4, 33);
-  check('kẹp tốc độ tay 33 ms (Vòng 48: XZ 1,5 m/s): |dx| ≤ 0,0495, |dy| ≤ 0,0198, |dz| ≤ 0,0495', Math.abs(d.dx) <= 0.0495 + 1e-9 && Math.abs(d.dy) <= 0.0198 + 1e-9 && Math.abs(d.dz) <= 0.0495 + 1e-9, `d=${JSON.stringify(d)}`);
+  // 13/12/2026 (lệnh user: tốc độ tay): kẹp XZ 2,0 m/s, cao 1,0 m/s → 33 ms: 0,066/0,033.
+  check('kẹp tốc độ tay 33 ms (13/12/2026: XZ 2,0 m/s): |dx| ≤ 0,066, |dy| ≤ 0,033, |dz| ≤ 0,066', Math.abs(d.dx) <= 0.066 + 1e-9 && Math.abs(d.dy) <= 0.033 + 1e-9 && Math.abs(d.dz) <= 0.066 + 1e-9, `d=${JSON.stringify(d)}`);
 }
 
 // --- 5. Phân loại ngón G2 vs G4 ----------------------------------------------

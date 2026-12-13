@@ -593,9 +593,12 @@ console.log('--- §1e: Nhiễu giữa đoạn hiệu chuẩn 2 điểm — đo l
   // V52 KHÔNG sửa lọc: panel vẫn tạo filterZ với minCutoff 0,5 Hz (không
   // có đường đổi minCutoff theo depthCal); t90 bước Z hiện tại ≤ 500 ms.
   const panelSrc = fs.readFileSync('src/components/hand-tracking/HandCameraPanel.tsx', 'utf8');
+  // 13/12/2026: lọc điểm tay chuyển về factory handMath (Z minCutoff 0,8);
+  // ứng viên setMinCutoffHz theo depthCal vẫn bác.
+  const hmSrc52 = fs.readFileSync('src/hand-tracking/handMath.ts', 'utf8');
   check(
-    panelSrc.includes('filterZ: new OneEuroFilter(0.5, 0.5, 1.0, 3)') && !panelSrc.includes('setMinCutoffHz'),
-    'V52 không sửa lọc: panel vẫn filterZ minCutoff 0,5 Hz, không có setMinCutoffHz (ứng viên đã bác)',
+    hmSrc52.includes('z: new OneEuroFilter(0.8, 1.5, 2.0, 5)') && panelSrc.includes('makeHandPointFilters()') && !panelSrc.includes('setMinCutoffHz'),
+    'Lọc Z ở factory handMath minCutoff 0,8 Hz, không có setMinCutoffHz (13/12/2026)',
   );
   const t90 = zStepT90(106, 150, 100, CAL, 0.5);
   check(t90 > 0 && t90 <= 500, 'Khóa hiện trạng: bước Z 2 điểm 0 → −0,4875 m, t90 ≤ 500 ms (khóa V48)', `t90=${t90} ms`);

@@ -646,7 +646,7 @@ console.log('--- §6: hồi quy GĐ1–GĐ4 (mẫu hành vi — toàn bộ suite
   check('GĐ2: không có landmark → cỡ tay NaN', Number.isNaN(handSizePx(null, 640, 480)));
   // GĐ3: cổng hiệu năng 2 tay + zoom.
   check('GĐ3: cổng 2 tay — trung vị GPU < 60 ms trong 5 s (V50 nới từ 40)', HAND_TWO_HANDS_GATE_MEDIAN_MS === 60);
-  check('GĐ3: zoom — span đổi > 10% giữ ≥ 200 ms', HAND_ZOOM_SPAN_CHANGE === 0.1 && HAND_ZOOM_CONFIRM_MS === 200);
+  check('GĐ3: zoom — span đổi > 7% giữ ≥ 120 ms (13/12/2026 làn 1: 10%/200 ms → 7%/120 ms)', HAND_ZOOM_SPAN_CHANGE === 0.07 && HAND_ZOOM_CONFIRM_MS === 120);
   check('GĐ3: span giữa 2 tay (0,0)–(0,3; 0,4) = 0,5', spanBetweenLm9(lm(0, 0), lm(0.3, 0.4)) === 0.5);
   // GĐ4: nấc degrade + nấc cuối máy yếu.
   const samples = (v: number) => Array(30).fill(v);

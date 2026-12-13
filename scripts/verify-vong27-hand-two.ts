@@ -11,7 +11,7 @@
  *   bật (phải < 60, chặt); < 30 mẫu → không bật; median NaN → không bật;
  *   median < 60 ms duy trì 5 s → bật; bật rồi thì giữ (latched); hạ cấp
  *   CPU → tắt + đếm lại; nhảy cỡ giữa chừng → đếm lại từ đầu.
- * - Zoom 2 tay: 2 tay mở + span đổi > 10% giữ ≥ 200 ms → zooming; đổi
+ * - Zoom 2 tay: 2 tay mở + span đổi > 7% giữ ≥ 120 ms (13/12/2026 làn 1) → zooming; đổi
  *   đúng 10% thì chưa đủ; đổi hướng giữa chừng → đếm lại; hệ số mỗi khung
  *   kẹp ±3%; 1 tay rời → idle (zoom dừng tại mức hiện tại, không quay về);
  *   thu nhỏ (span giảm) → factor < 1.
@@ -172,35 +172,36 @@ console.log('2. TwoHandGate (median < 60 ms trong 5 s mới bật 2 tay)');
 }
 
 // --- 3. Zoom 2 tay -----------------------------------------------------------
-console.log('3. TwoHandZoomTracker (G7: xòe 2 tay, span đổi > 10% giữ ≥ 200 ms)');
+console.log('3. TwoHandZoomTracker (G7: xòe 2 tay, span đổi > 7% giữ ≥ 120 ms (13/12/2026 làn 1))');
 {
   check('span lm9–lm9: 2 tay cách 0,2 (chuẩn hoá)', approx(spanBetweenLm9({ x: 0.4, y: 0.5, z: 0 }, { x: 0.6, y: 0.5, z: 0 }), 0.2));
   check('span không phụ thuộc chiều dọc (cùng y)', approx(spanBetweenLm9({ x: 0.4, y: 0.3, z: 0 }, { x: 0.4, y: 0.7, z: 0 }), 0.4));
   const z = new TwoHandZoomTracker();
   check('1 tay (không đủ 2 tay mở) → idle', z.update(0.2, false, T0).state === 'idle');
   check('2 tay mở → intent', z.update(0.2, true, T0 + 100).state === 'intent');
+  // 13/12/2026 (làn 1): ngưỡng 10%/200 ms → 7%/120 ms + lọc log-span.
   check(
-    'span đổi đúng 10% → chưa đủ (phải > 10%)',
-    z.update(0.22, true, T0 + 200).state === 'intent' &&
-      z.update(0.22, true, T0 + 400).state === 'intent',
+    'span đổi 5% (< ngưỡng 7%) giữ lâu → vẫn intent, không zoom',
+    z.update(0.21, true, T0 + 200).state === 'intent' &&
+      z.update(0.21, true, T0 + 600).state === 'intent',
   );
   check(
-    'span đổi 15% giữ 100 ms → vẫn intent (chưa đủ 200 ms)',
-    z.update(0.23, true, T0 + 500).state === 'intent',
+    'span đổi 15% vừa vượt ngưỡng → vẫn intent (chưa đủ 120 ms)',
+    z.update(0.23, true, T0 + 700).state === 'intent',
   );
   check(
-    'span đổi 15% giữ ≥ 200 ms → zooming',
-    z.update(0.24, true, T0 + 700).state === 'zooming',
+    'span đổi 15% giữ ≥ 120 ms → zooming',
+    z.update(0.24, true, T0 + 900).state === 'zooming',
   );
-  const f = z.update(0.25, true, T0 + 800);
+  const f = z.update(0.25, true, T0 + 1000);
   check('đang zoom: factor = span mới / span cũ, kẹp ±6%/khung (12/12/2026 làn D: gấp đôi trần tốc độ zoom)', f.state === 'zooming' && approx(f.factor, HAND_ZOOM_FRAME_FACTOR_MAX), `factor=${f.factor}`);
-  const f2 = z.update(0.2, true, T0 + 900);
+  const f2 = z.update(0.2, true, T0 + 1100);
   check('span giảm mạnh 1 khung → factor kẹp ở −6%/khung (không nhảy nấc)', f2.state === 'zooming' && approx(f2.factor, HAND_ZOOM_FRAME_FACTOR_MIN), `factor=${f2.factor}`);
   // Vòng 50 (cửa 2): 1 tay rời / tư thế nhỡ 1 khung → vẫn zooming (grace);
   // rời 2 khung liên tiếp mới idle, factor 1 (zoom dừng, không quay về mức cũ).
   check('1 tay rời 1 khung → vẫn zooming (grace); rời 2 khung → idle, factor 1', (() => {
-    const r1 = z.update(0.2, false, T0 + 1000);
-    const r2 = z.update(0.2, false, T0 + 1100);
+    const r1 = z.update(0.2, false, T0 + 1200);
+    const r2 = z.update(0.2, false, T0 + 1300);
     return r1.state === 'zooming' && r1.factor === 1 && r2.state === 'idle' && r2.factor === 1;
   })());
   // Thu nhỏ: span giảm liên tục (đổi hướng lần đầu → đếm lại từ span mới).
@@ -208,7 +209,7 @@ console.log('3. TwoHandZoomTracker (G7: xòe 2 tay, span đổi > 10% giữ ≥ 
   z2.update(0.3, true, T0);
   z2.update(0.26, true, T0 + 100);
   const shrink = z2.update(0.23, true, T0 + 300);
-  check('span giảm > 10% giữ ≥ 200 ms → zooming thu nhỏ', shrink.state === 'zooming');
+  check('span giảm > 7% giữ ≥ 120 ms → zooming thu nhỏ (13/12/2026 làn 1)', shrink.state === 'zooming');
   const shrinkF = z2.update(0.225, true, T0 + 400);
   check('đang thu nhỏ: factor < 1 (kẹp ≥ −6%/khung)', shrinkF.state === 'zooming' && shrinkF.factor < 1 && shrinkF.factor >= HAND_ZOOM_FRAME_FACTOR_MIN, `factor=${shrinkF.factor}`);
   // Đổi hướng giữa chừng → đếm lại.
@@ -228,7 +229,7 @@ console.log('3. TwoHandZoomTracker (G7: xòe 2 tay, span đổi > 10% giữ ≥ 
     z4.reset();
     return z4.current === 'idle';
   })());
-  check('hằng số zoom đúng lộ trình (10%, 200 ms, ±6%/khung từ 12/12/2026 làn D, nợ ±20%)', HAND_ZOOM_SPAN_CHANGE === 0.1 && HAND_ZOOM_CONFIRM_MS === 200 && HAND_ZOOM_FRAME_FACTOR_MIN === 0.94 && HAND_ZOOM_FRAME_FACTOR_MAX === 1.06 && HAND_ZOOM_DEBT_MAX === 1.2);
+  check('hằng số zoom đúng lộ trình (7%, 120 ms, ±6%/khung từ 12/12/2026 làn D, nợ ±35% — 13/12/2026 làn 1)', HAND_ZOOM_SPAN_CHANGE === 0.07 && HAND_ZOOM_CONFIRM_MS === 120 && HAND_ZOOM_FRAME_FACTOR_MIN === 0.94 && HAND_ZOOM_FRAME_FACTOR_MAX === 1.06 && HAND_ZOOM_DEBT_MAX === 1.35);
 }
 
 // --- 4. Cầm 2 tay -------------------------------------------------------------
@@ -354,12 +355,13 @@ console.log('4. TwoHandGrabTracker (G9: 1 nắm neo + 1 chụm dẫn)');
 console.log('5. clampHandDelta speedScale (G9: tay dẫn chậm 0,5×)');
 {
   const single = clampHandDelta(0.2, 0.1, 0.2, 100);
-  check('cầm 1 tay: dx kẹp 1,5 m/s × 0,1 s = 0,15 m (Vòng 48)', approx(single.dx, 0.15) && approx(single.dz, 0.15));
-  check('cầm 1 tay: dy kẹp 0,6 m/s × 0,1 s = 0,06 m', approx(single.dy, 0.06));
+  // 13/12/2026 (lệnh user: tốc độ tay): kẹp XZ 1,5→2,0 m/s, cao 0,6→1,0 m/s.
+  check('cầm 1 tay: dx kẹp 2,0 m/s × 0,1 s = 0,20 m (13/12/2026)', approx(single.dx, 0.2) && approx(single.dz, 0.2));
+  check('cầm 1 tay: dy kẹp 1,0 m/s × 0,1 s = 0,10 m (13/12/2026)', approx(single.dy, 0.1));
   const two = clampHandDelta(0.2, 0.1, 0.2, 100, 0.5);
-  check('cầm 2 tay: dx/dz kẹp một nửa = 0,075 m (Vòng 48)', approx(two.dx, 0.075) && approx(two.dz, 0.075));
-  check('cầm 2 tay: dy kẹp một nửa = 0,03 m', approx(two.dy, 0.03));
-  check('không truyền speedScale = mặc định 1 (cầm 1 tay)', approx(clampHandDelta(0.2, 0.1, 0.2, 100).dx, 0.15));
+  check('cầm 2 tay: dx/dz kẹp một nửa = 0,10 m (13/12/2026)', approx(two.dx, 0.1) && approx(two.dz, 0.1));
+  check('cầm 2 tay: dy kẹp một nửa = 0,05 m (13/12/2026)', approx(two.dy, 0.05));
+  check('không truyền speedScale = mặc định 1 (cầm 1 tay)', approx(clampHandDelta(0.2, 0.1, 0.2, 100).dx, 0.2));
 }
 
 // --- 6. Dây nối: controller ---------------------------------------------------

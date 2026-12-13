@@ -103,11 +103,11 @@ console.log('--- §0: Neo hằng số xoay/cổng/kệ (đọc từ code thật)
 {
   check(HAND_VIEWPORT_ROTATE_ENTER === 0.12, 'ENTER = 0,12');
   check(HAND_VIEWPORT_ROTATE_EXIT === 0.06, 'EXIT = 0,06');
-  check(HAND_VIEWPORT_ROTATE_CONFIRM_MS === 200, 'CONFIRM_MS = 200 ms');
+  check(HAND_VIEWPORT_ROTATE_CONFIRM_MS === 130, 'CONFIRM_MS = 130 ms (13/12/2026 làn 1)');
   check(HAND_VIEWPORT_ROTATE_SLOW_MEDIAN_MS === 50, 'Kill-switch G12 = 50 ms');
   check(HAND_TWO_HANDS_GATE_MEDIAN_MS === 60, 'Cổng 2 tay = 60 ms');
-  check(HAND_ZOOM_SPAN_CHANGE === 0.1, 'Ngưỡng vào zoom = span đổi 10%');
-  check(HAND_ZOOM_CONFIRM_MS === 200, 'Zoom confirm = 200 ms');
+  check(HAND_ZOOM_SPAN_CHANGE === 0.07, 'Ngưỡng vào zoom = span đổi 7% (13/12/2026 làn 1)');
+  check(HAND_ZOOM_CONFIRM_MS === 120, 'Zoom confirm = 120 ms (13/12/2026 làn 1)');
   check(HAND_ZOOM_POSE_GRACE_FRAMES === 2, 'Zoom grace = 2 khung');
   check(SHELF_WIN_MARGIN_M === 0.05, 'Luật hơn-hẳn kệ = 0,05 m');
   check(SHELF_Z_M === -0.45 && SHELF_Y_M === 0.138, 'Mặt kệ Z = −0,450 m, Y = 0,138 m');

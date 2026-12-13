@@ -244,16 +244,18 @@ console.log('--- §1: Harness đầu-cuối qua chuỗi thật (KT-15-S-1/S-2) -
   const rawRamp = rampSeq(2.0, 30, 33);
   const oldRamp = runOld(rawRamp, 33, mkFilters48());
   const vOld = (oldRamp[24].x - oldRamp[14].x) / (10 * 33 / 1000);
+  // 13/12/2026: kẹp XZ nâng 1,5→2,0 m/s nên cơ chế cũ cũng nhanh hơn
+  // (~0,76 m/s) nhưng vẫn chậm hơn hẳn cơ chế mới (≥1,4 m/s ở §1d).
   check(
-    vOld < 0.6,
-    'Đối chứng KT-15-S-2: cơ chế cũ (kẹp theo điểm đã lọc) chỉ đạt ~0,51 m/s dù kẹp đã 1,5 m/s',
+    vOld < 0.85,
+    'Đối chứng KT-15-S-2: cơ chế cũ (kẹp theo điểm đã lọc) chỉ đạt ~0,76 m/s dù kẹp đã 2,0 m/s (13/12/2026)',
     `v=${vOld.toFixed(3)} m/s`,
   );
   const oldZ = runOld(stepSeq('z', -0.4), 33, mkFilters48());
   const tOldZ = t90(oldZ, 'z', -0.4, 33);
   check(
-    tOldZ === -1 || tOldZ > 1000,
-    'Đối chứng KT-15-S-2: cơ chế cũ bước nhảy Z 0 → −0,40 m chưa tới 90% sau 1 s',
+    tOldZ === -1 || tOldZ > 800,
+    'Đối chứng KT-15-S-2: cơ chế cũ bước nhảy Z 0 → −0,40 m t90 > 800 ms (13/12/2026, cơ chế mới ≤500 ms)',
     `t90=${tOldZ} ms`,
   );
 
@@ -343,8 +345,8 @@ console.log('--- §1: Harness đầu-cuối qua chuỗi thật (KT-15-S-1/S-2) -
 
 console.log('--- §2: Hằng số + nối dây tĩnh ---');
 {
-  check(HAND_MAX_SPEED_XZ_MPS === 1.5, 'Kẹp tốc độ X/Z = 1,5 m/s (từ 1,0)', `=${HAND_MAX_SPEED_XZ_MPS}`);
-  check(HAND_MAX_SPEED_H_MPS === 0.6, 'Kẹp tốc độ cao giữ 0,6 m/s', `=${HAND_MAX_SPEED_H_MPS}`);
+  check(HAND_MAX_SPEED_XZ_MPS === 2.0, 'Kẹp tốc độ X/Z = 2,0 m/s (13/12/2026, từ 1,5)', `=${HAND_MAX_SPEED_XZ_MPS}`);
+  check(HAND_MAX_SPEED_H_MPS === 1.0, 'Kẹp tốc độ cao = 1,0 m/s (13/12/2026, từ 0,6)', `=${HAND_MAX_SPEED_H_MPS}`);
   check(HAND_COMMIT_INTERVAL_MS === 50, 'Nhịp commit = 50 ms (từ 100 ms)', `=${HAND_COMMIT_INTERVAL_MS}`);
   const hm = fs.readFileSync('src/hand-tracking/handMath.ts', 'utf8');
   check(
@@ -360,17 +362,18 @@ console.log('--- §2: Hằng số + nối dây tĩnh ---');
     'stepHandPoint: chữ ký mới trả HandPointStep',
   );
   const panel = fs.readFileSync('src/components/hand-tracking/HandCameraPanel.tsx', 'utf8');
+  // 13/12/2026: lọc điểm tay về factory makeHandPointFilters() trong handMath.
   check(
-    panel.includes('filterX: new OneEuroFilter(1.0, 1.0, 1.0, 4)'),
-    'Panel: filterX β = 1,0 + trần 4 Hz',
+    hm.includes('x: new OneEuroFilter(1.0, 2.5, 2.0, 6)') && panel.includes('makeHandPointFilters()'),
+    'Factory handMath: filter X β = 2,5 + trần 6 Hz (13/12/2026)',
   );
   check(
-    panel.includes('filterZ: new OneEuroFilter(0.5, 0.5, 1.0, 3)'),
-    'Panel: filterZ β = 0,5 + trần 3 Hz',
+    hm.includes('z: new OneEuroFilter(0.8, 1.5, 2.0, 5)'),
+    'Factory handMath: filter Z β = 1,5 + trần 5 Hz (13/12/2026)',
   );
   check(
-    panel.includes('filterH: new OneEuroFilter(1.0, 1.0, 1.0, 4)'),
-    'Panel: filterH β = 1,0 + trần 4 Hz',
+    hm.includes('h: new OneEuroFilter(1.0, 2.5, 2.0, 6)'),
+    'Factory handMath: filter H β = 2,5 + trần 6 Hz (13/12/2026)',
   );
   check(
     panel.includes('lastClamped: BenchPoint | null'),
@@ -415,12 +418,12 @@ console.log('--- §2: Hằng số + nối dây tĩnh ---');
   const v26Src = fs.readFileSync('scripts/verify-vong26-hand-depth.ts', 'utf8');
   const v27Src = fs.readFileSync('scripts/verify-vong27-hand-two.ts', 'utf8');
   check(
-    v26Src.includes('|dx| ≤ 0,0495') && v26Src.includes('0.0495 + 1e-9'),
-    'V26:206 khóa kẹp mới 1,5 m/s × 33 ms = 0,0495 (từ 0,033)',
+    v26Src.includes('|dx| ≤ 0,066') && v26Src.includes('0.066 + 1e-9'),
+    'V26 khóa kẹp 2,0 m/s × 33 ms = 0,066 (13/12/2026)',
   );
   check(
-    v27Src.includes('1,5 m/s × 0,1 s = 0,15 m') && v27Src.includes('0,075 m'),
-    'V27 §5 khóa kẹp mới 1,5 m/s (đơn 0,15 m / đôi 0,075 m)',
+    v27Src.includes('2,0 m/s × 0,1 s = 0,20 m') && v27Src.includes('0,10 m'),
+    'V27 §5 khóa kẹp 2,0 m/s (đơn 0,20 m / đôi 0,10 m, 13/12/2026)',
   );
   const v32Src = fs.readFileSync('scripts/verify-vong32-rotate-race.ts', 'utf8');
   const v33Src = fs.readFileSync('scripts/verify-vong33-a2-shelf.ts', 'utf8');

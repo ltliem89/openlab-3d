@@ -298,15 +298,15 @@ console.log('--- §1b: Tracker viewport — ngưỡng / xác nhận / dừng / k
   check(
     HAND_VIEWPORT_ROTATE_ENTER === 0.12 &&
       HAND_VIEWPORT_ROTATE_EXIT === 0.06 &&
-      HAND_VIEWPORT_ROTATE_CONFIRM_MS === 200 &&
+      HAND_VIEWPORT_ROTATE_CONFIRM_MS === 130 &&
       HAND_VIEWPORT_ROTATE_STOP_MS === 100 &&
-      HAND_VIEWPORT_ROTATE_DEADZONE === 0.05 &&
-      HAND_VIEWPORT_ROTATE_K_DEG_PER_S === 300 &&
+      HAND_VIEWPORT_ROTATE_DEADZONE === 0.04 &&
+      HAND_VIEWPORT_ROTATE_K_DEG_PER_S === 330 &&
       HAND_VIEWPORT_ROTATE_MAX_DEG_PER_S === 120 &&
       HAND_VIEWPORT_ROTATE_MAX_DEG === 120 &&
       HAND_VIEWPORT_ROTATE_SLOW_MEDIAN_MS === 50 &&
       HAND_VIEWPORT_ROTATE_SIGN === 1,
-    'Hằng số V51: vào 0,12 / ra 0,06 / xác nhận 200 ms / dừng 100 ms / chết 0,05 / k 300 / tối đa 120°/s (12/12/2026 làn D: gấp đôi tốc độ quay) / kẹp ±120° / chậm 50 ms / SIGN +1',
+    'Hằng số V51: vào 0,12 / ra 0,06 / xác nhận 130 ms / dừng 100 ms / chết 0,04 / k 330 / tối đa 120°/s (12/12/2026 làn D gấp đôi; 13/12/2026 làn 1: xác nhận 200→130, chết 0,05→0,04, k 300→330) / kẹp ±120° / chậm 50 ms / SIGN +1',
   );
   const rest = runViewportTrial(Array(30).fill(0.02));
   check(!rest.entered && rest.last.state === 'idle', 'Tay yên (P = 0,02) → vẫn idle, không vào intent (ngưỡng vào 0,12)');
@@ -328,9 +328,9 @@ console.log('--- §1b: Tracker viewport — ngưỡng / xác nhận / dừng / k
   check(
     right.firstIntentFrame >= 0 &&
       right.firstRotatingFrame > right.firstIntentFrame &&
-      right.firstRotatingFrame - right.firstIntentFrame >= 6 &&
-      right.firstRotatingFrame - right.firstIntentFrame <= 9,
-    'Xác nhận 200 ms: rotating sau intent 6–9 khung (200 ms / 33 ms ≈ 6 khung, + lọc)',
+      right.firstRotatingFrame - right.firstIntentFrame >= 3 &&
+      right.firstRotatingFrame - right.firstIntentFrame <= 6,
+    'Xác nhận 130 ms: rotating sau intent 3–6 khung (130 ms / 33 ms ≈ 4 khung, + lọc; 13/12/2026 làn 1)',
     `intent@${right.firstIntentFrame} rotating@${right.firstRotatingFrame}`,
   );
   // Hồi quy Q7 (deadlock): tín hiệu = P đã lọc (P₀ = 0), KHÔNG phải P − P₀
@@ -980,8 +980,8 @@ console.log('--- §2: Hằng số + nối dây tĩnh ---');
     hm.includes('HAND_VIEWPORT_ROTATE_ENTER = 0.12') &&
       hm.includes('HAND_VIEWPORT_ROTATE_MAX_DEG = 120') &&
       hm.includes('HAND_VIEWPORT_ROTATE_SIGN = 1') &&
-      hm.includes('HAND_VIEWPORT_ROTATE_K_DEG_PER_S = 300'),
-    'handMath: hằng số viewport (vào 0,12, kẹp ±120°, SIGN +1, k 300 từ 12/12/2026)',
+      hm.includes('HAND_VIEWPORT_ROTATE_K_DEG_PER_S = 330'),
+    'handMath: hằng số viewport (vào 0,12, kẹp ±120°, SIGN +1, k 330 từ 13/12/2026 làn 1)',
   );
   check(
     hm.includes('HAND_ROTATE_MAX_DEG_PER_FRAME = 5') &&

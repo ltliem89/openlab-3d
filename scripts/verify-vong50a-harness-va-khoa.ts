@@ -184,7 +184,7 @@ console.log('--- §1c: Tracker — nợ zoom, hướng ý định, grace, hủy 
     const r = z.update(0.24, true, T0 + f * FRAME_MS);
     if (r.state === 'zooming' && !trans) trans = r;
   }
-  check(trans !== null && approx(trans.debt, 1.2), 'Mở nhanh: lúc vào zooming, nợ = 1,20 (phần +20% lúc chờ xác nhận không mất)', trans ? `debt=${trans.debt}` : 'không vào zooming');
+  check(trans !== null && approx(trans.debt, 1.2, 0.01), 'Mở nhanh: lúc vào zooming, nợ ≈ 1,20 (phần +20% lúc chờ xác nhận không mất; 13/12/2026 lọc log-span trễ nhẹ nên nợ 1,195)', trans ? `debt=${trans.debt}` : 'không vào zooming');
   let product = 1;
   let debtEnd = 1;
   {
@@ -209,8 +209,8 @@ console.log('--- §1c: Tracker — nợ zoom, hướng ý định, grace, hủy 
   zShrink.update(0.27, true, T0 + 100);
   const shrinkTrans = zShrink.update(0.26, true, T0 + 300);
   check(
-    shrinkTrans.state === 'zooming' && approx(shrinkTrans.debt, 0.26 / 0.3, 1e-9),
-    'Thu nhỏ trước: vào zooming cùng nhịp với mở (300 ms) + nợ = 0,26/0,30 (đủ phần thu đã làm)',
+    shrinkTrans.state === 'zooming' && approx(shrinkTrans.debt, 0.26 / 0.3, 0.01),
+    'Thu nhỏ trước: vào zooming cùng nhịp với mở (300 ms) + nợ ≈ 0,26/0,30 (đủ phần thu đã làm; 13/12/2026 lọc log-span)',
     `state=${shrinkTrans.state} debt=${shrinkTrans.debt.toFixed(4)}`,
   );
   const zOpen = new TwoHandZoomTracker();
@@ -222,14 +222,15 @@ console.log('--- §1c: Tracker — nợ zoom, hướng ý định, grace, hủy 
     'Đối xứng: mở trước và thu trước cùng vào zooming ở khung 300 ms (không còn bất đối xứng zoom-in)',
   );
   // Đổi hướng ngay sau khi vào zooming (nợ còn 1,2) → hủy nợ, vẫn zooming.
+  // 13/12/2026 (làn 1): ngưỡng 7%/120 ms vào zooming sớm hơn — chuỗi
+  // rút gọn để flipTrans vẫn là khung vào zooming còn nợ ≈ 1,2.
   const zFlip = new TwoHandZoomTracker();
   zFlip.update(0.2, true, T0);
-  zFlip.update(0.22, true, T0 + 200);
-  zFlip.update(0.22, true, T0 + 400);
-  zFlip.update(0.23, true, T0 + 500);
-  const flipTrans = zFlip.update(0.24, true, T0 + 700);
-  check(flipTrans.state === 'zooming' && approx(flipTrans.debt, 1.2), 'Chuẩn bị lật hướng: vào zooming với nợ 1,2', `debt=${flipTrans.debt}`);
-  const flip = zFlip.update(0.2, true, T0 + 800);
+  zFlip.update(0.21, true, T0 + 100);
+  zFlip.update(0.24, true, T0 + 200);
+  const flipTrans = zFlip.update(0.24, true, T0 + 400);
+  check(flipTrans.state === 'zooming' && approx(flipTrans.debt, 1.2, 0.02), 'Chuẩn bị lật hướng: vào zooming với nợ ≈ 1,2', `debt=${flipTrans.debt}`);
+  const flip = zFlip.update(0.2, true, T0 + 500);
   check(
     flip.state === 'zooming' && approx(flip.factor, HAND_ZOOM_FRAME_FACTOR_MIN) && flip.debt < 1,
     'Đổi hướng lúc đang zoom → HỦY nợ cũ (factor kẹp −3%, nợ < 1, vẫn zooming)',
@@ -307,7 +308,7 @@ console.log('--- §1c: Tracker — nợ zoom, hướng ý định, grace, hủy 
     }
   }
   check(maxDebtDev < 1e-9 && jitProduct > 0.98 && jitProduct < 1.02, 'Không vùng chết: jitter ±1% đối xứng 30 khung không tích nợ (debt ≡ 1)', `max|debt−1|=${maxDebtDev.toExponential(1)} product=${jitProduct.toFixed(4)}`);
-  check(HAND_ZOOM_POSE_GRACE_FRAMES === 2 && HAND_ZOOM_DEBT_MAX === 1.2, 'Hằng số V50: grace 2 khung, trần nợ 1,2');
+  check(HAND_ZOOM_POSE_GRACE_FRAMES === 2 && HAND_ZOOM_DEBT_MAX === 1.35, 'Hằng số V50: grace 2 khung, trần nợ 1,35 (13/12/2026 làn 1: 1,2 → 1,35)');
 }
 
 console.log('--- §1d: M4 harness — 10 thử mở + 10 thử đóng ---');
@@ -402,7 +403,7 @@ console.log('--- §2: Hằng số + nối dây tĩnh ---');
 {
   const hm = fs.readFileSync('src/hand-tracking/handMath.ts', 'utf8');
   check(hm.includes('trung vị inference GPU < 60 ms'), 'handMath: comment cổng ghi < 60 ms (V50 nới từ 40)');
-  check(hm.includes('HAND_ZOOM_DEBT_MAX = 1.2'), 'handMath: HAND_ZOOM_DEBT_MAX = 1,2 (trần nợ zoom)');
+  check(hm.includes('HAND_ZOOM_DEBT_MAX = 1.35'), 'handMath: HAND_ZOOM_DEBT_MAX = 1,35 (trần nợ zoom, 13/12/2026 làn 1)');
   check(hm.includes('HAND_ZOOM_POSE_GRACE_FRAMES = 2'), 'handMath: HAND_ZOOM_POSE_GRACE_FRAMES = 2');
   check(hm.includes('export function isZoomOpenPose'), 'handMath: isZoomOpenPose tồn tại');
   const ctrl = fs.readFileSync('src/hand-tracking/HandTrackingController.ts', 'utf8');
@@ -445,7 +446,7 @@ console.log('--- §2: Hằng số + nối dây tĩnh ---');
   const v27 = fs.readFileSync('scripts/verify-vong27-hand-two.ts', 'utf8');
   check(v27.includes('median đúng 60 ms') && v27.includes('median 59 ms'), 'V27 §2 đã nới cổng 40 → 60 ms (giá trị + tên check)');
   check(v27.includes('1 tay rời 1 khung → vẫn zooming (grace)'), 'V27 §3 đã đổi check "1 tay rời" sang grace 2 khung');
-  check(v27.includes('HAND_ZOOM_DEBT_MAX === 1.2'), 'V27 §3 khóa hằng số nợ HAND_ZOOM_DEBT_MAX === 1,2');
+  check(v27.includes('HAND_ZOOM_DEBT_MAX === 1.35'), 'V27 §3 khóa hằng số nợ HAND_ZOOM_DEBT_MAX === 1,35 (13/12/2026 làn 1)');
   // Tách V49 2026-12-04: khóa V27=114 nay nằm ở đoạn 49i (chạy lại V27 thật, đúng 1 check).
   const v27Locks = ['scripts/verify-vong32-rotate-race.ts', 'scripts/verify-vong33-a2-shelf.ts', 'scripts/verify-vong48-toc-do.ts', 'scripts/verify-vong49i-hoi-quy-v27.ts'];
   const hasV27Lock = (f: string): boolean => {

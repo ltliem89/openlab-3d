@@ -116,12 +116,12 @@ const pFromSizes = (sRight: number, sLeft: number): number => Math.log(sRight / 
 console.log('--- §1: Hằng số xoay + cổng 2 tay giữ nguyên (guard chống sửa lén) ---');
 {
   check(HAND_VIEWPORT_ROTATE_SIGN === 1, 'SIGN = +1 (không đổi — chờ M5a)');
-  check(approx(HAND_VIEWPORT_ROTATE_DEADZONE, 0.05), 'DEADZONE = 0,05');
+  check(approx(HAND_VIEWPORT_ROTATE_DEADZONE, 0.04), 'DEADZONE = 0,04 (13/12/2026 làn 1: 0,05 → 0,04)');
   check(approx(HAND_VIEWPORT_ROTATE_ENTER, 0.12), 'ENTER = 0,12');
   check(approx(HAND_VIEWPORT_ROTATE_EXIT, 0.06), 'EXIT = 0,06');
-  check(HAND_VIEWPORT_ROTATE_CONFIRM_MS === 200, 'CONFIRM_MS = 200 ms');
+  check(HAND_VIEWPORT_ROTATE_CONFIRM_MS === 130, 'CONFIRM_MS = 130 ms (13/12/2026 làn 1: 200 → 130)');
   check(HAND_VIEWPORT_ROTATE_STOP_MS === 100, 'STOP_MS = 100 ms');
-  check(HAND_VIEWPORT_ROTATE_K_DEG_PER_S === 300, 'K = 300°/s (12/12/2026 làn D: gấp đôi gain quay)');
+  check(HAND_VIEWPORT_ROTATE_K_DEG_PER_S === 330, 'K = 330°/s (12/12/2026 làn D gấp đôi; 13/12/2026 làn 1: 300 → 330)');
   check(HAND_VIEWPORT_ROTATE_MAX_DEG_PER_S === 120, 'MAX_DEG_PER_S = 120°/s (12/12/2026 làn D)');
   check(HAND_VIEWPORT_ROTATE_MAX_DEG === 120, 'MAX_DEG = ±120°');
   check(HAND_VIEWPORT_ROTATE_SLOW_MEDIAN_MS === 50, 'SLOW_MEDIAN_MS = 50 ms (kill-switch G12 giữ nguyên — chỉ đếm)');

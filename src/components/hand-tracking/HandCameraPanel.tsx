@@ -30,7 +30,7 @@
  *   liên tục (controller báo qua onTwoHandsGate); không đạt → giữ 1 tay.
  *   Vòng 50 nới từ 40 ms (D0(a): median tay thật 29/49/54 ms).
  *   Chuyển 1↔2 tay chỉ khi không cầm vật (đang cầm thì hoãn tới lúc buông).
- * - G7 zoom: 2 tay cùng mở + span đổi > 10% giữ ≥ 200 ms → dispatch
+ * - G7 zoom: 2 tay cùng mở + span đổi > 7% giữ ≥ 120 ms (13/12/2026 làn 1) → dispatch
  *   'openlab:hand-zoom' {factor, midX, midZ} mỗi khung đang zoom (dolly
  *   camera ở viewport, KHÔNG scale vật); đang cầm thì không zoom.
  * - G9 cầm 2 tay: 1 tay nắm (neo) + 1 tay chụm (dẫn) → di chuyển chậm một
@@ -79,7 +79,7 @@ import {
   isHandNearFrameEdge,
   isShelfZone,
   isZoomOpenPose,
-  OneEuroFilter,
+  makeHandPointFilters,
   palmLandmarksInFrame,
   palmNormalAbsZ,
   rotateAngleFromHands,
@@ -118,6 +118,7 @@ import type {
   DepthCalibrationTwoPoint,
   FingerPose,
   HandIntentEmission,
+  HandPointFilters,
   HandProfile,
   HandSide,
   HandVelocity,
@@ -248,12 +249,9 @@ const BLOCK_KEY_SUFFIX: Record<string, string> = {
 /** Trạng thái riêng của một slot tay (GĐ3: slot A + slot B song song). */
 interface HandSlotState {
   intent: HandIntentMachine;
-  filterX: OneEuroFilter;
-  /** GĐ1: Z lọc nặng hơn (0,5 Hz) vì là trục nhiễu nhất (Vòng 26 §2.2).
-   *  Vòng 48: β X/H = 1,0, β Z = 0,5 (mở lọc khi tay nhanh, thu hẹp khi
-   *  dừng) + trần cutoff 4 Hz (X/H) / 3 Hz (Z) chống nhiễu nhảy landmark. */
-  filterZ: OneEuroFilter;
-  filterH: OneEuroFilter;
+  /** Bộ lọc One Euro điểm tay — tham số một nguồn ở makeHandPointFilters
+   *  (handMath, 13/12/2026 làn 1; Z lọc nặng hơn X/H vì nhiễu nhất). */
+  filters: HandPointFilters;
   lastPoint: BenchPoint | null;
   /** Vòng 48 (KT-15-S-2): đích đã kẹp TRƯỚC lọc — gốc kẹp của khung sau.
    *  Giữ riêng với lastPoint (điểm đã lọc): kẹp theo điểm đã lọc làm tốc
@@ -269,9 +267,7 @@ interface HandSlotState {
 function newHandSlotState(): HandSlotState {
   return {
     intent: new HandIntentMachine(),
-    filterX: new OneEuroFilter(1.0, 1.0, 1.0, 4),
-    filterZ: new OneEuroFilter(0.5, 0.5, 1.0, 3),
-    filterH: new OneEuroFilter(1.0, 1.0, 1.0, 4),
+    filters: makeHandPointFilters(),
     lastPoint: null,
     lastClamped: null,
     lastZ: 0,
@@ -464,6 +460,9 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
   // PerfHud (?perf=1) đọc được (nhịp 1 s). Nhãn tiếng Việt cho mã lý do
   // chặn (mã lưu trong kho để ?perf=1 hiển thị dạng mã, như freeze reason).
   const rotateDiagRef = useRef<HTMLDivElement | null>(null);
+  // Làn 2 (13/12/2026): chuỗi HUD chẩn đoán đã ghi lần trước — chỉ ghi
+  // DOM khi đổi (trước đây ghi textContent mỗi khung kể cả khi giống hệt).
+  const lastRotateDiagTextRef = useRef('');
   const updateRotateDiagHud = () => {
     const st = stateRef.current;
     const el = rotateDiagRef.current;
@@ -506,7 +505,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       profile?.valid ? 'perf.handRotateProfileValidYes' : 'perf.handRotateProfileValidNo',
     );
     if (el) {
-      el.textContent = translate(langRef.current, 'perf.handRotateDiagTemplate', {
+      const diagText = translate(langRef.current, 'perf.handRotateDiagTemplate', {
         p: pTxt,
         pmax: pMaxTxt,
         state: st.rotateState,
@@ -523,6 +522,11 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
         kill: st.rotateKillCount,
         slow: st.rotateSlowFrames,
       });
+      // Làn 2: chỉ ghi DOM khi chuỗi đổi (tránh layout/paint thừa mỗi khung).
+      if (diagText !== lastRotateDiagTextRef.current) {
+        lastRotateDiagTextRef.current = diagText;
+        el.textContent = diagText;
+      }
     }
     updateHandPerfStats({
       rotateDiagState: st.rotateState,
@@ -1042,7 +1046,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       const stepped = stepHandPoint(
         slot.lastClamped ?? raw,
         raw,
-        { x: slot.filterX, z: slot.filterZ, h: slot.filterH },
+        slot.filters,
         dtMs,
         nowMs,
         opts.speedScale,
@@ -1099,6 +1103,10 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
           video,
           (frame) => {
             if (cancelled) return;
+            // Làn 2 (13/12/2026): báo trạng thái cầm cho cổng bỏ khung
+            // thích ứng của controller — đang cầm thì suy luận luôn đầy
+            // đủ (kể cả khung mất tay), rảnh bền mới giảm tần suất.
+            controller.setActivityHint(st.holding);
             const nowMs = performance.now();
             if (!frame) {
               st.slotA.lastFrameMs = nowMs;

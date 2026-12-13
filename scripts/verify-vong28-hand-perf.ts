@@ -400,12 +400,14 @@ console.log('9. One Euro β (Vòng 48)');
     hm.includes('beta = 0'));
   check('OneEuroFilter có trần cutoff maxCutoff (Vòng 48)',
     hm.includes('maxCutoff') && hm.includes('Math.min(this.maxCutoff,'));
-  check('panel: filterX β = 1,0 + trần 4 Hz (Vòng 48)',
-    panel.includes('filterX: new OneEuroFilter(1.0, 1.0, 1.0, 4)'));
-  check('panel: filterZ β = 0,5 + trần 3 Hz (Vòng 48)',
-    panel.includes('filterZ: new OneEuroFilter(0.5, 0.5, 1.0, 3)'));
-  check('panel: filterH β = 1,0 + trần 4 Hz (Vòng 48)',
-    panel.includes('filterH: new OneEuroFilter(1.0, 1.0, 1.0, 4)'));
+  // 13/12/2026 (lệnh user: tốc độ tay): lọc điểm tay chuyển về factory
+  // makeHandPointFilters() trong handMath, β/trần cao hơn để giảm trễ.
+  check('handMath factory: filter X β = 2,5 + trần 6 Hz (13/12/2026)',
+    hm.includes('x: new OneEuroFilter(1.0, 2.5, 2.0, 6)') && panel.includes('makeHandPointFilters()'));
+  check('handMath factory: filter Z β = 1,5 + trần 5 Hz (13/12/2026)',
+    hm.includes('z: new OneEuroFilter(0.8, 1.5, 2.0, 5)'));
+  check('handMath factory: filter H β = 2,5 + trần 6 Hz (13/12/2026)',
+    hm.includes('h: new OneEuroFilter(1.0, 2.5, 2.0, 6)'));
 }
 
 // --- 10. Hồi quy GĐ1–GĐ3 (mẫu) -----------------------------------------------
