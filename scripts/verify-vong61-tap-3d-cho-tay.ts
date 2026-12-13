@@ -561,11 +561,11 @@ console.log('--- §5: Hồi quy + tay nhỏ ---');
   const at = (n: number) => appLines[n - 1] ?? '';
   // Re-baseline 11/12/2026 (V81 tay đặt khớp + các làn sửa gấp song song):
   // App thêm dòng verdict tại tâm vật/whitelist slot nên mọi mốc dưới dời.
-  check(at(1908).includes("attachmentSlot === 'shelf'"), 'App.tsx:1908 vẫn là shelf reconcile if (V66 dời +64; V81 +4; sửa 5 P0 13/12/2026 dời +80)', at(1908).trim().slice(0, 80));
-  check(at(2931).includes("case 'commit-slot':"), "App.tsx:2931 vẫn là case 'commit-slot' (V66 dời +91; V81 +21; sửa 5 P0 13/12/2026 dời +83)", at(2931).trim());
-  check(at(4714).includes('handleQuickToggleBurnerFlame'), 'App.tsx:4714 vẫn là handleQuickToggleBurnerFlame (V74 dời +32; V75 dời +9; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22)', at(4714).trim().slice(0, 60));
-  check(at(5061).includes('handleQuickLabAction'), 'App.tsx:5061 vẫn là handleQuickLabAction (V74 dời +32; V75 dời +9; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22)', at(5061).trim().slice(0, 60));
-  check(at(6671).includes('handleQuickLabActionRef.current = handleQuickLabAction'), 'App.tsx:6671 vẫn là gán ref handleQuickLabAction (re-baseline QĐ-39 2026-12-11; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22)', at(6671).trim().slice(0, 60));
+  check(at(1913).includes("attachmentSlot === 'shelf'"), 'App.tsx:1913 vẫn là shelf reconcile if (V66 dời +64; V81 +4; sửa 5 P0 13/12/2026 dời +80)', at(1913).trim().slice(0, 80));
+  check(at(2936).includes("case 'commit-slot':"), "App.tsx:2936 vẫn là case 'commit-slot' (V66 dời +91; V81 +21; sửa 5 P0 13/12/2026 dời +83)", at(2936).trim());
+  check(at(4719).includes('handleQuickToggleBurnerFlame'), 'App.tsx:4719 vẫn là handleQuickToggleBurnerFlame (V74 dời +32; V75 dời +9; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22)', at(4719).trim().slice(0, 60));
+  check(at(5066).includes('handleQuickLabAction'), 'App.tsx:5066 vẫn là handleQuickLabAction (V74 dời +32; V75 dời +9; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22)', at(5066).trim().slice(0, 60));
+  check(at(6676).includes('handleQuickLabActionRef.current = handleQuickLabAction'), 'App.tsx:6676 vẫn là gán ref handleQuickLabAction (re-baseline QĐ-39 2026-12-11; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22)', at(6676).trim().slice(0, 60));
 }
 
 console.log('--- §6: Khóa không-kiểm-tra-dịch-chuyển + hằng số CHƯA CHỐT ---');

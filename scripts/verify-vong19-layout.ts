@@ -248,7 +248,9 @@ checkTrue('Viewport: kính lúp mở chỉ giữ nhãn vật đang đo', vp.incl
 checkTrue('Viewport: nhãn mờ khi kéo', vp.includes("dragStateRef.current.isDragging ? 'opacity-60 ' : ''"));
 checkTrue('Viewport: tia mờ khi kéo (setBeamGroupDimmed)', vp.includes('setBeamGroupDimmed(neuralSynapseBeamGroupRef.current, true)') && vp.includes('setBeamGroupDimmed(neuralSynapseBeamGroupRef.current, false)'));
 checkTrue('Viewport: nút ẩn tất cả + phím H', vp.includes("t('layout.hideAnnotations')") && vp.includes("e.key !== 'h'") && vp.includes('updateAnnotationPrefs({') && vp.includes('annotationsHidden: !loadAnnotationPrefs().annotationsHidden'));
-checkTrue('Viewport: thẻ hướng dẫn nối collapsed theo trạng thái', vp.includes('collapsed={guideCollapsedEffective}') && vp.includes('guideForceCollapsed'));
+// 13/12/2026 (lệnh user): bỏ chú thích Bước trên màn hình — viewport
+// không còn render card/pill hướng dẫn bước; logic guide giữ nguyên.
+checkTrue('Viewport: không render card Bước (13/12/2026)', !vp.includes('<GuideNextActionCard') && vp.includes('guideNextAction'));
 checkTrue('Viewport: panel Neural mở → thẻ thu pill', vp.includes('isNeuralSynapseIntroOpen') && vp.includes('guideForceCollapsed'));
 checkTrue('Viewport: kính lúp mở → scene summary thu lại', vp.includes('if (showCylinderMagnifier) setIsSceneSummaryVisible(false)'));
 checkTrue('Viewport: modal điểm có thu nhỏ thành pill', vp.includes('MinimizedModalPill') && vp.includes('gradeMinimized'));

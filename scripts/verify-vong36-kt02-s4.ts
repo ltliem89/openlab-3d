@@ -451,12 +451,12 @@ console.log('--- §5: Khóa tĩnh (đọc source) ---');
   check('handSession.ts không gọi requestAnimationFrame/cancelAnimationFrame', !hsCode.includes('requestAnimationFrame') && !hsCode.includes('cancelAnimationFrame'));
   check("App.tsx tickHandDrop: dừng khi map drops rỗng (Object.keys(s.drops).length === 0)", appSrc.includes('if (Object.keys(s.drops).length === 0) return;'));
   check('App.tsx: comment tickHandDrop ghi V36 sửa KT-02', appSrc.includes('Vòng 36') && appSrc.includes('grab xóa drop'));
-  // Range reconcile kệ hiện hành 1907–1937 (re-baseline 13/12/2026 sau sửa 5 P0: comment 1907,
-  // if shelf 1908, } đóng 1937; khóa cũ ghi ngược 1907–1857 và lệch chỉ số) (đọc tới } đóng).
-  check('App.tsx: comment nhánh kệ ở :1907', appLines[1906]?.includes("Khu trưng bày 1 tầng nâng cao") ?? false, `dòng 1907=${appLines[1906]?.trim()}`);
-  check("App.tsx: if shelf ở :1908", appLines[1907]?.includes("if (inst.instanceState.attachmentSlot === 'shelf') {") ?? false, `dòng 1908=${appLines[1907]?.trim()}`);
+  // Range reconcile kệ hiện hành 1912–1937 (re-baseline 13/12/2026 sau sửa 5 P0: comment 1912,
+  // if shelf 1913, } đóng 1937; khóa cũ ghi ngược 1912–1857 và lệch chỉ số) (đọc tới } đóng).
+  check('App.tsx: comment nhánh kệ ở :1912', appLines[1906]?.includes("Khu trưng bày 1 tầng nâng cao") ?? false, `dòng 1912=${appLines[1906]?.trim()}`);
+  check("App.tsx: if shelf ở :1913", appLines[1912]?.includes("if (inst.instanceState.attachmentSlot === 'shelf') {") ?? false, `dòng 1913=${appLines[1912]?.trim()}`);
   check('App.tsx: } đóng nhánh kệ ở :1937', (appLines[1936]?.trim() ?? '') === '}', `dòng 1937=${appLines[1936]?.trim()}`);
-  check("App.tsx: case 'commit-slot' ở :2931", appLines[2930]?.includes("case 'commit-slot':") ?? false, `dòng 2931=${appLines[2930]?.trim()}`);
+  check("App.tsx: case 'commit-slot' ở :2936", appLines[2935]?.includes("case 'commit-slot':") ?? false, `dòng 2936=${appLines[2935]?.trim()}`);
   check("App.tsx: nhánh reconcile kệ chỉ kích hoạt khi attachmentSlot === 'shelf'", appSrc.includes("if (inst.instanceState.attachmentSlot === 'shelf') {"));
 }
 

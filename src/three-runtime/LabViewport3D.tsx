@@ -168,10 +168,7 @@ import {
   experimentWorkflowEngine,
   matchesRequiredArchetype,
 } from '../experiments/ExperimentWorkflowEngine';
-import {
-  GuideNextActionCard,
-  type GuideNextAction,
-} from '../components/panels/GuideNextActionCard';
+import type { GuideNextAction } from '../components/panels/GuideNextActionCard';
 // Vòng 19 (1): nền tảng bố trí lớp phủ — trạng thái người dùng, hàng đợi Z2,
 // cap nhãn, lựa chọn chú thích (localStorage), pill modal thu nhỏ.
 import {
@@ -15888,24 +15885,12 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             </div>
           )}
 
-        {/* Vòng 5 (A) + Vòng 19 (§6.1): Card hành động tiếp theo — thí điểm
-            WF-08/WF-01/WF-12. Mặc định pill 1 dòng; tự thu khi kéo/đọc/đo
-            hoặc panel Neural mở; tự mở khi bí; ẩn hẳn khi tắt chú thích (H). */}
+        {/* 13/12/2026 (lệnh user): bỏ chú thích "Bước..." luôn hiện trên
+            màn hình mô phỏng (card/pill hướng dẫn bước). Logic hướng dẫn,
+            guard, chấm điểm và panel Hướng dẫn mở chủ động giữ nguyên;
+            chỉ còn nút xem báo cáo điểm của workflow đang chạy. */}
         {guideNextAction && !annotationPrefs.annotationsHidden && (
           <div className="absolute top-20 left-3 z-30 pointer-events-auto">
-            <GuideNextActionCard
-              action={guideNextAction}
-              collapsed={guideCollapsedEffective}
-              onToggleCollapsed={() =>
-                setAnnotationPrefs(
-                  updateAnnotationPrefs({
-                    guideCollapsed: !loadAnnotationPrefs().guideCollapsed,
-                  }),
-                )
-              }
-              pulse={guidePulse}
-              doneStep={doneStepPill}
-            />
             {/* Vòng 16 §3 (C-20): nút mở báo cáo điểm — chấm từ LabEventLog
                 của workflow đang chạy (modal lazy, eventLogs là state nội bộ
                 của viewport). Giới hạn: chỉ workflow thí điểm có nút này. */}

@@ -866,8 +866,13 @@ export default function App() {
   const notify = useCallback(
     (message: string, tone: ToastNotification['tone'] = 'info') => {
       const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      // Vòng 19 (2): tối đa 2 toast — cái mới nhất lên đầu, cái cũ nhất rơi ra.
-      setToasts((prev) => [{ id, message, tone }, ...prev].slice(0, MAX_VISIBLE_TOASTS));
+      // 13/12/2026 (lệnh user): ẩn thanh toast thành công/thông tin (vd
+      // "Đã lấy ... xuống mặt bàn") — chỉ cảnh báo/lỗi (guard fail, lỗi
+      // camera/máy yếu) mới hiện trên màn hình; success/info vẫn ghi vào
+      // nhật ký hoạt động bên dưới. Vòng 19 (2): tối đa 2 toast hiện cùng lúc.
+      if (tone === 'warning' || tone === 'error') {
+        setToasts((prev) => [{ id, message, tone }, ...prev].slice(0, MAX_VISIBLE_TOASTS));
+      }
       setRecentLogs((prev) => [
         {
           id,
@@ -7098,12 +7103,12 @@ export default function App() {
   // về bàn (hủy giữa chừng mới là lơ lửng).
   const handleToggleHandCamera = () => {
     if (isHandCameraEnabled) {
+      // 13/12/2026 (lệnh user): tắt camera 1 bấm, không toast trung gian.
       setIsHandCameraEnabled(false);
-      notify('📷 Camera tay: ĐÃ TẮT', 'info');
       return;
     }
     if (isTeacherCameraDisabled) {
-      notify(t('privacy.disabledToast'), 'info');
+      notify(t('privacy.disabledToast'), 'warning');
       return;
     }
     // Vòng 40 (N-2): cờ đồng ý theo PHIÊN (sessionStorage) — đóng tab / hết
@@ -7114,8 +7119,9 @@ export default function App() {
       setShowPrivacyModal(true);
       return;
     }
+    // 13/12/2026 (lệnh user): đã có đồng ý trong phiên → chạy thẳng nhận
+    // dạng tay ngay (panel tự init/start khi mount), không toast chờ.
     setIsHandCameraEnabled(true);
-    notify(t('privacy.consentEnabledToast'), 'success');
   };
 
   // Vòng 15 (C): công tắc giáo viên tắt camera (cờ localStorage trên máy
@@ -7412,8 +7418,9 @@ export default function App() {
             // tick checkbox). Xóa luôn cờ cũ vĩnh viễn ở localStorage.
             recordCameraConsent(window.sessionStorage, { parentConfirmed: true });
             clearLegacyCameraConsent(window.localStorage);
+            // 13/12/2026 (lệnh user): xác nhận đồng ý xong chạy thẳng
+            // nhận dạng tay ngay, không cần bấm thêm, không toast chờ.
             setIsHandCameraEnabled(true);
-            notify(t('privacy.consentEnabledToast'), 'success');
           }}
         />
       </Suspense>

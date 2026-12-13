@@ -683,19 +683,6 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             <RotateCcw className="w-4 h-4 stroke-[2.4]" />
           </button>
 
-          <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-[6px] bg-[#050B18] text-[12px] font-extrabold border border-[#41D9F5]/35">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#48D6A0] shadow-[0_0_8px_#48D6A0] animate-pulse" />
-            <span className="text-[#41D9F5] font-mono whitespace-nowrap">
-              {t('nav.step.badge', { current: currentGuidedStep, total: maxGuidedSteps })}
-            </span>
-            <span
-              title={resolvedStepTitle.replace(/\$/g, '')}
-              className="hidden min-[1420px]:inline-block max-w-[140px] 2xl:max-w-[245px] truncate text-[#E8F2FF] font-semibold text-[11.5px] border-l border-[#41D9F5]/25 pl-1.5 whitespace-nowrap align-bottom"
-            >
-              <RichMathText text={resolvedStepTitle} />
-            </span>
-          </div>
-
           <button data-hand-clickable="nav-step-forward"
             type="button"
             onClick={handleStepForward}
@@ -751,6 +738,30 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             <BookOpen className="w-3.5 h-3.5 text-[#48D6A0]" />
             <span>{isGuideOpen ? t('nav.common.hide') : 'HD'}</span>
           </button>
+
+          {/* 13/12/2026 (lenh user): nut camera noi bat ca tren mobile —
+              bam la chay thang nhan dang tay (sau cong dong y lan dau). */}
+          {onToggleHandCamera && (
+            <button data-hand-clickable="nav-hand-camera-mobile"
+              type="button"
+              onClick={onToggleHandCamera}
+              disabled={isCameraDisabledByTeacher}
+              aria-pressed={isHandCameraEnabled}
+              className={`h-10 px-2.5 rounded-[10px] border-2 flex items-center gap-1.5 font-extrabold text-[13px] whitespace-nowrap ${
+                isCameraDisabledByTeacher
+                  ? 'bg-[#0B1930]/40 border-[#41D9F5]/10 text-[#A8BCD5]/40 cursor-not-allowed'
+                  : isHandCameraEnabled
+                    ? 'bg-gradient-to-r from-[#F5C542] to-[#F59E0B] border-[#FDE68A] text-[#1A1200] shadow-[0_0_22px_rgba(245,197,66,0.75)] ring-2 ring-[#F5C542]/70 cursor-pointer'
+                    : 'bg-gradient-to-r from-[#0EA5E9] to-[#2563EB] border-[#7DD3FC] text-white shadow-[0_0_18px_rgba(56,189,248,0.65)] ring-2 ring-[#38BDF8]/60 cursor-pointer'
+              }`}
+              title={isCameraDisabledByTeacher ? t('privacy.teacherDisabledNote') : t('nav.hand.tooltip')}
+              aria-label={isCameraDisabledByTeacher ? t('privacy.teacherDisabledNote') : t('nav.hand.aria')}
+            >
+              <span className="text-lg leading-none">📷</span>
+              <span aria-hidden="true" className={`w-2.5 h-2.5 rounded-full shrink-0 ${isHandCameraEnabled ? 'bg-[#16A34A] shadow-[0_0_8px_#16A34A] animate-pulse' : 'bg-white/70'}`} />
+              <span>{isHandCameraEnabled ? t('nav.hand.on') : t('nav.hand.off')}</span>
+            </button>
+          )}
 
           <button data-hand-clickable="nav-mobile-menu"
             type="button"
@@ -978,12 +989,13 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               type="button"
               onClick={onToggleHandCamera}
               disabled={isCameraDisabledByTeacher}
-              className={`h-8 2xl:h-9 px-2 2xl:px-2.5 rounded-[8px] border flex items-center gap-1 2xl:gap-1.5 transition-all font-bold text-xs whitespace-nowrap ${
+              aria-pressed={isHandCameraEnabled}
+              className={`h-10 2xl:h-11 px-3 2xl:px-4 rounded-[10px] border-2 flex items-center gap-1.5 2xl:gap-2 transition-all font-extrabold text-[13px] 2xl:text-sm whitespace-nowrap ${
                 isCameraDisabledByTeacher
                   ? 'bg-[#0B1930]/40 border-[#41D9F5]/10 text-[#A8BCD5]/40 cursor-not-allowed'
                   : isHandCameraEnabled
-                    ? 'bg-gradient-to-r from-[#0B1930] to-[#10223D] border-[#F5C542] text-[#F5C542] shadow-[0_0_14px_rgba(245,197,66,0.32)] cursor-pointer'
-                    : 'bg-[#0B1930]/85 hover:bg-[#10223D] border-[#41D9F5]/25 text-[#A8BCD5] cursor-pointer'
+                    ? 'bg-gradient-to-r from-[#F5C542] to-[#F59E0B] border-[#FDE68A] text-[#1A1200] shadow-[0_0_22px_rgba(245,197,66,0.75)] ring-2 ring-[#F5C542]/70 cursor-pointer'
+                    : 'bg-gradient-to-r from-[#0EA5E9] to-[#2563EB] hover:from-[#38BDF8] hover:to-[#1D4ED8] border-[#7DD3FC] text-white shadow-[0_0_18px_rgba(56,189,248,0.65)] ring-2 ring-[#38BDF8]/60 cursor-pointer'
               }`}
               title={
                 isCameraDisabledByTeacher
@@ -996,11 +1008,16 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   : t('nav.hand.aria')
               }
             >
-              <span className="text-sm">📷</span>
-              <span className="hidden xl:inline 2xl:hidden">
-                {isHandCameraEnabled ? t('nav.hand.shortOn') : t('nav.common.off')}
-              </span>
-              <span className="hidden 2xl:inline">
+              <span className="text-lg leading-none">📷</span>
+              <span
+                aria-hidden="true"
+                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                  isHandCameraEnabled
+                    ? 'bg-[#16A34A] shadow-[0_0_8px_#16A34A] animate-pulse'
+                    : 'bg-white/70'
+                }`}
+              />
+              <span>
                 {isHandCameraEnabled ? t('nav.hand.on') : t('nav.hand.off')}
               </span>
             </button>

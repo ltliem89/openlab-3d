@@ -372,10 +372,10 @@ console.log('--- §5 (hồi quy + chunk): Fixture WF-11 + script V61 + tsc + chu
   } catch (e: any) {
     check(false, 'tsc --noEmit: 0 lỗi', String(e.stdout ?? e.message).slice(-300));
   }
-  // 5.4 NET-0: case 'commit-slot' ở dòng 2931 (re-baseline 11/12/2026 sau làn tay đặt khớp).
+  // 5.4 NET-0: case 'commit-slot' ở dòng 2936 (re-baseline 11/12/2026 sau làn tay đặt khớp).
   const app = fs.readFileSync('src/App.tsx', 'utf8');
   const commitLine = app.split('\n').findIndex((l) => l.includes("case 'commit-slot':")) + 1;
-  check(commitLine === 2931, "case 'commit-slot' vẫn ở App.tsx:2931 (re-baseline 11/12/2026; sửa 5 P0 13/12/2026 dời +83)", `dòng ${commitLine}`);
+  check(commitLine === 2936, "case 'commit-slot' vẫn ở App.tsx:2936 (re-baseline 11/12/2026; sửa 5 P0 13/12/2026 dời +83)", `dòng ${commitLine}`);
   // 5.5 Chunk chính: đúng 1 file, < trần cứng, ≤ ngưỡng cảnh báo doc-only.
   const distFiles = fs.readdirSync('dist/assets').filter((f) => f.startsWith('index-') && f.endsWith('.js'));
   check(distFiles.length === 1, 'dist/assets có đúng 1 chunk index-*.js', distFiles.join(', '));
