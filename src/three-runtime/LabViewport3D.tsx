@@ -809,11 +809,15 @@ function computeLiveEquipmentReadout(
     const rawVal = inst.instanceState[ctrl.stateKey];
     const numVal = typeof rawVal === 'number' ? rawVal : ctrl.defaultValue;
     const decimals = ctrl.step < 0.1 ? 2 : ctrl.step < 1 ? 1 : 0;
-    const massVal = asset.scientificProperties.referenceMass?.value ?? 100;
+    // P0-4: thiếu khối lượng thật → hint "chưa đo", không bịa 100 g.
+    const massVal = asset.scientificProperties.referenceMass?.value ?? null;
     return {
       readoutBadge: `${formatLocalizedNumber(numVal, decimals, lang)} ${ctrl.unit}`,
       isDigitalScale: true,
-      interactionHint: translate(lang, 'vp.r.customHint', { label: String(ctrl.label), min: String(ctrl.min), max: String(ctrl.max), unit: String(ctrl.unit), mass: formatLocalizedNumber(massVal, 0, lang) }),
+      interactionHint:
+        massVal !== null
+          ? translate(lang, 'vp.r.customHint', { label: String(ctrl.label), min: String(ctrl.min), max: String(ctrl.max), unit: String(ctrl.unit), mass: formatLocalizedNumber(massVal, 0, lang) })
+          : translate(lang, 'vp.r.customHintNoMass', { label: String(ctrl.label), min: String(ctrl.min), max: String(ctrl.max), unit: String(ctrl.unit) }),
     };
   }
   if (arch === 'laser-source' || arch === 'optical-prism') {
@@ -1039,11 +1043,16 @@ function computeLiveEquipmentReadout(
     };
   }
 
-  // Specimens & Calibration Weight
-  const massG = asset.scientificProperties.referenceMass?.value ?? 66.25;
-  const volCm3 = asset.scientificProperties.referenceVolume?.value ?? 24.5;
+  // Specimens & Calibration Weight — P0-4: chỉ hiện đại lượng có thật;
+  // thiếu cả hai → "Chưa đo", không gán 66,25 g / 24,5 cm³ của trụ nhôm.
+  const massG = asset.scientificProperties.referenceMass?.value ?? null;
+  const volCm3 = asset.scientificProperties.referenceVolume?.value ?? null;
+  const badgeParts = [
+    ...(massG !== null ? [`${formatLocalizedNumber(massG, 1, lang)} g`] : []),
+    ...(volCm3 !== null ? [`${formatLocalizedNumber(volCm3, 1, lang)} cm³`] : []),
+  ];
   return {
-    readoutBadge: `${formatLocalizedNumber(massG, 1, lang)} g · ${formatLocalizedNumber(volCm3, 1, lang)} cm³`,
+    readoutBadge: badgeParts.length > 0 ? badgeParts.join(' · ') : translate(lang, 'bot.notMeasured'),
     isDigitalScale: false,
     interactionHint: translate(lang, 'vp.r.specimenHint'),
   };
@@ -1079,6 +1088,13 @@ interface LabViewport3DProps {
     positionM: [number, number, number],
     rotationRad: [number, number, number],
   ) => void;
+  /**
+   * Vá lỗ P0-2 (13/12): gizmo elevate-y báo lên App vật vừa được nâng
+   * chủ động (yM > 0) hoặc đặt xuống (yM = 0: hạ gizmo về bàn, nhấp đúp
+   * mũi tên/vật hạ nhanh) để App ghi/xóa exempt lưới an toàn tay. Chỉ
+   * đường gizmo này báo — kéo chuột thường/hand không đi qua đây.
+   */
+  onInstanceElevated?: (instanceId: string, yM: number) => void;
   onPhysicalDockInteraction?: (
     draggedInstanceId: string,
     targetInstanceId: string | null,
@@ -2571,6 +2587,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
   onToggleGuide,
   onSelectInstance,
   onUpdateInstanceTransform,
+  onInstanceElevated,
   onPhysicalDockInteraction,
   onQuickLabAction,
   onDeleteInstance,
@@ -2969,6 +2986,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
   onSelectInstanceRef.current = onSelectInstance;
   const onUpdateTransformRef = useRef(onUpdateInstanceTransform);
   onUpdateTransformRef.current = onUpdateInstanceTransform;
+  // Vá lỗ P0-2: mirror callback báo nâng gizmo cho handler pointer đăng
+  // ký một lần (cùng mẫu onUpdateTransformRef ở trên).
+  const onInstanceElevatedRef = useRef(onInstanceElevated);
+  onInstanceElevatedRef.current = onInstanceElevated;
   // Vòng 75: trạng thái lượt đo photogate theo máng (module B3 giữ log;
   // instanceState là bản chiếu cho inspector/guard đọc).
   const photogateRunsRef = useRef(new Map<string, PhotogateRunState>());
@@ -8292,13 +8313,16 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           const panZ = oz - Math.cos(rotY) * 0.02;
           const dist = Math.hypot(worldX - panX, worldZ - panZ);
           if (dist < 0.165) {
+            // P0-4: hint cân là số hiển thị — thiếu khối lượng khô thật
+            // thì tổng chưa biết (null), không gán 66,25 g. Dock vẫn cho
+            // đặt lên cân để đo; App tính số cân từ khối lượng thật/0.
             const dryMass =
-              draggedAsset.scientificProperties.referenceMass?.value ?? 66.25;
+              draggedAsset.scientificProperties.referenceMass?.value ?? null;
             const waterMass =
               isPourableSourceVessel || draggedArch === 'porcelain-dish'
                 ? draggedInst.instanceState.liquidLevelMl ?? 0
                 : 0;
-            const itemMass = dryMass + waterMass;
+            const itemMass = dryMass !== null ? dryMass + waterMass : null;
 
             // Find all OTHER items already resting on this balance pan to compute cumulative mass
             const existingOnPan = instancesRef.current.filter(
@@ -8309,11 +8333,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 item.instanceState.attachmentSlot === 'balance-pan',
             );
             let existingMassG = 0;
+            let existingMassKnown = true;
             for (const pItem of existingOnPan) {
               const pAsset = assetsMapRef.current.get(pItem.assetId);
               const pArch = pAsset?.geometry.proceduralArchetype;
               const pDry =
-                pAsset?.scientificProperties.referenceMass?.value ?? 66.25;
+                pAsset?.scientificProperties.referenceMass?.value ?? null;
+              if (pDry === null) existingMassKnown = false;
               const pWater =
                 pArch === 'beaker-250' ||
                 pArch === 'graduated-cylinder' ||
@@ -8321,10 +8347,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 pArch === 'porcelain-dish'
                   ? pItem.instanceState.liquidLevelMl ?? 0
                   : 0;
-              existingMassG += pDry + pWater;
+              existingMassG += (pDry ?? 0) + pWater;
             }
 
-            const cumulativeMassG = existingMassG + itemMass;
+            const cumulativeMassG =
+              itemMass !== null && existingMassKnown
+                ? existingMassG + itemMass
+                : null;
             // Arrange multiple items neatly on the Ø130mm pan so they don't overlap
             const slotIdx = existingOnPan.length;
             const offsetRadius = slotIdx === 0 ? 0 : 0.025;
@@ -8341,9 +8370,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               targetInstanceId: other.instanceId,
               slot: 'balance-pan',
               hint:
-                existingOnPan.length > 0
-                  ? translate(langRef.current, 'vp.d.scaleAdd', { m: formatLocalizedNumber(itemMass, 2, langRef.current), n: String(existingOnPan.length + 1), total: formatLocalizedNumber(cumulativeMassG, 2, langRef.current) })
-                  : translate(langRef.current, 'vp.d.scalePlace', { m: formatLocalizedNumber(itemMass, 2, langRef.current) }),
+                itemMass === null || cumulativeMassG === null
+                  ? existingOnPan.length > 0
+                    ? translate(langRef.current, 'vp.d.scaleAddUnknown', { n: String(existingOnPan.length + 1) })
+                    : translate(langRef.current, 'vp.d.scalePlaceUnknown')
+                  : existingOnPan.length > 0
+                    ? translate(langRef.current, 'vp.d.scaleAdd', { m: formatLocalizedNumber(itemMass, 2, langRef.current), n: String(existingOnPan.length + 1), total: formatLocalizedNumber(cumulativeMassG, 2, langRef.current) })
+                    : translate(langRef.current, 'vp.d.scalePlace', { m: formatLocalizedNumber(itemMass, 2, langRef.current) }),
               snapRingPos: [panX, 0.069, panZ],
             };
           }
@@ -8421,8 +8454,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 snapRingPos: [ox, 0.004, oz],
               };
             }
+            // P0-4: ΔV hint là số hiển thị — thiếu thể tích thật → null,
+            // không gán 24,5 cm³ của trụ nhôm. Dock nhúng vẫn cho phép.
             const volVal =
-              draggedAsset.scientificProperties.referenceVolume?.value ?? 24.5;
+              draggedAsset.scientificProperties.referenceVolume?.value ?? null;
             const existingInVessel = instancesRef.current.filter(
               (item) =>
                 item.visible &&
@@ -8431,22 +8466,30 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 item.instanceState.attachmentSlot === 'inside-vessel',
             );
             let existingVol = 0;
+            let existingVolKnown = true;
             for (const sItem of existingInVessel) {
               const sAsset = assetsMapRef.current.get(sItem.assetId);
               if (sAsset?.geometry.proceduralArchetype !== 'thermometer') {
-                existingVol +=
-                  sAsset?.scientificProperties.referenceVolume?.value ?? 24.5;
+                const sVol =
+                  sAsset?.scientificProperties.referenceVolume?.value ?? null;
+                if (sVol === null) existingVolKnown = false;
+                existingVol += sVol ?? 0;
               }
             }
-            const totalDeltaV = existingVol + volVal;
+            const totalDeltaV =
+              volVal !== null && existingVolKnown ? existingVol + volVal : null;
             return {
               pos: [ox, 0.016, oz],
               targetInstanceId: other.instanceId,
               slot: 'inside-vessel',
               hint:
-                existingInVessel.length > 0
-                  ? translate(langRef.current, 'vp.d.submergeAdd', { name: otherAsset.name[langRef.current], v: formatLocalizedNumber(volVal, 1, langRef.current), total: formatLocalizedNumber(totalDeltaV, 1, langRef.current) })
-                  : translate(langRef.current, 'vp.d.submerge', { name: otherAsset.name[langRef.current], v: formatLocalizedNumber(volVal, 1, langRef.current) }),
+                volVal === null || totalDeltaV === null
+                  ? existingInVessel.length > 0
+                    ? translate(langRef.current, 'vp.d.submergeAddUnknown', { name: otherAsset.name[langRef.current] })
+                    : translate(langRef.current, 'vp.d.submergeUnknown', { name: otherAsset.name[langRef.current] })
+                  : existingInVessel.length > 0
+                    ? translate(langRef.current, 'vp.d.submergeAdd', { name: otherAsset.name[langRef.current], v: formatLocalizedNumber(volVal, 1, langRef.current), total: formatLocalizedNumber(totalDeltaV, 1, langRef.current) })
+                    : translate(langRef.current, 'vp.d.submerge', { name: otherAsset.name[langRef.current], v: formatLocalizedNumber(volVal, 1, langRef.current) }),
               snapRingPos: [ox, 0.004, oz],
             };
           }
@@ -8456,8 +8499,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         if (isSpecimenOrWeight && arch === 'spring-dynamometer') {
           const dist = Math.hypot(worldX - ox, worldZ - oz);
           if (dist < 0.105) {
+            // P0-4: P hint là số hiển thị — thiếu khối lượng thật → null,
+            // không gán 66,25 g (P = 0,65 N bịa). Dock móc vẫn cho phép.
             const massG =
-              draggedAsset.scientificProperties.referenceMass?.value ?? 66.25;
+              draggedAsset.scientificProperties.referenceMass?.value ?? null;
             const existingOnHook = instancesRef.current.filter(
               (item) =>
                 item.visible &&
@@ -8466,20 +8511,30 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 item.instanceState.attachmentSlot === 'dynamometer-hook',
             );
             let existingMass = 0;
+            let existingMassKnown = true;
             for (const hItem of existingOnHook) {
               const hAsset = assetsMapRef.current.get(hItem.assetId);
-              existingMass +=
-                hAsset?.scientificProperties.referenceMass?.value ?? 66.25;
+              const hMass =
+                hAsset?.scientificProperties.referenceMass?.value ?? null;
+              if (hMass === null) existingMassKnown = false;
+              existingMass += hMass ?? 0;
             }
-            const totalForceN = Number(((existingMass + massG) * 0.00981).toFixed(2));
+            const totalForceN =
+              massG !== null && existingMassKnown
+                ? Number(((existingMass + massG) * 0.00981).toFixed(2))
+                : null;
             return {
               pos: [ox, 0.025, oz + 0.018],
               targetInstanceId: other.instanceId,
               slot: 'dynamometer-hook',
               hint:
-                existingOnHook.length > 0
-                  ? translate(langRef.current, 'vp.d.hookAdd', { p: formatLocalizedNumber(totalForceN, 2, langRef.current) })
-                  : translate(langRef.current, 'vp.d.hook', { p: formatLocalizedNumber(totalForceN, 2, langRef.current) }),
+                totalForceN === null
+                  ? existingOnHook.length > 0
+                    ? translate(langRef.current, 'vp.d.hookAddUnknown')
+                    : translate(langRef.current, 'vp.d.hookUnknown')
+                  : existingOnHook.length > 0
+                    ? translate(langRef.current, 'vp.d.hookAdd', { p: formatLocalizedNumber(totalForceN, 2, langRef.current) })
+                    : translate(langRef.current, 'vp.d.hook', { p: formatLocalizedNumber(totalForceN, 2, langRef.current) }),
               snapRingPos: [ox, 0.004, oz],
             };
           }
@@ -9119,6 +9174,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   0,
                 ],
               );
+              // Vá lỗ P0-2: đã đặt xuống bàn → xóa exempt nâng gizmo.
+              onInstanceElevatedRef.current?.(selId, 0);
               orbit.enabled = true;
               setActiveDockHint(translate(langRef.current, 'vp.n.dockDropFlat'));
               window.setTimeout(() => setActiveDockHint(null), 1300);
@@ -9355,6 +9412,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 0,
               ],
             );
+            // Vá lỗ P0-2: hạ nhanh về bàn → xóa exempt nâng phím/gizmo.
+            onInstanceElevatedRef.current?.(hitInstId, 0);
             orbit.enabled = true;
             setActiveDockHint(translate(langRef.current, 'vp.n.dockDropDown'));
             window.setTimeout(() => setActiveDockHint(null), 1400);
@@ -11136,6 +11195,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               0,
             ],
           );
+          // Vá lỗ P0-2: báo App vật đang nâng chủ động bằng gizmo (hoặc
+          // đã hạ về bàn nếu finalLocalY = 0) để ghi/xóa exempt lưới.
+          onInstanceElevatedRef.current?.(finishedInstId, finalLocalY);
         } else if (finishedMode === 'tilt-pour') {
           // Commit poured water volume if any water flowed out, while vessel springs back upright to 0° in render loop
           if (pouredMl > 0.05 && onContinuousPourRef.current) {
@@ -18420,7 +18482,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             }
                             className="px-2.5 py-1 rounded-[7px] bg-slate-900/45 hover:bg-slate-900/70 border border-emerald-400/60 text-[#5EEAD4] font-mono text-[12px] font-bold cursor-pointer transition-colors"
                           >
-                            →⚖️ {activeAsset.scientificProperties.referenceMass?.value ?? 100} g
+                            →⚖️{' '}
+                            {activeAsset.scientificProperties.referenceMass?.value !== undefined
+                              ? `${activeAsset.scientificProperties.referenceMass.value} g`
+                              : t('bot.notMeasured')}
                           </button>
                         )}
                       </>

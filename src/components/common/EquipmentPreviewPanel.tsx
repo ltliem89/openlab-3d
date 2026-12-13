@@ -8,7 +8,10 @@ import {
   PREINSTALLED_LIBRARY_REAL_PHOTOS,
   validateAndResolveImageSrc,
 } from '../../three-runtime/EquipmentImagePreviewController';
-import { htmlEquipmentModuleRegistry } from '../../three-runtime/HtmlEquipmentModuleRegistry';
+import {
+  htmlEquipmentModuleRegistry,
+  sanitizeModuleSvgMarkup,
+} from '../../three-runtime/HtmlEquipmentModuleRegistry';
 import { getLibraryFolderName } from '../../three-runtime/LocalDiskLibraryEngine';
 import { useLanguage } from '../../i18n/LanguageContext';
 import {
@@ -155,7 +158,7 @@ export const EquipmentPreviewPanel: React.FC<EquipmentPreviewPanelProps> = ({
             <div className="w-full h-full bg-[#0B1528] p-1.5 flex flex-col items-center justify-center text-center">
               <div
                 className="w-[88px] h-[88px] flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:object-contain"
-                dangerouslySetInnerHTML={{ __html: entry.fallbackSvgMarkup }}
+                dangerouslySetInnerHTML={{ __html: sanitizeModuleSvgMarkup(entry.fallbackSvgMarkup) }}
               />
             </div>
           ) : (

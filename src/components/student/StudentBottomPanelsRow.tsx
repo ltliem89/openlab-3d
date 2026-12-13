@@ -137,6 +137,46 @@ const ErrorBarIndicator: React.FC<{
   );
 };
 
+/**
+ * P0-4 (audit 12/12/2026): trạng thái panel Archimedes từ số đo THẬT.
+ * Thiếu một đầu vào (chưa móc/chưa nhúng/thiếu khối lượng thật ở
+ * App.tsx liveArchimedesParams → null) thì đại lượng tương ứng là
+ * null + isReady false — panel hiện "Chưa đo"/"Chưa tính", KHÔNG
+ * fallback 0,65 N / 0,41 N / 24,5 ml như trước. F_A và GUM chỉ tính
+ * khi có cả P lẫn F đo được. Hàm thuần để script verify gọi trực tiếp.
+ */
+export function archimedesPanelState(
+  measuredForceAirN: number | null | undefined,
+  measuredForceSubN: number | null | undefined,
+  displacedVolumeMl: number | null | undefined,
+): {
+  pAir: number | null;
+  fSub: number | null;
+  fa: number | null;
+  dispV: number | null;
+  pReady: boolean;
+  fReady: boolean;
+  faReady: boolean;
+  vReady: boolean;
+} {
+  const valid = (v: number | null | undefined): number | null =>
+    typeof v === 'number' && Number.isFinite(v) ? v : null;
+  const pAir = valid(measuredForceAirN);
+  const fSub = valid(measuredForceSubN);
+  const dispV = valid(displacedVolumeMl);
+  const fa = pAir !== null && fSub !== null ? Math.max(0, pAir - fSub) : null;
+  return {
+    pAir,
+    fSub,
+    fa,
+    dispV,
+    pReady: pAir !== null,
+    fReady: fSub !== null,
+    faReady: fa !== null,
+    vReady: dispV !== null,
+  };
+}
+
 export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
   measuredMassG,
   initialVolumeCm3,
@@ -381,50 +421,57 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
       ];
     }
     if (isDisplacement) {
-      const pAir = measuredForceAirN ?? 0.65;
-      const fSub = measuredForceSubN ?? 0.41;
-      const fa = Math.max(0, pAir - fSub);
-      const dispV = displacedVolumeMl ?? 24.5;
+      // P0-4: thiếu đo thật → "Chưa đo"/"Chưa tính" + isReady false,
+      // không fallback cứng 0,65/0,41/24,5 (xem archimedesPanelState).
+      const { pAir, fSub, fa, dispV, pReady, fReady, faReady, vReady } =
+        archimedesPanelState(measuredForceAirN, measuredForceSubN, displacedVolumeMl);
       // Vòng 9 (4): F_A = P₁ − P₂ cùng lực kế DYN — sai số hệ thống triệt tiêu
       // (r_sys = +1) → ±0,08 N (thay vì ±0,18 N khi coi độc lập).
-      const faGum = IsoGUMMetrologyEngine.propagateArchimedesUncertainty(pAir, fSub);
+      // GUM chỉ khi có cả P lẫn F đo thật.
+      const faGum =
+        pAir !== null && fSub !== null
+          ? IsoGUMMetrologyEngine.propagateArchimedesUncertainty(pAir, fSub)
+          : null;
       return [
         {
           id: 'arch-p',
           label: t('bot.row.archP'),
           symbol: 'P',
           mathSymbol: 'P',
-          value: formatLocalizedNumber(pAir, 2, lang),
+          value: pAir !== null ? formatLocalizedNumber(pAir, 2, lang) : t('bot.notMeasured'),
           unit: 'N',
           leastCountNote: t('bot.row.archPNote'),
-          isReady: true,
+          isReady: pReady,
         },
         {
           id: 'arch-f',
           label: t('bot.row.archF'),
           symbol: 'F',
           mathSymbol: 'F',
-          value: formatLocalizedNumber(fSub, 2, lang),
+          value: fSub !== null ? formatLocalizedNumber(fSub, 2, lang) : t('bot.notMeasured'),
           unit: 'N',
           leastCountNote: t('bot.row.archFNote'),
-          isReady: true,
+          isReady: fReady,
         },
         {
           id: 'arch-fa',
           label: t('bot.row.archFa'),
           symbol: 'F_A',
           mathSymbol: 'F_A = P - F',
-          value: formatLocalizedNumber(fa, 2, lang),
+          value: fa !== null ? formatLocalizedNumber(fa, 2, lang) : t('bot.notCalculated'),
           unit: 'N',
-          leastCountNote: faGum
-            ? t('bot.row.archFaNoteU', {
-                p: formatLocalizedNumber(pAir, 2, lang),
-                f: formatLocalizedNumber(fSub, 2, lang),
-                fa: formatLocalizedNumber(fa, 2, lang),
-                u: formatLocalizedNumber(faGum.roundedU95, 2, lang),
-              })
-            : t('bot.row.archFaNote', { p: formatLocalizedNumber(pAir, 2, lang), f: formatLocalizedNumber(fSub, 2, lang), fa: formatLocalizedNumber(fa, 2, lang) }),
-          isReady: true,
+          leastCountNote:
+            pAir !== null && fSub !== null && fa !== null
+              ? faGum
+                ? t('bot.row.archFaNoteU', {
+                    p: formatLocalizedNumber(pAir, 2, lang),
+                    f: formatLocalizedNumber(fSub, 2, lang),
+                    fa: formatLocalizedNumber(fa, 2, lang),
+                    u: formatLocalizedNumber(faGum.roundedU95, 2, lang),
+                  })
+                : t('bot.row.archFaNote', { p: formatLocalizedNumber(pAir, 2, lang), f: formatLocalizedNumber(fSub, 2, lang), fa: formatLocalizedNumber(fa, 2, lang) })
+              : t('bot.notCalculated'),
+          isReady: faReady,
           highlight: true,
         },
         {
@@ -432,10 +479,10 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
           label: t('bot.row.archV'),
           symbol: 'V',
           mathSymbol: 'V',
-          value: formatLocalizedNumber(dispV, 1, lang),
+          value: dispV !== null ? formatLocalizedNumber(dispV, 1, lang) : t('bot.notMeasured'),
           unit: 'mL',
           leastCountNote: t('bot.row.archVNote'),
-          isReady: true,
+          isReady: vReady,
         },
       ];
     }

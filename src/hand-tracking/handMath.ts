@@ -1195,6 +1195,7 @@ export class HandIntentMachine {
   private releaseConfirmSinceMs = 0;
   private forceReleaseSinceMs = 0;
   private forceReleaseLastClearMs = 0;
+  private forceReleasePinchSinceMs = 0;
   private openPoseSinceMs = 0;
   private fistConfirmSinceMs = 0;
   private fistLastSeenMs = 0;
@@ -1309,14 +1310,27 @@ export class HandIntentMachine {
       // cũ mãi, máy kẹt 'dragging' và vật treo theo độ cao tay.
       const clearOpen = effectiveRatio > HAND_FORCE_RELEASE_RATIO;
       if (clearOpen) {
+        // Chụm lại thật rồi mới mở tiếp: nếu khoảng chụm kéo dài quá
+        // HAND_FORCE_RELEASE_RESET_MS (kể cả khi khung thưa, chỉ thấy
+        // 1 khung chụm rồi khung mở cách xa) thì đồng hồ buông bắt buộc
+        // tính lại từ lần mở này — không cộng dồn qua lần cầm lại
+        // (G12 gián đoạn V52: chụm lại giữa chừng hủy cửa sổ cũ).
+        if (
+          this.forceReleaseSinceMs !== 0 &&
+          this.forceReleasePinchSinceMs !== 0 &&
+          nowMs - this.forceReleasePinchSinceMs > HAND_FORCE_RELEASE_RESET_MS
+        ) {
+          this.forceReleaseSinceMs = 0;
+        }
+        this.forceReleasePinchSinceMs = 0;
         if (this.forceReleaseSinceMs === 0) this.forceReleaseSinceMs = nowMs;
         this.forceReleaseLastClearMs = nowMs;
-      } else if (
-        effectiveRatio <= PINCH_ON_RATIO &&
-        this.forceReleaseSinceMs !== 0 &&
-        nowMs - this.forceReleaseLastClearMs > HAND_FORCE_RELEASE_RESET_MS
-      ) {
-        this.forceReleaseSinceMs = 0;
+      } else if (effectiveRatio <= PINCH_ON_RATIO && this.forceReleaseSinceMs !== 0) {
+        if (this.forceReleasePinchSinceMs === 0) this.forceReleasePinchSinceMs = nowMs;
+        if (nowMs - this.forceReleaseLastClearMs > HAND_FORCE_RELEASE_RESET_MS) {
+          this.forceReleaseSinceMs = 0;
+          this.forceReleasePinchSinceMs = 0;
+        }
       }
       const forceRelease =
         this.forceReleaseSinceMs !== 0 &&
@@ -1361,6 +1375,7 @@ export class HandIntentMachine {
     this.releaseConfirmSinceMs = 0;
     this.forceReleaseSinceMs = 0;
     this.forceReleaseLastClearMs = 0;
+    this.forceReleasePinchSinceMs = 0;
     this.openPoseSinceMs = 0;
     this.fistConfirmSinceMs = 0;
     this.fistLastSeenMs = 0;

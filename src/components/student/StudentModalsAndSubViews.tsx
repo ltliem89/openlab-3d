@@ -416,8 +416,13 @@ export const StudentEquipmentDetailModal: React.FC<StudentEquipmentDetailModalPr
   );
   const [editNameVi, setEditNameVi] = React.useState<string>(asset.name.vi);
   const [editNameEn, setEditNameEn] = React.useState<string>(asset.name.en);
+  // P0-4 (13/12/2026): vật chưa có khối lượng thật thì để TRỐNG —
+  // không điền sẵn 66,25 g của trụ nhôm cho vật bất kỳ (lưu sẽ thành
+  // referenceMass 'verified' bịa). Người sửa tự nhập số đo thật.
   const [editMassG, setEditMassG] = React.useState<string>(
-    String(asset.scientificProperties.referenceMass?.value ?? 66.25),
+    asset.scientificProperties.referenceMass?.value !== undefined
+      ? String(asset.scientificProperties.referenceMass.value)
+      : '',
   );
   const [editCapacityMl, setEditCapacityMl] = React.useState<string>(
     String(asset.scientificProperties.capacity?.value ?? 0),
@@ -435,7 +440,11 @@ export const StudentEquipmentDetailModal: React.FC<StudentEquipmentDetailModalPr
 
   const handleSaveProductEdits = () => {
     if (!onSaveUpdatedAsset) return;
-    const nextMass = Math.max(0.1, Number(editMassG) || 50);
+    const parsedMass = Number(editMassG);
+    const nextMass =
+      editMassG.trim() !== '' && Number.isFinite(parsedMass) && parsedMass > 0
+        ? parsedMass
+        : null;
     const nextCap = Math.max(0, Number(editCapacityMl) || 0);
     const nextW = Math.max(5, Number(editWidthMm) || asset.geometry.dimensions.widthOrDiameter.value);
     const nextH = Math.max(5, Number(editHeightMm) || asset.geometry.dimensions.height.value);
@@ -472,11 +481,15 @@ export const StudentEquipmentDetailModal: React.FC<StudentEquipmentDetailModalPr
           ...asset.scientificProperties.material,
           value: editMaterial.trim() || asset.scientificProperties.material.value,
         },
-        referenceMass: {
-          value: nextMass,
-          unit: 'g',
-          status: 'verified',
-        },
+        ...(nextMass !== null
+          ? {
+              referenceMass: {
+                value: nextMass,
+                unit: 'g',
+                status: 'verified' as const,
+              },
+            }
+          : {}),
         ...(nextCap > 0
           ? {
               capacity: {
@@ -488,6 +501,10 @@ export const StudentEquipmentDetailModal: React.FC<StudentEquipmentDetailModalPr
           : {}),
       },
     };
+    if (nextMass === null) {
+      // Để trống = chưa biết khối lượng: gỡ hẳn, không giữ số cũ/bịa.
+      delete updated.scientificProperties.referenceMass;
+    }
     onSaveUpdatedAsset(updated);
     setIsEditingProduct(false);
   };
@@ -627,6 +644,7 @@ export const StudentEquipmentDetailModal: React.FC<StudentEquipmentDetailModalPr
                     type="number"
                     step="0.01"
                     value={editMassG}
+                    placeholder="Chưa đo — nhập số đo thật"
                     onChange={(e) => setEditMassG(e.target.value)}
                     className="w-full px-2.5 py-1.5 rounded-[7px] bg-white border border-amber-400 font-mono font-extrabold text-[#1D63E8]"
                   />

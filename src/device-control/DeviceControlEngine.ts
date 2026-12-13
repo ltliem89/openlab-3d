@@ -107,9 +107,28 @@ export class DeviceControlEngine {
       topology,
     });
 
-    return {
+    // P0-3 (audit 12/12/2026): solver derived KHÔNG được ghi đè khóa
+    // output mà profile đã khai báo VÀ đã tính từ state thật. Trước đây
+    // {...base, ...derived} khiến nhiệt kế state 100 °C hiện 25 °C
+    // (FluidThermalSolver không đọc state.temperatureC, trả nhiệt độ
+    // phòng), thấu kính d'=16,7 cm bị ghi đè 20 cm, bình tràn bị ghi
+    // đè 0. Solver vẫn bổ sung: (a) khóa khai báo mà profile không trả
+    // (vd cốc temperatureC = "Nhiệt độ dừng dự báo" Vòng 74), (b) mọi
+    // khóa derived ngoài danh sách output khai báo.
+    const merged: Record<string, any> = {
       ...baseOutputs,
       ...solverRes.derived,
+    };
+    if (profile) {
+      for (const out of profile.outputs) {
+        if (baseOutputs[out.key] !== undefined) {
+          merged[out.key] = baseOutputs[out.key];
+        }
+      }
+    }
+
+    return {
+      ...merged,
       _uncertainty: solverRes.uncertainty,
       _provenance: solverRes.provenance,
     };

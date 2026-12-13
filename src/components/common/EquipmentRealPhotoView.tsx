@@ -3,6 +3,7 @@ import { AssetDefinition } from '../../domain/types';
 import {
   htmlEquipmentModuleRegistry,
   RealPhotoAnnotationPin,
+  sanitizeModuleSvgMarkup,
 } from '../../three-runtime/HtmlEquipmentModuleRegistry';
 import {
   PREINSTALLED_LIBRARY_REAL_PHOTOS,
@@ -123,7 +124,7 @@ function getDefaultAnnotations(asset: AssetDefinition): RealPhotoAnnotationPin[]
     {
       xPercent: 50,
       yPercent: 84,
-      label: `Đế tiếp xúc chuẩn mặt bàn phẳng (Khối lượng thực: ${asset.scientificProperties.referenceMass?.value ?? 100} g)`,
+      label: `Đế tiếp xúc chuẩn mặt bàn phẳng (Khối lượng thực: ${asset.scientificProperties.referenceMass?.value !== undefined ? `${asset.scientificProperties.referenceMass.value} g` : 'chưa đo'})`,
     },
   ];
 }
@@ -293,7 +294,7 @@ export const EquipmentRealPhotoView: React.FC<EquipmentRealPhotoViewProps> = ({
             ) : customModule?.realPhotoMarkup ? (
               <div
                 className="relative z-10 w-full h-full flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:object-contain"
-                dangerouslySetInnerHTML={{ __html: customModule.realPhotoMarkup }}
+                dangerouslySetInnerHTML={{ __html: sanitizeModuleSvgMarkup(customModule.realPhotoMarkup) }}
               />
             ) : (
               <div className="relative z-10 flex flex-col items-center justify-center">
@@ -408,11 +409,16 @@ export const EquipmentRealPhotoView: React.FC<EquipmentRealPhotoViewProps> = ({
                 {asset.geometry.boundingBoxM.height}m)
               </div>
               <div className="text-slate-300">
-                • Khối lượng khô: {asset.scientificProperties.referenceMass?.value ?? 100} g
+                • Khối lượng khô:{' '}
+                {asset.scientificProperties.referenceMass?.value !== undefined
+                  ? `${asset.scientificProperties.referenceMass.value} g`
+                  : 'chưa đo'}
               </div>
               <div className="text-slate-300">
                 • Thể tích chiếm chỗ:{' '}
-                {asset.scientificProperties.referenceVolume?.value ?? 20} cm³
+                {asset.scientificProperties.referenceVolume?.value !== undefined
+                  ? `${asset.scientificProperties.referenceVolume.value} cm³`
+                  : 'chưa đo'}
               </div>
               <div className="text-sky-300">
                 • Hiển thị số đo: Đồng bộ 360°

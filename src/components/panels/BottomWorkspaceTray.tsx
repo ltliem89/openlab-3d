@@ -115,47 +115,32 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
       }
     }
 
+    // P0-4 (13/12/2026): nhãn này là số đo LIVE trên bàn — chưa có cân/
+    // bình chứa thật thì hiện "Chưa đo", không hiện số mẫu 66,25 g /
+    // 50,0 mL hay P/F/F_A, d/d'/f, T/Q ghi cứng theo bài (số bịa).
+    // Bảng "Kết quả minh họa" (tab results) vẫn giữ số mẫu có nhãn rõ.
     const formattedMass =
       balanceMassG !== null
         ? isConverted
           ? `${formatLocalizedNumber(balanceMassG * 1000, 0, lang)} mg`
           : `${formatLocalizedNumber(balanceMassG, 2, lang)} g`
-        : t('tray.sample', {
-            v: isConverted
-              ? `${formatLocalizedNumber(66250, 0, lang)} mg`
-              : `${formatLocalizedNumber(66.25, 2, lang)} g`,
-          });
+        : t('bot.notMeasured');
 
-    const sampleVolMl = liquidVesselCount > 0 ? totalLiquidMl : 50.0;
-    const formattedVolume = isConverted
-      ? `${formatLocalizedNumber(sampleVolMl / 1000, 4, lang)} L`
-      : `${formatLocalizedNumber(sampleVolMl, 1, lang)} mL`;
+    const formattedVolume =
+      liquidVesselCount > 0
+        ? isConverted
+          ? `${formatLocalizedNumber(totalLiquidMl / 1000, 4, lang)} L`
+          : `${formatLocalizedNumber(totalLiquidMl, 1, lang)} mL`
+        : t('bot.notMeasured');
 
-    const isOpticsExp = activeExperiment.experimentId === 'OL3D-EXP-OPTICS-LENS-0001';
-    const isDisplacementExp = activeExperiment.experimentId === 'OL3D-EXP-DISPLACEMENT-0001';
-    const isThermalExp = activeExperiment.experimentId === 'OL3D-EXP-THERMAL-BOIL-0001';
-
-    let metricLabel = t('tray.metric', { mass: formattedMass, volume: formattedVolume });
-    if (isOpticsExp) {
-      metricLabel = isConverted
-        ? "$d = 200\\text{ mm} \\cdot d' = 200\\text{ mm} \\cdot f = +100\\text{ mm}$"
-        : "$d = 20.0\\text{ cm} \\cdot d' = 20.0\\text{ cm} \\cdot f = +10.0\\text{ cm}$";
-    } else if (isDisplacementExp) {
-      metricLabel = isConverted
-        ? '$P = 650\\text{ mN} \\cdot F = 410\\text{ mN} \\cdot F_A = 240\\text{ mN}$'
-        : '$P = 0.65\\text{ N} \\cdot F = 0.41\\text{ N} \\cdot F_A = 0.24\\text{ N}$';
-    } else if (isThermalExp) {
-      metricLabel = isConverted
-        ? '$T = 100.0^\\circ\\text{C} = 373.15\\text{ K} \\cdot Q = 31.38\\text{ kJ}$'
-        : '$T_1 = 25.0^\\circ\\text{C} \\cdot T_{\\text{soi}} = 100.0^\\circ\\text{C} \\cdot Q = 31380\\text{ J}$';
-    }
+    const metricLabel = t('tray.metric', { mass: formattedMass, volume: formattedVolume });
 
     return {
       formattedMass,
       formattedVolume,
       metricLabel,
     };
-  }, [sceneInstances, assetsMap, isConverted, activeExperiment.experimentId, lang, t]);
+  }, [sceneInstances, assetsMap, isConverted, lang, t]);
 
   // Vòng 11 (a): ống đong có chất lỏng trên bàn → hiện nút "Xác nhận số đọc"
   // cạnh dòng thể tích, để chấm điểm thị sai meniscus theo góc nhìn camera

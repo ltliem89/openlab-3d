@@ -3,6 +3,7 @@ import { ProceduralArchetype } from '../../domain/types';
 import {
   htmlEquipmentModuleRegistry,
   HtmlEquipmentModulePackage,
+  sanitizeModuleSvgMarkup,
 } from '../../three-runtime/HtmlEquipmentModuleRegistry';
 import { PREINSTALLED_LIBRARY_REAL_PHOTOS } from '../../three-runtime/EquipmentImagePreviewController';
 import { getLibraryFolderName } from '../../three-runtime/LocalDiskLibraryEngine';
@@ -112,7 +113,7 @@ export const EquipmentThumbnailSvg: React.FC<EquipmentThumbnailSvgProps> = ({
     return (
       <div
         className={`${className} flex items-center justify-center [&>svg]:w-full [&>svg]:h-full`}
-        dangerouslySetInnerHTML={{ __html: customModule.iconSvgMarkup }}
+        dangerouslySetInnerHTML={{ __html: sanitizeModuleSvgMarkup(customModule.iconSvgMarkup) }}
         aria-hidden="true"
       />
     );

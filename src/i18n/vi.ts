@@ -388,6 +388,11 @@ export const STRINGS_VI = {
     handModelLoadFailed: 'Không nạp được mô hình nhận diện tay — kiểm tra mạng rồi thử lại',
     handCameraRegion: 'Camera nhận diện bàn tay',
     handTwoHandsBadge: '2 TAY',
+    handDiagWaiting: 'CHẨN ĐOÁN BUÔNG VẬT: đang chờ số liệu…',
+    handDiagNoRelease: 'chưa buông lần nào',
+    handDiagNoSafety: 'chưa ép rơi lần nào',
+    handDiagAt: 'lúc',
+    handDiagHeight: 'cao',
     handGuideLong:
       'Chụm ngón cái + ngón trỏ để cầm, buông ra để thả rơi. Chụm nhanh để chạm mở thiết bị. Xòe 2 tay rồi mở ra để phóng to khung nhìn (khi máy đủ mạnh). Chụm 2 tay rồi vặn như vô-lăng để xoay vật. Đẩy một tay tới, kéo tay kia lui để xoay khung nhìn. Giơ 1 tay mở lên cao, giữ yên 1 giây để điều khiển con trỏ bấm nút bằng tay. Video chỉ xử lý trên máy, không gửi đi đâu.',
     handNoDeviceTouched: 'Tay chưa chạm thiết bị nào — đưa tay tới gần một thiết bị rồi chụm lại',
@@ -1598,6 +1603,12 @@ export const STRINGS_VI = {
       submerge: 'Thả chìm vào {name} (ΔV = +{v} cm³)',
       hookAdd: 'Móc thêm vào Lực kế lò xo (Tổng trọng lượng P = {p} N)',
       hook: 'Móc vào Lực kế lò xo (Trọng lượng P = {p} N)',
+      scalePlaceUnknown: 'Đặt lên đĩa Cân điện tử (khối lượng chưa đo)',
+      scaleAddUnknown: 'Cộng thêm vào Cân điện tử (Tổng {n} vật, khối lượng chưa đo đủ)',
+      submergeUnknown: 'Thả chìm vào {name} (thể tích vật chưa đo)',
+      submergeAddUnknown: 'Thả thêm vào {name} (thể tích chưa đo đủ)',
+      hookUnknown: 'Móc vào Lực kế lò xo (khối lượng vật chưa đo)',
+      hookAddUnknown: 'Móc thêm vào Lực kế lò xo (khối lượng chưa đo đủ)',
       hookReject: '⚠️ Không thể móc "{name}" vào Lực kế! Chỉ chấp nhận Quả cân chuẩn hoặc Mẫu vật có quai móc.',
       caliperMeasure: '📏 Kẹp đo bằng Thước cặp du xích: d = {d} mm (Chính {main} mm + Du xích {vern} mm)',
       caliperReverse: '📏 Đưa Thước cặp vào kẹp đo "{name}": d = {d} mm (Chính {main} + Du xích {vern} mm)',
@@ -1640,6 +1651,7 @@ export const STRINGS_VI = {
       leverHint: 'Thanh đòn bẩy chia vạch đối xứng 18 lỗ (-9..+9). Điều chỉnh ốc đối trọng hoặc treo quả cân để khảo sát quy tắc mômen lực ∑M = 0',
       vesselsHint: 'Bình thông nhau 3 nhánh dị hình: Mặt thoáng chất lỏng đứng yên ở các nhánh luôn ở cùng một độ cao nằm ngang',
       customHint: '{label} ({min}..{max} {unit}) · Kéo đặt lên Cân điện tử ({mass} g) hoặc phối hợp Cốc dung dịch',
+      customHintNoMass: '{label} ({min}..{max} {unit}) · Kéo đặt lên Cân điện tử (khối lượng chưa đo) hoặc phối hợp Cốc dung dịch',
       beamOn: 'CHÙM TIA: BẬT',
       beamOff: 'CHÙM TIA: TẮT',
       prismHint: 'Tán sắc chùm sáng trắng qua lăng kính A = 60° thành dải 7 màu quang phổ',
@@ -2174,5 +2186,20 @@ export const STRINGS_VI = {
       selfWire: '⚠️ Không nối dây vào chính thiết bị đó — chọn chốt trên thiết bị khác.',
       pendingWire: '👉 Đã chọn {label} — chạm vào một chốt khác để nối dây (chạm lại chốt này để huỷ).',
     },
+  },
+  // P0-5 (audit 12/12/2026): module HTML đã lưu chờ xác nhận / bị chặn
+  // API nhạy cảm — script chạy ngay trong trang, không sandbox cô lập.
+  moduleSecurity: {
+    pendingTitle: 'Module đã lưu đang chờ xác nhận',
+    pendingBody:
+      'Các module dưới đây được nạp từ thư viện đã lưu trên máy. Script của module chạy ngay trong trang (không có sandbox cô lập) nên chỉ chạy sau khi giáo viên xác nhận. Chỉ xác nhận module từ nguồn tin cậy.',
+    pendingBlocked:
+      'Chứa API nhạy cảm ({apis}) — sẽ bị chặn kể cả khi xác nhận.',
+    confirmOne: 'Chạy module này',
+    confirmAll: 'Chạy tất cả',
+    dismiss: 'Bỏ qua',
+    blockedTitle: 'Module bị chặn',
+    blockedBody:
+      'Mã script chứa API nhạy cảm ({apis}) nên không được chạy. Module HTML chạy ngay trong trang, không có sandbox cô lập — chỉ nạp module từ nguồn tin cậy.',
   },
 } as const;
