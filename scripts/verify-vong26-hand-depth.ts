@@ -473,7 +473,7 @@ console.log('9. GĐ2: calibrateDepthReference + DepthTrustTracker + freezeZ');
   check('panel reset luật đóng băng + hủy hiệu chuẩn khi mất tay', panel2.includes('slotA.depthTrust.reset()') && panel2.includes('slotB.depthTrust.reset()') && panel2.includes("layout.handCalibLost"));
   check('panel KHÔNG lưu s_ref ra localStorage (không có khóa lưu s_ref)', !panel2.includes('hand_sref') && !panel2.includes('handSRef'));
   check('panel KHÔNG tạo bóng đáp thứ hai (không chứa ghostDisc)', !panel2.includes('ghostDisc'));
-  check('viewport chỉ có 1 cặp bóng đáp (ghostDisc ×6, ghostLine ×6 trong source)', viewport2.split('ghostDisc').length - 1 === 6 && viewport2.split('ghostLine').length - 1 === 6);
+  check('viewport chỉ có 1 cặp bóng đáp (ghostDisc ×7 gồm dòng opacity fine GĐ1 14/12/2026, ghostLine ×6 trong source)', viewport2.split('ghostDisc').length - 1 === 7 && viewport2.split('ghostLine').length - 1 === 6);
   // Vòng 52: đĩa ma KHÔNG còn đặt từ điểm con trỏ tay (p.x) — đặt từ
   // ĐÍCH VẬT (tx/tz qua heldVisualTarget) lúc cầm, và từ điểm đáp dự
   // đoán (dropGhost.landing) lúc rơi; tay chỉ còn dẫn vật qua neo.

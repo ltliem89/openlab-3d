@@ -905,7 +905,7 @@ console.log('--- §8h: không xung đột zoom G7 / cầm 2 tay G9 (pose loại 
   // V80 2.1: khóa theo dạng lệnh mới nhiều dòng + tham số 4 depthSpanFactor
   // (V56-fix đòn 4a-1) — khóa chuỗi 1 dòng cũ không còn khớp code thật.
   check("Panel: zoom chỉ khi 2 tay XÒE (bothOpen inline vào zoom tracker — V50: isZoomOpenPose ≥ 4/5 ngón) + depthSpanFactor (V56-fix)", /st\.zoom\.update\(\s*span,\s*isZoomOpenPose\(lmA\) && isZoomOpenPose\(lmB\),\s*nowMs,\s*depthSpanFactor,?\s*\)/.test(panelSrc));
-  check("Panel: xoay chỉ khi 2 tay CHỤM (bothPinching = isGrabPinch — V51 nới từ pose 'pinch')", panelSrc.includes('isGrabPinch(lmA)') && panelSrc.includes('isGrabPinch(lmB)') && panelSrc.includes('const bothPinching ='));
+  check("Panel: xoay chỉ khi 2 tay CHỤM (bothPinching = isGrabPinch — V51 nới từ pose 'pinch')", panelSrc.includes('isGrabPinch(lmA, calibRef.current.pinchOn)') && panelSrc.includes('isGrabPinch(lmB, calibRef.current.pinchOn)') /* 14/12/2026 re-baseline: ngưỡng pinch cá nhân GĐ1 mục 7 */ && panelSrc.includes('const bothPinching ='));
   check("Panel: cầm 2 tay cần 1 tay NẮM làm neo (anchorFisted) — không trùng xoay (2 chụm)", panelSrc.includes("anchorFisted: anchorPose === 'fist'") && panelSrc.includes("poseA === 'fist'"));
   // Tracker xoay không khởi động với 2 tay xòe (pose zoom).
   const rot = new TwoHandRotateTracker();

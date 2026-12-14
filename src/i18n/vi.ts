@@ -378,6 +378,14 @@ export const STRINGS_VI = {
     // Vòng 60 (khu vực chờ + vòng snap tay): nhãn khay 1 từ + hint giữ-yên-lúc-buông.
     stagingTrayLabel: 'Chờ',
     handHoldStillHint: 'Giữ yên rồi buông',
+    // GĐ1 14/12/2026: nhãn ý định thí điểm + clutch nghỉ tay (viewport).
+    handIntentVerbGrab: 'cầm lấy',
+    handIntentVerbPress: 'bấm nút',
+    handIntentVerbPlace: 'đặt lên',
+    handIntentVerbPour: 'rót',
+    handIntentVerbAdjust: 'chỉnh',
+    handIntentVerbConnect: 'nối dây',
+    handClutchRest: 'Nghỉ tay — vật đang được giữ yên',
     // Vòng 63 (QĐ-23): chụm lại < 300 ms sau khi buông mà vật đã rơi ngoài 20 cm.
     handRegrabTooFar: 'Vật vừa buông đã rơi xa tay — đưa tay tới gần vật rồi chụm lại',
     // Vòng 69 (KT-04): chuỗi panel tay + reducer + controller (35 key mới + 2 tái dùng handLost/handWeakMachine; M0-5 master duyệt 05:56 08/12).

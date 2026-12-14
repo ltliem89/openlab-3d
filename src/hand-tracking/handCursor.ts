@@ -310,3 +310,164 @@ export class HandCursorDwellTracker {
     this.pinchStartMs = null;
   }
 }
+
+/**
+ * GĐ1 làn C (14/12/2026) — Cuộn panel bằng tay: chụm-kéo dọc trong vùng
+ * panel cuộn được (data-hand-scrollable). Module THUẦN như phần trên:
+ * panel (HandCameraPanel, làn tích hợp) tìm vùng cuộn bằng
+ * elementFromPoint → closest('[data-hand-scrollable]'), nuôi tracker này,
+ * rồi áp scrollDeltaPx vào el.scrollTop (kẹp bằng clampHandScrollTop).
+ *
+ * Arbitration (không tranh cầm vật/zoom/quay):
+ * - Chỉ sống trong chế độ con trỏ DOM (1 tay, không cầm vật — cổng vào
+ *   chế độ đã khóa holding/twoHands). Tracker tự từ chối arm khi
+ *   holding || twoHands || không có vùng cuộn tại điểm chụm bắt đầu.
+ * - Zoom/quay là 2 tay xòe ở chế độ bàn — khác pose + khác chế độ, và
+ *   twoHands=true làm tracker không arm.
+ * - Kéo dọc > 12 mm (quy đổi px qua pxPerMm do caller cấp — caller biết
+ *   bề rộng khung/bàn, module không bịa tỉ lệ vật lí) → bắt đầu cuộn và
+ *   HỦY click/dwell: suppressClick=true từ khung vượt ngưỡng tới hết
+ *   khung buông chụm, caller phải bỏ qua/reset dwell trong lúc đó.
+ * - Chống click sớm: chụm-click phụ bắn ở 150 ms, trước khi kéo chậm
+ *   kịp vượt 12 mm. Nên khi tracker đang arm (scrollableId != null)
+ *   caller ĐÓNG BĂNG dwell (không nuôi tracker dwell) suốt lúc chụm;
+ *   buông mà chưa vượt ngưỡng → tapCompleted=true đúng khung buông,
+ *   caller click phần tử clickable tại điểm bắt đầu chụm (tap vẫn
+ *   dùng được, kéo thì không click nhầm). Dwell tay xòe không đổi.
+ * - Kéo ngang trội hơn dọc mà vượt 12 mm → hủy click nhưng KHÔNG cuộn
+ *   (tránh cuộn chéo; lật trang ngang là cử chỉ riêng P1-9, chưa làm).
+ * - Chụm giữ yên / kéo ≤ 12 mm rồi buông → không cuộn, không suppress:
+ *   dwell/chụm-click trên nút trong panel vẫn hoạt động như cũ.
+ * - Parity chuột/phím: không đụng wheel/keyboard/overflow gốc.
+ *
+ * Số 12 mm là ngưỡng hủy click của lộ trình GĐ1/P1-9 (chưa đo tay thật).
+ */
+export const HAND_PANEL_SCROLL_CANCEL_MM = 12;
+
+export interface HandPanelScrollInput {
+  /** Đang chụm (pinch) ở khung này. */
+  pinching: boolean;
+  /** Tọa độ con trỏ màn hình (px CSS). */
+  x: number;
+  y: number;
+  /** Tên vùng cuộn dưới con trỏ (data-hand-scrollable), null nếu không có. */
+  scrollableId: string | null;
+  /** Đang cầm vật (chế độ bàn) — true thì không bao giờ arm. */
+  holding: boolean;
+  /** Đang có 2 tay (zoom/quay/twist) — true thì không bao giờ arm. */
+  twoHands: boolean;
+  /** Tỉ lệ px màn hình trên 1 mm tay, caller cấp; ≤ 0 → không arm. */
+  pxPerMm: number;
+  nowMs: number;
+}
+
+export interface HandPanelScrollOutput {
+  /** Đang cuộn thật ở khung này (đã vượt 12 mm dọc). */
+  scrolling: boolean;
+  /** Delta cộng vào scrollTop khung này (kéo lên = cuộn xuống, như chạm). */
+  scrollDeltaPx: number;
+  /** true → caller hủy click/dwell khung này (kéo đã vượt 12 mm). */
+  suppressClick: boolean;
+  /** Vùng cuộn đang bị kéo (null khi không arm). */
+  scrollableId: string | null;
+  /** Khung buông chụm trong vùng cuộn mà chưa kéo vượt 12 mm → tap. */
+  tapCompleted: boolean;
+}
+
+const SCROLL_IDLE: HandPanelScrollOutput = {
+  scrolling: false,
+  scrollDeltaPx: 0,
+  suppressClick: false,
+  scrollableId: null,
+  tapCompleted: false,
+};
+
+export class HandPanelScrollTracker {
+  private armedId: string | null = null;
+  private anchorX = 0;
+  private anchorY = 0;
+  private lastY = 0;
+  private cancelled = false;
+  private scrolling = false;
+
+  update(input: HandPanelScrollInput): HandPanelScrollOutput {
+    const { pinching, x, y, scrollableId, holding, twoHands, pxPerMm } = input;
+    if (!pinching) {
+      // Khung buông: nếu đã kéo vượt ngưỡng thì vẫn suppress để click
+      // lúc buông không bắn; khung sau về idle sạch.
+      const wasCancelled = this.cancelled;
+      const id = this.armedId;
+      this.reset();
+      if (wasCancelled) {
+        return {
+          scrolling: false, scrollDeltaPx: 0, suppressClick: true,
+          scrollableId: id, tapCompleted: false,
+        };
+      }
+      return id
+        ? { ...SCROLL_IDLE, scrollableId: id, tapCompleted: true }
+        : SCROLL_IDLE;
+    }
+    if (this.armedId === null) {
+      // Chỉ arm tại điểm bắt đầu chụm, trong vùng cuộn, 1 tay rảnh.
+      if (holding || twoHands || !scrollableId || !(pxPerMm > 0)) {
+        return SCROLL_IDLE;
+      }
+      this.armedId = scrollableId;
+      this.anchorX = x;
+      this.anchorY = y;
+      this.lastY = y;
+      this.cancelled = false;
+      this.scrolling = false;
+      return { ...SCROLL_IDLE, scrollableId: this.armedId };
+    }
+    // Đang arm: giữ nguyên vùng cuộn gốc dù con trỏ trôi ra ngoài panel.
+    const dxMm = (x - this.anchorX) / pxPerMm;
+    const dyMm = (y - this.anchorY) / pxPerMm;
+    if (!this.cancelled && Math.hypot(dxMm, dyMm) > HAND_PANEL_SCROLL_CANCEL_MM) {
+      this.cancelled = true;
+      // Chỉ cuộn khi thành phần dọc trội (kéo dọc theo lộ trình).
+      this.scrolling = Math.abs(dyMm) >= Math.abs(dxMm);
+      // Mốc delta tính từ điểm vượt ngưỡng để panel không nhảy vọt.
+      this.lastY = y;
+      return {
+        scrolling: this.scrolling,
+        scrollDeltaPx: 0,
+        suppressClick: true,
+        scrollableId: this.armedId,
+        tapCompleted: false,
+      };
+    }
+    if (this.cancelled && this.scrolling) {
+      const delta = -(y - this.lastY);
+      this.lastY = y;
+      return {
+        scrolling: true,
+        scrollDeltaPx: delta,
+        suppressClick: true,
+        scrollableId: this.armedId,
+        tapCompleted: false,
+      };
+    }
+    this.lastY = y;
+    return {
+      scrolling: false,
+      scrollDeltaPx: 0,
+      suppressClick: this.cancelled,
+      scrollableId: this.armedId,
+      tapCompleted: false,
+    };
+  }
+
+  reset(): void {
+    this.armedId = null;
+    this.cancelled = false;
+    this.scrolling = false;
+  }
+}
+
+/** Kẹp scrollTop vào [0, max] — caller áp sau khi cộng scrollDeltaPx. */
+export function clampHandScrollTop(value: number, maxScrollTop: number): number {
+  if (!(maxScrollTop > 0)) return 0;
+  return Math.min(maxScrollTop, Math.max(0, value));
+}

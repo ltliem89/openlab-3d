@@ -252,7 +252,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
       {/* Tray Header & Tab Switcher */}
       <div className="h-9 px-3 border-b border-slate-800/80 flex items-center justify-between gap-4 shrink-0 bg-[#0B0F17]/70">
         <div className="flex items-center gap-2 overflow-x-auto">
-          <button
+          <button data-hand-clickable="ws-tab-procedure"
             type="button"
             onClick={() => {
               setActiveTab('procedure');
@@ -268,7 +268,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
             <span>{t('tray.tabProcedure', { count: steps.length })}</span>
           </button>
 
-          <button
+          <button data-hand-clickable="ws-tab-results"
             type="button"
             onClick={() => {
               setActiveTab('results');
@@ -284,7 +284,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
             <span>{t('tray.tabResults')}</span>
           </button>
 
-          <button
+          <button data-hand-clickable="ws-tab-environments"
             type="button"
             onClick={() => {
               setActiveTab('environments');
@@ -304,7 +304,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
         <div className="flex items-center gap-2.5 shrink-0">
           {/* Nút tua ngược thời gian ChronoCausal (Đệm vòng 60s / 3600 frames) */}
           <div className="flex items-center gap-1.5 bg-slate-900/90 border border-slate-700 px-2 py-1 rounded-lg">
-            <button 
+            <button data-hand-clickable="tray-rewind" 
               type="button"
               onClick={() => {
                 (typeof window !== 'undefined' && window.chronoCausalSandbox
@@ -320,7 +320,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
           </div>
 
           {/* Scientific Measurement Unit Toggle Button (g/mL <-> mg/L) */}
-          <button
+          <button data-hand-clickable="tray-unit-toggle"
             type="button"
             onClick={handleToggleUnitMode}
             aria-pressed={isConverted}
@@ -351,7 +351,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
             ))}
           </select>
 
-          <button
+          <button data-hand-clickable="tray-collapse"
             type="button"
             onClick={() => setIsCollapsed((v) => !v)}
             className="h-6.5 px-2 rounded-[6px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[11.5px] font-extrabold flex items-center gap-0.5 whitespace-nowrap cursor-pointer shadow-xs"
@@ -368,7 +368,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
 
       {/* Tray Body */}
       {!isCollapsed && (
-        <div className="flex-1 overflow-y-auto p-3">
+        <div data-hand-scrollable="tray-workspace" className="flex-1 overflow-y-auto p-3">
           {/* TAB A: EXPERIMENT PROCEDURE */}
           {activeTab === 'procedure' && activeStep && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 h-full">
@@ -378,7 +378,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                   {steps.map((st, idx) => {
                     const isCurrent = idx === currentStepIndex;
                     return (
-                      <button
+                      <button data-hand-clickable="step-jump"
                         key={st.id}
                         type="button"
                         onClick={() => onStepChange(idx)}
@@ -400,7 +400,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                 </div>
 
                 <div className="pt-2 mt-2 border-t border-slate-800 flex items-center justify-between gap-2">
-                  <button
+                  <button data-hand-clickable="step-prev"
                     type="button"
                     disabled={currentStepIndex === 0}
                     onClick={() => onStepChange(Math.max(0, currentStepIndex - 1))}
@@ -412,7 +412,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                   <span className="text-[11px] font-mono text-slate-400 tabular-nums">
                     {t('tray.stepCounter', { cur: currentStepIndex + 1, total: steps.length })}
                   </span>
-                  <button
+                  <button data-hand-clickable="step-next"
                     type="button"
                     disabled={currentStepIndex >= steps.length - 1}
                     onClick={() =>
@@ -438,7 +438,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                         <RichMathText text={liveScenarioSummary.metricLabel} />
                       </span>
                       {confirmCylInstance && onConfirmVolumeReading && (
-                        <button
+                        <button data-hand-clickable="ws-confirm-volume"
                           type="button"
                           onClick={() => onConfirmVolumeReading(confirmCylInstance.instanceId)}
                           className="px-2 py-0.5 text-[11px] font-semibold bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 rounded"
@@ -478,7 +478,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                               {asset?.name[lang] || reqId}
                             </span>
                           ) : (
-                            <button
+                            <button data-hand-clickable="ws-add-asset"
                               type="button"
                               onClick={() => onAddAssetToScene(reqId)}
                               className="text-amber-300 hover:text-amber-200 underline flex items-center gap-1"
@@ -517,7 +517,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
                       </span>
                     );
                   })}
-                  <button
+                  <button data-hand-clickable="tray-unit-toggle"
                     type="button"
                     onClick={handleToggleUnitMode}
                     className="font-mono text-[11px] font-semibold px-2.5 py-0.5 rounded border border-cyan-500/50 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 flex items-center gap-1.5 cursor-pointer transition-colors"
@@ -580,7 +580,7 @@ export const BottomWorkspaceTray: React.FC<BottomWorkspaceTrayProps> = ({
               {environments.map((env) => {
                 const isSelected = env.environmentId === activeEnvironmentId;
                 return (
-                  <button
+                  <button data-hand-clickable="ws-environment-select"
                     key={env.environmentId}
                     type="button"
                     onClick={() => onSelectEnvironment(env.environmentId)}

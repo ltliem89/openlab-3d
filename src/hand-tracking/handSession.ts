@@ -89,8 +89,22 @@ import type {
   RotateTargetCandidate,
 } from './handMath';
 import { nearestFreeShelfSlot, shelfSlotKey } from '../three-runtime/shelfSlots';
-import { findHandButtonPress, isNearHandButton } from './handButtons';
-import type { HandButtonAnchor, HandButtonId } from './handButtons';
+import {
+  findHandButtonPress,
+  findHandSliderPress,
+  handAnchorDistanceM,
+  handSliderDragValue,
+  isHandButtonHit,
+  isNearHandButton,
+  HAND_AFFORDANCE_TIE_M,
+  HAND_BUTTON_DWELL_MS,
+  HAND_SLIDER_TAP_CANCEL_M,
+} from './handButtons';
+import type {
+  HandButtonAnchor,
+  HandButtonId,
+  HandSliderAnchor,
+} from './handButtons';
 
 /**
  * Vòng 63: biên trên của dải "trượt lưới gần" (m) — vật buông tay đáp bàn
@@ -299,13 +313,47 @@ export interface HandSessionState {
   /** Vòng 73 (#19): tap tay gần nhất lên vật kệ — tap 2 cùng vật trong
    *  cửa sổ HAND_SHELF_DOUBLE_TAP_MS thì vật rơi xuống bàn. */
   lastShelfTap: { instanceId: string; atMs: number } | null;
+  /**
+   * GĐ1 Iron Man 14/12/2026: dwell bấm nút thiết bị — chụm giữ trên nút
+   * (sự kiện 'grab' trúng hitbox nút khi tay rảnh) đếm HAND_BUTTON_DWELL_MS
+   * rồi bấm đúng 1 lần (fired chốt, giữ tiếp không bấm lại); rời hitbox /
+   * buông chụm / mất dấu trước khi đầy vòng = hủy, không bấm, không thành
+   * grab vật cha. Arbitration: affordance bộ phận con thắng cầm vật cha,
+   * thua cursor DOM/đang cầm/zoom/quay/twist (panel + guard ở reducer).
+   */
+  buttonDwell: {
+    anchor: HandButtonAnchor;
+    startedMs: number;
+    fired: boolean;
+    lastProgress: number;
+  } | null;
+  /**
+   * GĐ1 P1-1 14/12/2026: chụm-kéo tuyến tính slider/van trượt — chụm trên
+   * tay cầm (hitbox ≥26 mm) giữ ≥150 ms (sự kiện 'grab'), kéo dọc trục,
+   * vùng chết 6 mm, kéo >12 mm hủy tap (committed); giá trị phát qua
+   * effect dispatch-slider-value để App chốt đúng đường chuột inspector.
+   * Buông/mất dấu = kết thúc kéo, giá trị giữ nguyên như chuột.
+   */
+  sliderDrag: {
+    anchor: HandSliderAnchor;
+    startPoint: BenchPoint;
+    startValue: number;
+    lastValue: number;
+    committed: boolean;
+  } | null;
+  /**
+   * GĐ1 14/12/2026: hòa affordance nút↔slider (cả hai trúng, tâm chênh
+   * < HAND_AFFORDANCE_TIE_M) — không đoán: khóa mọi affordance/cầm vật
+   * tới khi buông chụm (release/place/tracking-lost mở khóa).
+   */
+  affordanceTieLock: boolean;
 }
 
 /** Vòng 73: cửa sổ double-tap kệ (khởi điểm 500 ms — chốt từ M3-fetch). */
 export const HAND_SHELF_DOUBLE_TAP_MS = 500;
 
 export function createHandSessionState(): HandSessionState {
-  return { grab: null, rotate: null, drops: {}, lastReleased: null, lastRotateBlockedNotify: null, lastShelfTap: null };
+  return { grab: null, rotate: null, drops: {}, lastReleased: null, lastRotateBlockedNotify: null, lastShelfTap: null, buttonDwell: null, sliderDrag: null, affordanceTieLock: false };
 }
 
 // ---------------------------------------------------------------------------
@@ -423,6 +471,12 @@ export interface HandSessionContext {
    * neo (tap chạy đường chọn vật như cũ). Reducer chỉ ĐỌC neo, không tính.
    */
   buttonAnchors?: HandButtonAnchor[];
+  /**
+   * GĐ1 P1-1 14/12/2026: neo tay cầm slider/van trượt — viewport tính từ
+   * scene graph (như neo nút), App đưa qua ctx. Rỗng/thiếu = chưa có neo
+   * slider (chụm trên tay cầm chạy đường cầm vật như cũ).
+   */
+  sliderAnchors?: HandSliderAnchor[];
   /** Hàm dịch thuần (App truyền translate đã bind lang) — reducer cần để dựng message toast, không import i18n. */
   translateFn: (key: string, params?: Record<string, string | number>) => string;
   /** Tên hiển thị của instance (customLabel → tên vi → assetId) — App truyền hàm đã bind assetsMap + instances tươi. */
@@ -446,6 +500,35 @@ export type HandSessionEffect =
    *  đèn handleQuickToggleBurnerFlame; các nút còn lại viewport thực thi
    *  qua CustomEvent 'openlab:hand-button-press', đúng đường chuột). */
   | { kind: 'dispatch-button-press'; buttonId: HandButtonId; instanceId: string }
+  /** GĐ1 14/12/2026: tiến trình vòng dwell bấm nút (0–1) cho tầng trực
+   *  quan vẽ vòng quanh nút; progress null = ẩn vòng (hủy/đã bấm/buông).
+   *  Chỉ phản hồi thị giác — quyết định bấm nằm ở dispatch-button-press. */
+  | {
+      kind: 'dispatch-button-dwell';
+      buttonId: HandButtonId;
+      instanceId: string;
+      progress: number | null;
+    }
+  /** GĐ1 P1-1 14/12/2026: giá trị slider/van theo kéo tay — App PHẢI chốt
+   *  qua đúng đường chuột inspector (handlePartChange(stateKey, value) →
+   *  evaluateOutputs → onUpdateInstanceState), không ghi instanceState
+   *  trực tiếp, để guard/solver đọc state y hệt chuột (parity). */
+  | {
+      kind: 'dispatch-slider-value';
+      sliderId: string;
+      instanceId: string;
+      stateKey: string;
+      value: number;
+    }
+  /** GĐ1 P1-1 14/12/2026: bắt đầu/kết thúc kéo slider — tầng trực quan
+   *  tô sáng tay cầm + nhãn giá trị; value = giá trị hiện tại lúc phát. */
+  | {
+      kind: 'dispatch-slider-drag-state';
+      sliderId: string;
+      instanceId: string;
+      active: boolean;
+      value: number;
+    }
   | { kind: 'undock'; instanceId: string; point: BenchPoint }
   | {
       kind: 'dock';
@@ -945,12 +1028,120 @@ function commitRotationEffects(
 //     stepHandDrop tick, chỉ phát commit-position (+ dock khi landed).
 // ---------------------------------------------------------------------------
 
+/** GĐ1 14/12/2026: bắt đầu dwell bấm nút — vòng tiến trình từ 0. */
+function startButtonDwell(
+  state: HandSessionState,
+  anchor: HandButtonAnchor,
+  ctx: HandSessionContext,
+): HandSessionResult {
+  return {
+    state: {
+      ...state,
+      buttonDwell: {
+        anchor,
+        startedMs: ctx.nowMs,
+        fired: false,
+        lastProgress: 0,
+      },
+    },
+    effects: [
+      {
+        kind: 'dispatch-button-dwell',
+        buttonId: anchor.buttonId,
+        instanceId: anchor.instanceId,
+        progress: 0,
+      },
+    ],
+  };
+}
+
+/**
+ * GĐ1 P1-1 14/12/2026: bắt đầu kéo slider/van — giá trị đầu đọc từ
+ * instanceState[stateKey] (cùng state chuột inspector ghi). Không đọc
+ * được số hữu hạn (neo sai stateKey / state chưa khởi tạo) thì khóa
+ * affordance tới khi buông thay vì cầm vật cha hay bịa giá trị đầu.
+ */
+function startSliderDrag(
+  state: HandSessionState,
+  anchor: HandSliderAnchor,
+  point: BenchPoint,
+  ctx: HandSessionContext,
+): HandSessionResult {
+  const inst = ctx.instances.find((i) => i.instanceId === anchor.instanceId);
+  const raw = inst
+    ? (inst.instanceState as Record<string, unknown>)[anchor.stateKey]
+    : undefined;
+  const startValue = typeof raw === 'number' ? raw : Number.NaN;
+  if (!inst || !Number.isFinite(startValue)) {
+    return { state: { ...state, affordanceTieLock: true }, effects: [] };
+  }
+  const clampedStart = Math.min(anchor.max, Math.max(anchor.min, startValue));
+  return {
+    state: {
+      ...state,
+      sliderDrag: {
+        anchor,
+        startPoint: point,
+        startValue: clampedStart,
+        lastValue: clampedStart,
+        committed: false,
+      },
+    },
+    effects: [
+      {
+        kind: 'dispatch-slider-drag-state',
+        sliderId: anchor.sliderId,
+        instanceId: anchor.instanceId,
+        active: true,
+        value: clampedStart,
+      },
+    ],
+  };
+}
+
 export function applyHandEvent(
   state: HandSessionState,
   event: HandEvent,
   ctx: HandSessionContext,
 ): HandSessionResult {
   if (event.type === 'grab') {
+    // GĐ1 14/12/2026: affordance đang giữ quyền (dwell/drag/hòa) thì
+    // 'grab' thứ hai không được cướp — một chủ tại một thời điểm.
+    if (state.buttonDwell || state.sliderDrag || state.affordanceTieLock) {
+      return { state, effects: [] };
+    }
+    // GĐ1 14/12/2026: arbitration affordance bộ phận con — chỉ khi tay
+    // rảnh (không cầm vật, không twist): chụm giữ (≥150 ms, panel đã xác
+    // nhận) trúng hitbox nút/slider thì dwell/kéo thắng cầm vật cha.
+    // Tap nhanh 100–150 ms không tới đây (panel phát 'tap') nên giữ
+    // nguyên đường bấm nút/chọn vật cũ. Lướt qua khi đang chụm từ nơi
+    // khác cũng không tới đây vì 'grab' chỉ phát 1 lần lúc bắt đầu chụm.
+    if (!state.grab && !state.rotate) {
+      const btn =
+        ctx.buttonAnchors && ctx.buttonAnchors.length > 0
+          ? findHandButtonPress(ctx.buttonAnchors, event.point)
+          : null;
+      const sld =
+        ctx.sliderAnchors && ctx.sliderAnchors.length > 0
+          ? findHandSliderPress(ctx.sliderAnchors, event.point)
+          : null;
+      if (btn && sld) {
+        const dBtn = handAnchorDistanceM(btn, event.point);
+        const dSld = handAnchorDistanceM(sld, event.point);
+        if (Math.abs(dBtn - dSld) < HAND_AFFORDANCE_TIE_M) {
+          // Hòa: không đoán — khóa tới khi buông chụm.
+          return { state: { ...state, affordanceTieLock: true }, effects: [] };
+        }
+        // Tâm gần hơn rõ ràng thắng; nhánh thắng xử lý ở dưới bằng cách
+        // loại nhánh thua.
+        if (dBtn < dSld) {
+          return startButtonDwell(state, btn, ctx);
+        }
+        return startSliderDrag(state, sld, event.point, ctx);
+      }
+      if (btn) return startButtonDwell(state, btn, ctx);
+      if (sld) return startSliderDrag(state, sld, event.point, ctx);
+    }
     // Vòng 47: kèm điểm thô — findNearest đánh giá 2 ứng viên (vật kệ
     // bằng điểm đã dính, vật bàn bằng điểm thô).
     const target = findNearestHandTarget(
@@ -1078,6 +1269,127 @@ export function applyHandEvent(
   }
 
   if (event.type === 'move') {
+    // GĐ1 14/12/2026: dwell bấm nút — mỗi khung 'move' là 1 mẫu: còn
+    // trong hitbox thì vòng tiến theo thời gian thật (rớt khung không
+    // reset, jitter trong hitbox không reset); rời hitbox trước khi đầy
+    // vòng = hủy không bấm; đầy vòng = bấm đúng 1 lần rồi chốt fired
+    // (giữ tiếp không bấm lại — nút cycle không nhảy nhiều nấc).
+    if (state.buttonDwell) {
+      const dwell = state.buttonDwell;
+      if (dwell.fired) return { state, effects: [] };
+      // Neo tươi từ ctx (vật có thể đã dời bằng chuột); không còn neo
+      // trong ctx thì dùng neo lúc bắt đầu (không hủy oan vì ctx thiếu).
+      const fresh =
+        ctx.buttonAnchors?.find(
+          (a) =>
+            a.buttonId === dwell.anchor.buttonId &&
+            a.instanceId === dwell.anchor.instanceId,
+        ) ?? dwell.anchor;
+      if (!isHandButtonHit(fresh, event.point)) {
+        return {
+          state: { ...state, buttonDwell: null, affordanceTieLock: true },
+          effects: [
+            {
+              kind: 'dispatch-button-dwell',
+              buttonId: dwell.anchor.buttonId,
+              instanceId: dwell.anchor.instanceId,
+              progress: null,
+            },
+          ],
+        };
+      }
+      const progress = (ctx.nowMs - dwell.startedMs) / HAND_BUTTON_DWELL_MS;
+      if (progress >= 1) {
+        return {
+          state: {
+            ...state,
+            buttonDwell: { ...dwell, fired: true, lastProgress: 1 },
+          },
+          effects: [
+            {
+              kind: 'dispatch-button-dwell',
+              buttonId: dwell.anchor.buttonId,
+              instanceId: dwell.anchor.instanceId,
+              progress: 1,
+            },
+            {
+              kind: 'dispatch-button-press',
+              buttonId: dwell.anchor.buttonId,
+              instanceId: dwell.anchor.instanceId,
+            },
+            {
+              kind: 'dispatch-button-dwell',
+              buttonId: dwell.anchor.buttonId,
+              instanceId: dwell.anchor.instanceId,
+              progress: null,
+            },
+          ],
+        };
+      }
+      const clamped = Math.max(0, progress);
+      if (clamped - dwell.lastProgress < 0.02) return { state, effects: [] };
+      return {
+        state: {
+          ...state,
+          buttonDwell: { ...dwell, lastProgress: clamped },
+        },
+        effects: [
+          {
+            kind: 'dispatch-button-dwell',
+            buttonId: dwell.anchor.buttonId,
+            instanceId: dwell.anchor.instanceId,
+            progress: clamped,
+          },
+        ],
+      };
+    }
+    // GĐ1 P1-1 14/12/2026: kéo slider/van — giá trị theo chiếu trục +
+    // vùng chết 6 mm (handSliderDragValue); chỉ phát effect khi giá trị
+    // chốt bước đổi (như chuột onChange). Kéo >12 mm = committed (hủy
+    // tap). Không commit vị trí vật cha trong lúc kéo.
+    if (state.sliderDrag) {
+      const drag = state.sliderDrag;
+      const fresh =
+        ctx.sliderAnchors?.find(
+          (a) =>
+            a.sliderId === drag.anchor.sliderId &&
+            a.instanceId === drag.anchor.instanceId,
+        ) ?? drag.anchor;
+      const value = handSliderDragValue(
+        fresh,
+        drag.startValue,
+        drag.startPoint,
+        event.point,
+      );
+      const distM = Math.hypot(
+        event.point.x - drag.startPoint.x,
+        event.point.heightM - drag.startPoint.heightM,
+        event.point.z - drag.startPoint.z,
+      );
+      const committed = drag.committed || distM > HAND_SLIDER_TAP_CANCEL_M;
+      if (value === drag.lastValue && committed === drag.committed) {
+        return { state, effects: [] };
+      }
+      return {
+        state: {
+          ...state,
+          sliderDrag: { ...drag, lastValue: value, committed },
+        },
+        effects:
+          value === drag.lastValue
+            ? []
+            : [
+                {
+                  kind: 'dispatch-slider-value' as const,
+                  sliderId: drag.anchor.sliderId,
+                  instanceId: drag.anchor.instanceId,
+                  stateKey: drag.anchor.stateKey,
+                  value,
+                },
+              ],
+      };
+    }
+    if (state.affordanceTieLock) return { state, effects: [] };
     const grab = state.grab;
     if (!grab) return { state, effects: [] };
     const now = ctx.nowMs;
@@ -1164,6 +1476,60 @@ export function applyHandEvent(
   }
 
   if (event.type === 'release' || event.type === 'place' || event.type === 'tracking-lost') {
+    // GĐ1 14/12/2026: kết thúc affordance — buông/nắm/mất dấu trước khi
+    // dwell đầy vòng = hủy không bấm (ẩn vòng); kéo slider kết thúc, giá
+    // trị đã chốt giữ nguyên như chuột buông tay cầm. Không vật nào đang
+    // cầm trong các phiên này nên không tạo vòng rơi, không notify.
+    if (state.buttonDwell || state.sliderDrag || state.affordanceTieLock) {
+      const effects: HandSessionEffect[] = [];
+      if (state.buttonDwell && !state.buttonDwell.fired) {
+        // Rớt khung cuối: vòng đã đầy thời gian nhưng chưa có mẫu 'move'
+        // nào sau mốc đầy, tay buông ngay trên nút → vẫn bấm (chụm giữ
+        // đủ lâu thật). Buông trước mốc đầy hoặc ngoài nút = hủy như cũ.
+        const dwell = state.buttonDwell;
+        const fresh =
+          ctx.buttonAnchors?.find(
+            (a) =>
+              a.buttonId === dwell.anchor.buttonId &&
+              a.instanceId === dwell.anchor.instanceId,
+          ) ?? dwell.anchor;
+        if (
+          event.type === 'release' &&
+          ctx.nowMs - dwell.startedMs >= HAND_BUTTON_DWELL_MS &&
+          isHandButtonHit(fresh, event.point)
+        ) {
+          effects.push({
+            kind: 'dispatch-button-press',
+            buttonId: dwell.anchor.buttonId,
+            instanceId: dwell.anchor.instanceId,
+          });
+        }
+        effects.push({
+          kind: 'dispatch-button-dwell',
+          buttonId: dwell.anchor.buttonId,
+          instanceId: dwell.anchor.instanceId,
+          progress: null,
+        });
+      }
+      if (state.sliderDrag) {
+        effects.push({
+          kind: 'dispatch-slider-drag-state',
+          sliderId: state.sliderDrag.anchor.sliderId,
+          instanceId: state.sliderDrag.anchor.instanceId,
+          active: false,
+          value: state.sliderDrag.lastValue,
+        });
+      }
+      return {
+        state: {
+          ...state,
+          buttonDwell: null,
+          sliderDrag: null,
+          affordanceTieLock: false,
+        },
+        effects,
+      };
+    }
     // GĐ1 (§2.7): 'release' giữ quán tính tay; 'place'/'tracking-lost'
     // vận tốc 0 — đặt/rơi thẳng đứng tại chỗ, không bao giờ lơ lửng.
     const grab = state.grab;
@@ -1245,6 +1611,11 @@ export function applyHandEvent(
   }
 
   if (event.type === 'tap') {
+    // GĐ1 14/12/2026: affordance đang giữ quyền thì tap không cướp
+    // (panel không phát tap khi đang holding; guard phòng lệch trạng thái).
+    if (state.buttonDwell || state.sliderDrag || state.affordanceTieLock) {
+      return { state, effects: [] };
+    }
     // Vòng 61 (tap-3D): kiểm tra nút TRƯỚC đường chọn vật — chỉ khi tay
     // đang rảnh (không cầm vật); đang cầm thì chụm/buông là grab/drop,
     // máy ý định không phát 'tap' nên không bao giờ bấm nút khi đang cầm.
@@ -1367,6 +1738,11 @@ export function applyHandEvent(
   }
 
   if (event.type === 'rotate') {
+    // GĐ1 14/12/2026: dwell/drag đang giữ quyền thì twist không cướp
+    // (tay 2 chụm thêm giữa lúc bấm nút/kéo slider không xoay vật cha).
+    if (state.buttonDwell || state.sliderDrag || state.affordanceTieLock) {
+      return { state, effects: [] };
+    }
     // Vòng 30b (GĐ5b, G8): xoay 2 tay — panel chỉ gửi delta yaw mỗi khung;
     // App quyết đích ở sự kiện đầu tiên của phiên xoay rồi tích lũy +
     // commit thưa 50 ms (HAND_COMMIT_INTERVAL_MS; góc cuối commit ở

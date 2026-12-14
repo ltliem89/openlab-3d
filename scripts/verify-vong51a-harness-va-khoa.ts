@@ -1022,11 +1022,11 @@ console.log('--- §2: Hằng số + nối dây tĩnh ---');
     'Panel: đoạn hint thêm câu xoay khung nhìn (phân biệt xoay VẬT / xoay KHUNG NHÌN)',
   );
   check(
-    panel.includes('isGrabPinch(lmA)') && panel.includes('isGrabPinch(lmB)'),
+    panel.includes('isGrabPinch(lmA, calibRef.current.pinchOn)') && panel.includes('isGrabPinch(lmB, calibRef.current.pinchOn)') /* 14/12/2026 re-baseline: ngưỡng pinch cá nhân GĐ1 mục 7 */,
     'Panel: cổng chụm 2 tay (bothPinching) nới sang isGrabPinch (P1)',
   );
   check(
-    panel.includes('guidePinching: guideLm ? isGrabPinch(guideLm) : false') &&
+    panel.includes('guidePinching: guideLm ? isGrabPinch(guideLm, calibRef.current.pinchOn) : false') /* 14/12/2026 re-baseline: ngưỡng pinch cá nhân GĐ1 mục 7 */ &&
       !panel.includes("guidePose === 'pinch'"),
     'Panel: guidePinching nới sang isGrabPinch (P1); guidePose cũ đã bỏ (không còn dùng)',
   );
@@ -1132,8 +1132,8 @@ console.log('--- §2: Hằng số + nối dây tĩnh ---');
   const chunkFiles = ['scripts/verify-vong44-phm.ts', 'scripts/verify-vong45-rotate-toast.ts', 'scripts/verify-vong46-tay-t1.ts'];
   const staleChunk = chunkFiles.filter((f) => fs.readFileSync(f, 'utf8').includes('1.010.349'));
   check(staleChunk.length === 0, "Không còn khóa chunk cũ '1.010.349 B' trong script", staleChunk.join(', '));
-  const freshChunk = chunkFiles.filter((f) => fs.readFileSync(f, 'utf8').includes('825.000'));
-  check(freshChunk.length === 3, "Cả 3 script khóa chunk mới '825.000 B'", `${freshChunk.length}/3`);
+  const freshChunk = chunkFiles.filter((f) => fs.readFileSync(f, 'utf8').includes('831.079'));
+  check(freshChunk.length === 3, "Cả 3 script khóa chunk mới '831.079 B'", `${freshChunk.length}/3`);
 }
 
 console.log('--- §3: Runtime — deltaYaw tracker → góc camera ---');

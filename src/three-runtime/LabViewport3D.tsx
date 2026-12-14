@@ -113,7 +113,16 @@ import {
 import {
   HAND_BUTTON_SYNAPSE_EDGES,
   buildHandButtonAnchors,
+  buildHandSliderAnchors,
 } from '../hand-tracking/handButtonAnchors';
+// GĐ1 14/12/2026 (làn C): lớp ý định thí điểm WF-08/01/12 — module
+// thuần, viewport nuôi pilot 10 Hz + vẽ highlight/ghost (chỉ hỗ trợ,
+// không hành động; ghost không đổi quỹ đạo rơi).
+import {
+  HandIntentPilot,
+  INTENT_PILOT_META,
+} from '../hand-tracking/handIntent';
+import type { HandIntentOutput } from '../hand-tracking/handIntent';
 import {
   EXPLODE_EVENT,
   ExplodeEventDetail,
@@ -137,6 +146,7 @@ import { decideHandCylinderDrop } from './cylinderDropCheck';
 // (tái dùng đúng số dock chuột: bình 0,105 m / đĩa cân 0,165 m / móc
 // lực kế 0,105 m, kẹp khẩu độ ống đong 32/26 mm).
 import {
+  HAND_REDOCK_PAN_RADIUS_M,
   HAND_REDOCK_PHOTOGATE_HOLD_RADIUS_M,
   HAND_REDOCK_PHOTOGATE_NOTCH_RADIUS_M,
   checkHandRedock,
@@ -154,7 +164,7 @@ import {
 import type { HandDropGhost, HandGrabAnchor } from '../hand-tracking/handSession';
 // Vòng 61 (tap-3D): registry nút + hit-test thuần (neo do viewport tính từ scene graph).
 import { findHandButtonPress } from '../hand-tracking/handButtons';
-import type { HandButtonAnchor, HandButtonId } from '../hand-tracking/handButtons';
+import type { HandButtonAnchor, HandButtonId, HandSliderAnchor } from '../hand-tracking/handButtons';
 // Vòng 62 (§2.2): bộ đếm "chuột can thiệp" cho M8.
 import {
   initMouseInterventionTracking,
@@ -1115,6 +1125,8 @@ interface LabViewport3DProps {
    * instance — vật dời/xoay thì neo xoay theo.
    */
   onHandButtonAnchors?: (anchors: HandButtonAnchor[]) => void;
+  /** GĐ1 P1-1 14/12/2026: neo tay cầm slider (cùng nhịp sync neo nút). */
+  onHandSliderAnchors?: (anchors: HandSliderAnchor[]) => void;
   /** Vòng 60 (highlight ứng cử): tập assetId workflow của bài đang mở —
    *  App truyền cùng tập ctx.workflowAssetIds của reducer tay để vòng ứng
    *  cử dùng đúng luật tieBreak của findNearestHandTarget (ĐK-3). */
@@ -2590,6 +2602,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
   onDeleteInstance,
   onUpdateInstanceState,
   onHandButtonAnchors,
+  onHandSliderAnchors,
   handWorkflowAssetIds,
   circuitWires = [],
   onUpdateCircuitWires,
@@ -2669,6 +2682,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     cursorSeq: number;
     cursorReceivedAtMs: number;
     latencySeqApplied: number;
+    // GĐ1 14/12/2026 (làn B2): đặt chính xác / clutch nghỉ tay.
+    fineMode: boolean;
+    clutchActive: boolean;
   }>({
     point: null,
     grabbing: false,
@@ -2686,6 +2702,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     cursorSeq: 0,
     cursorReceivedAtMs: 0,
     latencySeqApplied: 0,
+    fineMode: false,
+    clutchActive: false,
   });
   // GĐ4 (thắng 7): tia neural đang mờ vì tay cầm vật hay không (edge-triggered
   // để không chạm material mỗi khung — xem handleHandCursor).
@@ -3008,6 +3026,34 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
   onHandButtonAnchorsRef.current = onHandButtonAnchors;
   const handButtonAnchorsRef = useRef<HandButtonAnchor[]>([]);
   const handButtonFramesRef = useRef<Map<string, THREE.LineSegments>>(new Map());
+  // GĐ1 14/12/2026 (tích hợp): neo slider + trạng thái trực quan dwell
+  // nút / kéo slider / ý định thí điểm — chỉ ref, vẽ trong vòng lặp
+  // animation + nhãn chiếu trong updateProjectedOverlays (tối đa 1 nhãn
+  // GĐ1 tại một thời điểm, trong trần ≤3 nhãn của lộ trình).
+  const onHandSliderAnchorsRef = useRef(onHandSliderAnchors);
+  onHandSliderAnchorsRef.current = onHandSliderAnchors;
+  const handSliderAnchorsRef = useRef<HandSliderAnchor[]>([]);
+  const handDwellRef = useRef<{
+    buttonId: string;
+    instanceId: string;
+    progress: number;
+  } | null>(null);
+  const handSliderDragRef = useRef<{
+    sliderId: string;
+    instanceId: string;
+    active: boolean;
+    value: number;
+  } | null>(null);
+  const handIntentPilotRef = useRef(new HandIntentPilot());
+  const handIntentRef = useRef<HandIntentOutput>({ kind: 'abstain', reason: 'not-evaluated' });
+  const handVelRef = useRef<{ x: number; y: number; z: number; atMs: number; px: number; py: number; pz: number } | null>(null);
+  const gd1DwellRingRef = useRef<THREE.Mesh | null>(null);
+  const gd1DwellBucketRef = useRef(-1);
+  const gd1SliderRingRef = useRef<THREE.Mesh | null>(null);
+  const gd1IntentRingRef = useRef<THREE.Mesh | null>(null);
+  const gd1IntentGhostRef = useRef<THREE.Mesh | null>(null);
+  const gd1FineRingRef = useRef<THREE.Mesh | null>(null);
+  const [gd1Label, setGd1Label] = useState<{ text: string; x: number; y: number } | null>(null);
   // Vòng 13 (1c): danh sách dây + callback nối dây (mẫu onUpdateInstanceStateRef).
   const circuitWiresRef = useRef(circuitWires);
   circuitWiresRef.current = circuitWires;
@@ -4491,6 +4537,89 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       }
     }
 
+    // GĐ1 14/12/2026 (tích hợp): MỘT nhãn GĐ1 tại một thời điểm (trong
+    // trần ≤3 nhãn lộ trình), ưu tiên: giá trị slider đang kéo > nghỉ
+    // tay clutch > ý định thí điểm [tên vật] — [hành động]. Chiếu cùng
+    // đường _projVec như nhãn dấu hiệu chặn V59.
+    {
+      let gd1Text: string | null = null;
+      let gd1Pos: [number, number, number] | null = null;
+      const sliderDrag = handSliderDragRef.current;
+      const sliderAnchor = sliderDrag
+        ? handSliderAnchorsRef.current.find(
+            (a) => a.sliderId === sliderDrag.sliderId && a.instanceId === sliderDrag.instanceId,
+          )
+        : undefined;
+      if (sliderDrag && sliderAnchor) {
+        const inst = instancesRef.current.find((i) => i.instanceId === sliderDrag.instanceId);
+        const raw = inst
+          ? (inst.instanceState as Record<string, unknown>)[sliderAnchor.stateKey]
+          : undefined;
+        const value = typeof raw === 'number' ? raw : sliderDrag.value;
+        const unit = sliderDrag.sliderId === 'rheostat_slider' ? ' Ω' : '';
+        gd1Text = `${translate(langRef.current, 'layout.handIntentVerbAdjust')} ${formatLocalizedNumber(value, 1, langRef.current)}${unit}`;
+        gd1Pos = [
+          sliderAnchor.x,
+          BENCH_SURFACE_Y + sliderAnchor.heightM + 0.045,
+          sliderAnchor.z,
+        ];
+      } else if (handCursorRef.current.clutchActive && handHeldRef.current) {
+        const obj = instanceObjectsRef.current.get(handHeldRef.current);
+        if (obj) {
+          gd1Text = translate(langRef.current, 'layout.handClutchRest');
+          gd1Pos = [obj.position.x, obj.position.y + 0.14, obj.position.z];
+        }
+      } else {
+        const intent = handIntentRef.current;
+        if (intent.kind === 'highlight' || intent.kind === 'ghost-dock') {
+          const assetId = intent.kind === 'highlight' ? intent.assetId : intent.destinationAssetId;
+          const name =
+            assetsMapRef.current.get(assetId)?.name[langRef.current] ?? assetId;
+          const verbKey =
+            intent.verb === 'grab'
+              ? 'layout.handIntentVerbGrab'
+              : intent.verb === 'press'
+                ? 'layout.handIntentVerbPress'
+                : intent.verb === 'place'
+                  ? 'layout.handIntentVerbPlace'
+                  : intent.verb === 'pour'
+                    ? 'layout.handIntentVerbPour'
+                    : intent.verb === 'adjust'
+                      ? 'layout.handIntentVerbAdjust'
+                      : 'layout.handIntentVerbConnect';
+          gd1Text = `${name} — ${translate(langRef.current, verbKey)}`;
+          if (intent.kind === 'ghost-dock') {
+            gd1Pos = [
+              intent.ghostPosition.x,
+              BENCH_SURFACE_Y + intent.ghostPosition.y + 0.09,
+              intent.ghostPosition.z,
+            ];
+          } else {
+            const obj = instanceObjectsRef.current.get(intent.instanceId);
+            if (obj) gd1Pos = [obj.position.x, obj.position.y + 0.16, obj.position.z];
+          }
+        }
+      }
+      let nextGd1: { text: string; x: number; y: number } | null = null;
+      if (gd1Text && gd1Pos) {
+        _projVec.set(gd1Pos[0], gd1Pos[1], gd1Pos[2]);
+        _projVec.project(camera);
+        if (_projVec.z >= -1 && _projVec.z <= 1) {
+          nextGd1 = {
+            text: gd1Text,
+            x: Math.round(((_projVec.x + 1) / 2) * width),
+            y: Math.round(((-_projVec.y + 1) / 2) * height),
+          };
+        }
+      }
+      setGd1Label((prev) =>
+        prev && nextGd1 && prev.text === nextGd1.text &&
+        Math.abs(prev.x - nextGd1.x) < 2 && Math.abs(prev.y - nextGd1.y) < 2
+          ? prev
+          : nextGd1,
+      );
+    }
+
     // Vòng 67: nhãn flash cạnh (1 dòng studentCausal tại điểm giữa cặp
     // nguồn–đích) + nhãn bộ phận exploded (tối đa 3). Cùng đường chiếu
     // _projVec.project(camera) như nhãn dấu hiệu chặn V59.
@@ -5220,6 +5349,69 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       frame.visible = false;
       scene.add(frame);
       handButtonFramesRef.current.set(`frame-${i}`, frame);
+    }
+
+    // GĐ1 14/12/2026 (tích hợp): mesh trực quan dwell/slider/ý định/
+    // fine — pool cố định 1 mesh mỗi loại, bật/tắt visible theo ref
+    // trong vòng lặp animation. Màu phân biệt: dwell cam (đang chụm),
+    // slider xanh lá, ý định tím nhạt, fine xanh trời đậm quanh vật.
+    const mkGd1Ring = (color: number, opacity: number): THREE.Mesh => {
+      const geo = new THREE.RingGeometry(0.82, 1, 48);
+      geo.rotateX(-Math.PI / 2);
+      const m = new THREE.Mesh(
+        geo,
+        new THREE.MeshBasicMaterial({
+          color,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -4,
+          polygonOffsetUnits: -4,
+        }),
+      );
+      m.visible = false;
+      scene.add(m);
+      return m;
+    };
+    gd1SliderRingRef.current = mkGd1Ring(0x34d399, 0.95);
+    gd1IntentRingRef.current = mkGd1Ring(0xc4b5fd, 0.9);
+    gd1FineRingRef.current = mkGd1Ring(0x0284c7, 0.95);
+    {
+      // Vòng tiến trình dwell: cung RingGeometry trong mặt phẳng XY,
+      // billboard theo camera mỗi khung; geometry dựng lại chỉ khi
+      // progress đổi bậc 0,02 (khớp nhịp effect của reducer).
+      const dwellRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.03, 0.037, 48, 1, 0, 0.01),
+        new THREE.MeshBasicMaterial({
+          color: 0xf59e0b,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.95,
+          depthWrite: false,
+        }),
+      );
+      dwellRing.visible = false;
+      scene.add(dwellRing);
+      gd1DwellRingRef.current = dwellRing;
+      // Ghost dock ý định: đĩa mờ tại đích dock thật (chỉ vẽ bóng,
+      // không chạm vật/quỹ đạo rơi).
+      const ghostGeo = new THREE.CircleGeometry(0.05, 24);
+      ghostGeo.rotateX(-Math.PI / 2);
+      const intentGhost = new THREE.Mesh(
+        ghostGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xc4b5fd,
+          transparent: true,
+          opacity: 0.3,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      intentGhost.visible = false;
+      scene.add(intentGhost);
+      gd1IntentGhostRef.current = intentGhost;
     }
 
     // 🌀 CỔNG CHUYỂN KHÔNG GIAN (TRANSPORTER PORTAL)
@@ -7762,7 +7954,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             // Vòng 46: cam khi chụm HOẶC cầm — chụm-trượt = cam nhạt, cầm được = cam đặc.
             handAvatar.material.color.setHex(handAvatarColorHex(hc.grabbing, hc.pinching));
             // 11/12/2026 (user 22:49): khớp xanh → vàng khi bắt dính vật, buông về xanh.
-            handAvatar.jointMaterial.color.setHex(handJointColorHex(hc.grabbing));
+            // GĐ1 (làn B2): clutch nghỉ tay giữ khớp VÀNG như đang cầm
+            // (vật vẫn được giữ, chỉ tay nghỉ) + nhãn ở updateProjectedOverlays.
+            handAvatar.jointMaterial.color.setHex(
+              handJointColorHex(hc.grabbing || hc.clutchActive),
+            );
             if (hc.point && hc.landmarks) {
               if (poseHandAvatar(handAvatar, hc.landmarks, hc.point, dt, hc.spreadScale)) needsMoreFrames = true;
             }
@@ -7792,6 +7988,111 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               frameIdx += 1;
             });
           }
+          // GĐ1 14/12/2026 (tích hợp): vẽ vòng dwell quanh nút, vòng
+          // tay cầm slider, highlight/ghost ý định, vòng fine quanh vật
+          // đang cầm. Chỉ đọc ref + neo; không ghi state vật nào.
+          {
+            const dwell = handDwellRef.current;
+            const dwellRing = gd1DwellRingRef.current;
+            const dwellAnchor = dwell
+              ? handButtonAnchorsRef.current.find(
+                  (a) => a.buttonId === dwell.buttonId && a.instanceId === dwell.instanceId,
+                )
+              : undefined;
+            if (dwellRing && dwell && dwellAnchor) {
+              const bucket = Math.round(dwell.progress / 0.02);
+              if (bucket !== gd1DwellBucketRef.current) {
+                gd1DwellBucketRef.current = bucket;
+                dwellRing.geometry.dispose();
+                dwellRing.geometry = new THREE.RingGeometry(
+                  0.03,
+                  0.037,
+                  48,
+                  1,
+                  Math.PI / 2,
+                  Math.max(0.01, dwell.progress * Math.PI * 2),
+                );
+              }
+              dwellRing.position.set(
+                dwellAnchor.x,
+                BENCH_SURFACE_Y + dwellAnchor.heightM,
+                dwellAnchor.z,
+              );
+              dwellRing.quaternion.copy(camera.quaternion);
+              dwellRing.visible = true;
+              needsMoreFrames = true;
+            } else if (dwellRing) {
+              dwellRing.visible = false;
+              gd1DwellBucketRef.current = -1;
+            }
+            const sliderDrag = handSliderDragRef.current;
+            const sliderRing = gd1SliderRingRef.current;
+            const sliderAnchor = sliderDrag
+              ? handSliderAnchorsRef.current.find(
+                  (a) => a.sliderId === sliderDrag.sliderId && a.instanceId === sliderDrag.instanceId,
+                )
+              : undefined;
+            if (sliderRing && sliderDrag && sliderAnchor) {
+              sliderRing.scale.set(0.04, 1, 0.04);
+              sliderRing.position.set(
+                sliderAnchor.x,
+                BENCH_SURFACE_Y + sliderAnchor.heightM + 0.002,
+                sliderAnchor.z,
+              );
+              sliderRing.visible = true;
+              needsMoreFrames = true;
+            } else if (sliderRing) {
+              sliderRing.visible = false;
+            }
+            const intent = handIntentRef.current;
+            const intentRing = gd1IntentRingRef.current;
+            const intentGhost = gd1IntentGhostRef.current;
+            if (intent.kind === 'highlight' && intentRing) {
+              const obj = instanceObjectsRef.current.get(intent.instanceId);
+              const inst = instancesRef.current.find((i) => i.instanceId === intent.instanceId);
+              const asset = inst ? assetsMapRef.current.get(inst.assetId) : undefined;
+              if (obj && asset) {
+                const bb = asset.geometry.boundingBoxM;
+                const r = Math.max(0.05, Math.max(bb.width, bb.depth) / 2 + 0.025);
+                intentRing.scale.set(r, 1, r);
+                intentRing.position.set(obj.position.x, BENCH_SURFACE_Y + 0.0035, obj.position.z);
+                intentRing.visible = true;
+              } else {
+                intentRing.visible = false;
+              }
+              if (intentGhost) intentGhost.visible = false;
+            } else if (intent.kind === 'ghost-dock' && intentGhost) {
+              intentGhost.position.set(
+                intent.ghostPosition.x,
+                BENCH_SURFACE_Y + intent.ghostPosition.y + 0.003,
+                intent.ghostPosition.z,
+              );
+              intentGhost.visible = true;
+              if (intentRing) intentRing.visible = false;
+            } else {
+              if (intentRing) intentRing.visible = false;
+              if (intentGhost) intentGhost.visible = false;
+            }
+            const fineRing = gd1FineRingRef.current;
+            if (fineRing) {
+              const heldFineId = handHeldRef.current;
+              const heldFineObj = heldFineId
+                ? instanceObjectsRef.current.get(heldFineId)
+                : undefined;
+              if (hc.fineMode && heldFineObj) {
+                fineRing.scale.set(0.07, 1, 0.07);
+                fineRing.position.set(
+                  heldFineObj.position.x,
+                  BENCH_SURFACE_Y + 0.0045,
+                  heldFineObj.position.z,
+                );
+                fineRing.visible = true;
+                needsMoreFrames = true;
+              } else {
+                fineRing.visible = false;
+              }
+            }
+          }
           // Dẫn vật đang cầm theo tay (Vòng 48: damp λ = 20 — bằng tay ảo,
           // để vật tới điểm dừng gần như cùng lúc với tay ảo; kéo chuột
           // giữ λ = 14 riêng; đóng băng khi mất tay — tầng logic sẽ buông
@@ -7811,6 +8112,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           }
           const showGhost =
             !!heldId && !!heldObj && !!hp && hp.heightM > 0.05;
+          // GĐ1 (làn B2): fine mode tô bóng đáp rõ hơn (0,25 → 0,55).
+          (handAvatar.ghostDisc.material as THREE.MeshBasicMaterial).opacity =
+            hc.fineMode ? 0.55 : 0.25;
           handAvatar.ghostDisc.visible = showGhost;
           handAvatar.ghostLine.visible = showGhost;
           if (heldObj && hp) {
@@ -12064,6 +12368,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         landmarks2?: Landmark[] | null;
         spreadScale2?: number;
         heldPoint?: BenchPoint | null;
+        // GĐ1 (làn B2): fine/clutch từ HandCursorDetail.
+        fineMode?: boolean;
+        clutchActive?: boolean;
       }>).detail;
       const prev = handCursorRef.current;
       const hadPoint = prev.point !== null || prev.point2 !== null;
@@ -12080,6 +12387,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       prev.spreadScale2 = d.spreadScale2 ?? 1;
       if (d.point2) prev.lastSeen2Ms = performance.now();
       prev.heldPoint = d.heldPoint ?? null;
+      prev.fineMode = d.fineMode === true;
+      prev.clutchActive = d.clutchActive === true;
       // GĐ4: mốc đo độ trễ tay→vật — dùng frameAtMs của panel khi có (đo
       // đầu-cuối thật: từ lúc panel dispatch tới lúc Object3D ghi xong),
       // thiếu thì lấy lúc listener nhận (chênh ~0 ms).
@@ -12307,6 +12616,47 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     };
     window.addEventListener('openlab:hand-button-press', handleHandButtonPress);
 
+    // GĐ1 14/12/2026: App chuyển tiếp effect dwell/slider của reducer
+    // — viewport chỉ ghi ref + requestRender (vòng/nhãn vẽ theo khung).
+    const handleHandButtonDwell = (e: Event) => {
+      const d = (e as CustomEvent<{
+        buttonId?: string;
+        instanceId?: string;
+        progress?: number | null;
+      }>).detail;
+      if (!d || typeof d.instanceId !== 'string' || d.progress === null || d.progress === undefined) {
+        handDwellRef.current = null;
+      } else {
+        handDwellRef.current = {
+          buttonId: String(d.buttonId ?? ''),
+          instanceId: d.instanceId,
+          progress: Math.max(0, Math.min(1, d.progress)),
+        };
+      }
+      requestRender();
+    };
+    window.addEventListener('openlab:hand-button-dwell', handleHandButtonDwell);
+    const handleHandSliderDragState = (e: Event) => {
+      const d = (e as CustomEvent<{
+        sliderId?: string;
+        instanceId?: string;
+        active?: boolean;
+        value?: number;
+      }>).detail;
+      if (!d || typeof d.instanceId !== 'string' || d.active !== true) {
+        handSliderDragRef.current = null;
+      } else {
+        handSliderDragRef.current = {
+          sliderId: String(d.sliderId ?? ''),
+          instanceId: d.instanceId,
+          active: true,
+          value: typeof d.value === 'number' ? d.value : 0,
+        };
+      }
+      requestRender();
+    };
+    window.addEventListener('openlab:hand-slider-drag-state', handleHandSliderDragState);
+
     // Vòng 75: nút thả/đặt lại trong inspector (DeviceControlInspector
     // phát CustomEvent kèm trackInstanceId).
     const handlePhotogateRelease = (e: Event) => {
@@ -12459,6 +12809,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       window.removeEventListener('openlab:hand-rotate', handleHandRotate);
       // Vòng 61 (tap-3D): gỡ listener nút bấm tay.
       window.removeEventListener('openlab:hand-button-press', handleHandButtonPress);
+      window.removeEventListener('openlab:hand-button-dwell', handleHandButtonDwell);
+      window.removeEventListener('openlab:hand-slider-drag-state', handleHandSliderDragState);
       window.removeEventListener('openlab:photogate-release', handlePhotogateRelease);
       window.removeEventListener('openlab:photogate-reset', handlePhotogateReset);
       window.removeEventListener('openlab:tare', handleTareV67);
@@ -12568,6 +12920,15 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       }
       handButtonAnchorsRef.current = anchors;
       onHandButtonAnchorsRef.current?.(anchors);
+      // GĐ1 P1-1: neo slider cùng nhịp sync (vật dời/xoay → neo theo).
+      const sliderAnchors = buildHandSliderAnchors(
+        instances,
+        (inst) => assetsMap.get(inst.assetId)?.geometry.proceduralArchetype,
+        (instanceId) => instanceObjectsRef.current.get(instanceId),
+        BENCH_SURFACE_Y,
+      );
+      handSliderAnchorsRef.current = sliderAnchors;
+      onHandSliderAnchorsRef.current?.(sliderAnchors);
     };
 
     async function syncSceneObjects() {
@@ -14086,6 +14447,164 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     return () => window.clearInterval(id);
   }, [guidePilotActive, refreshGuidePilot]);
 
+  // GĐ1 14/12/2026 (làn C tích hợp): lớp ý định thí điểm 10 Hz — chỉ
+  // khi guide pilot đang chạy (WF-08/01/12 hoặc workflow thủ công;
+  // module tự abstain nếu workflow/bước không có metadata). Nguồn sự
+  // thật: workflow + bước từ engine/card hiện tại; ứng viên = instance
+  // visible trên bàn; guardEligible = asset thuộc đích/đích-dock của
+  // bước theo metadata khai từ guard/instruction thật (handIntent.ts)
+  // VÀ bước chưa hoàn thành — không có API guard theo từng instance
+  // nên không khẳng định sâu hơn metadata. Đích dock WF-01 (cốc → đĩa
+  // cân) lấy từ checkHandRedock thật (centreX/Z + slot balance-pan,
+  // bán kính HAND_REDOCK_PAN_RADIUS_M) — ghost chỉ là tọa độ vẽ bóng,
+  // KHÔNG ghi vị trí vật, không đổi quỹ đạo rơi (buông vẫn theo
+  // handSession như cũ). Vận tốc tay tính từ điểm tay 2 mẫu liên tiếp.
+  useEffect(() => {
+    if (!guidePilotActive) {
+      handIntentRef.current = { kind: 'abstain', reason: 'guide-inactive' };
+      handIntentPilotRef.current.reset();
+      handVelRef.current = null;
+      return;
+    }
+    const tick = () => {
+      const engine = experimentWorkflowEngine;
+      const workflowId = engine.getActiveWorkflow()?.workflowId ?? null;
+      const progress = engine.getProgressState();
+      const meta =
+        workflowId && !progress.isCompleted
+          ? (INTENT_PILOT_META as Record<string, readonly { targetAssetIds: readonly string[]; destinationAssetIds?: readonly string[] }[]>)[workflowId]?.[progress.stepIndex]
+          : undefined;
+      const hc = handCursorRef.current;
+      const handPoint = hc.heldPoint ?? hc.point;
+      // Tay mất dấu >500 ms (tắt camera/rời khung) → abstain, không giữ
+      // highlight/ghost kẹt theo điểm tay cũ.
+      const handFresh =
+        performance.now() - Math.max(hc.lastSeenMs, hc.lastSeen2Ms) < 500;
+      if (!meta || !handPoint || !handFresh) {
+        handIntentRef.current = { kind: 'abstain', reason: 'no-meta-or-hand' };
+        return;
+      }
+      const nowMs = performance.now();
+      const prevVel = handVelRef.current;
+      let velocity = { x: 0, y: 0, z: 0 };
+      if (prevVel && nowMs > prevVel.atMs) {
+        const dtS = (nowMs - prevVel.atMs) / 1000;
+        velocity = {
+          x: (handPoint.x - prevVel.px) / dtS,
+          y: (handPoint.heightM - prevVel.py) / dtS,
+          z: (handPoint.z - prevVel.pz) / dtS,
+        };
+      }
+      handVelRef.current = {
+        ...velocity,
+        atMs: nowMs,
+        px: handPoint.x,
+        py: handPoint.heightM,
+        pz: handPoint.z,
+      };
+      const instancesNow = instancesRef.current;
+      const heldId = handHeldRef.current;
+      const heldInst = heldId
+        ? instancesNow.find((i) => i.instanceId === heldId)
+        : undefined;
+      const heldObj = heldId ? instanceObjectsRef.current.get(heldId) : undefined;
+      const holding = heldInst
+        ? {
+            instanceId: heldInst.instanceId,
+            assetId: heldInst.assetId,
+            position: {
+              x: heldObj ? heldObj.position.x : heldInst.transform.positionM[0],
+              y: heldObj ? Math.max(0, heldObj.position.y - BENCH_SURFACE_Y) : heldInst.transform.positionM[1],
+              z: heldObj ? heldObj.position.z : heldInst.transform.positionM[2],
+            },
+          }
+        : null;
+      // Verdict dock thật cho vật đang cầm (chỉ để cấp dockPosition/
+      // dockRadiusM cho ghost — không dispatch, không đổi luật dock).
+      let dockVerdict: ReturnType<typeof checkHandRedock> = null;
+      if (holding && heldInst && meta.destinationAssetIds?.length) {
+        const heldAsset = assetsMapRef.current.get(heldInst.assetId);
+        if (heldAsset) {
+          dockVerdict = checkHandRedock({
+            heldInstanceId: heldInst.instanceId,
+            dropX: holding.position.x,
+            dropZ: holding.position.z,
+            heightM: Math.max(0, holding.position.y),
+            heldKind: heldAsset.kind,
+            heldArchetype: heldAsset.geometry.proceduralArchetype,
+            heldAssetId: heldAsset.assetId,
+            heldCanSubmerge:
+              htmlEquipmentModuleRegistry.getModule(heldAsset.assetId)
+                ?.moduleControls.canSubmergeInVessel ?? false,
+            heldCanHoldLiquid:
+              htmlEquipmentModuleRegistry.getModule(heldAsset.assetId)
+                ?.moduleControls.canHoldLiquid ?? false,
+            heldRotationRadY: heldInst.transform.rotationRad[1] ?? 0,
+            heldBboxWidthMm: (heldAsset.geometry.boundingBoxM.width ?? 0.02) * 1000,
+            heldBboxDepthMm: (heldAsset.geometry.boundingBoxM.depth ?? 0.02) * 1000,
+            targets: instancesNow
+              .filter((i) => i.instanceId !== heldInst.instanceId)
+              .map((i) => ({
+                instanceId: i.instanceId,
+                archetype:
+                  assetsMapRef.current.get(i.assetId)?.geometry.proceduralArchetype ?? '',
+                x: i.transform.positionM[0],
+                z: i.transform.positionM[2],
+                rotationRadY: i.transform.rotationRad[1] ?? 0,
+                visible: i.visible,
+                shelved: i.instanceState.attachmentSlot === 'shelf',
+              })),
+          });
+        }
+      }
+      const candidates = instancesNow
+        .filter((i) => i.visible && i.instanceState.attachmentSlot === 'bench')
+        .map((i) => {
+          const isTarget = meta.targetAssetIds.includes(i.assetId);
+          const isDestination = meta.destinationAssetIds?.includes(i.assetId) ?? false;
+          const isDockTarget =
+            isDestination &&
+            dockVerdict !== null &&
+            dockVerdict.slot === 'balance-pan' &&
+            dockVerdict.targetInstanceId === i.instanceId;
+          return {
+            instanceId: i.instanceId,
+            assetId: i.assetId,
+            position: {
+              x: i.transform.positionM[0],
+              y: i.transform.positionM[1],
+              z: i.transform.positionM[2],
+            },
+            guardEligible: isTarget || isDestination,
+            ...(isDockTarget && dockVerdict
+              ? {
+                  dockPosition: {
+                    x: dockVerdict.centreX,
+                    y: handRedockLandingYM(dockVerdict.slot, dockVerdict.gateId),
+                    z: dockVerdict.centreZ,
+                  },
+                  dockRadiusM: HAND_REDOCK_PAN_RADIUS_M,
+                }
+              : {}),
+          };
+        });
+      handIntentRef.current = handIntentPilotRef.current.evaluate(
+        {
+          workflowId,
+          stepIndex: progress.stepIndex,
+          handPosition: { x: handPoint.x, y: handPoint.heightM, z: handPoint.z },
+          handVelocity: velocity,
+          holding,
+          candidates,
+        },
+        nowMs,
+      );
+      requestRenderRef.current?.();
+    };
+    const id = window.setInterval(tick, 100);
+    return () => window.clearInterval(id);
+  }, [guidePilotActive]);
+
   // Vòng 64 (F1): nút "Bắt đầu bài" trong CurriculumMapModal → App phát
   // CustomEvent 'openlab:start-workflow' (cầu nối theo tiền lệ
   // 'openlab:cylinder-drop-check' ở effect mount phía trên); viewport là
@@ -14612,7 +15131,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   : 'bg-[#E6EEF8] border-[#C4D5E8]'
               }`}
             >
-              <button
+              <button data-hand-clickable="hud-view-lab"
                 type="button"
                 onClick={() => onViewModeChange('lab-scene')}
                 className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors whitespace-nowrap ${
@@ -14623,7 +15142,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               >
                 {t('vp.u.wholeRoom')}
               </button>
-              <button
+              <button data-hand-clickable="hud-view-single"
                 type="button"
                 onClick={() => onViewModeChange('single-asset')}
                 className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors whitespace-nowrap ${
@@ -14650,7 +15169,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             </button>
 
             {/* Vòng 7 (B): Hiện/ẩn danh sách vật (mô tả cảnh, WCAG 1.1.1). */}
-            <button
+            <button data-hand-clickable="hud-scene-summary"
               type="button"
               onClick={() => setIsSceneSummaryVisible((v) => !v)}
               aria-expanded={isSceneSummaryVisible}
@@ -14666,7 +15185,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               <span>{isSceneSummaryVisible ? t('vp.t.hideList') : t('vp.u.listObjects')}</span>
             </button>
 
-            <button
+            <button data-hand-clickable="hud-fullscreen"
               type="button"
               onClick={onToggleFullscreen}
               aria-label={isFullscreen ? t('vp.a.exitFs') : t('vp.a.openFs')}
@@ -14723,7 +15242,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         {/* Vòng 7 (B): nút toggle danh sách vật — chế độ học sinh không có
             toolbar trên nên dùng nút nổi góc phải viewport. */}
         {isStudentMode && (
-          <button
+          <button data-hand-clickable="hud-scene-summary"
             type="button"
             onClick={() => setIsSceneSummaryVisible((v) => !v)}
             aria-expanded={isSceneSummaryVisible}
@@ -14740,6 +15259,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             là <button> chọn vật; không đặt aria-live trên danh sách này. */}
         {isSceneSummaryVisible && (
           <div
+            data-hand-scrollable="hud-scene-summary"
             className={`absolute right-2 z-20 w-72 max-w-[86vw] max-h-[70%] overflow-auto rounded-xl border border-[#263854] bg-[#0B1930]/90 text-slate-100 shadow-lg backdrop-blur-md ${
               isStudentMode ? 'top-12' : 'top-2'
             }`}
@@ -14867,7 +15387,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 clockState.simulationClock.elapsedSeconds,
               )}
             </span>
-            <button
+            <button data-hand-clickable="hud-sim-clock"
               type="button"
               onClick={() =>
                 handleSimClockAction(
@@ -14909,7 +15429,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             )}
 
             {/* Ký hiệu Góc nhìn chuẩn (Nền trong suốt mờ, ẩn chữ mặc định) */}
-            <button
+            <button data-hand-clickable="hud-focus-bench"
               type="button"
               onClick={() => handleFocusCameraPreset('bench-close')}
               className="h-9 px-2.5 rounded-[9px] bg-[#081528]/18 hover:bg-[#081528]/35 backdrop-blur-md border border-white/35 text-white text-[12px] font-extrabold flex items-center gap-1 shadow-[0_4px_14px_rgba(0,0,0,0.28)] cursor-pointer transition-colors"
@@ -14925,7 +15445,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             </button>
 
             {/* Nút Trong Suốt: Bật / Tắt Nhãn Chú Thích Thông Minh trên Mobile */}
-            <button
+            <button data-hand-clickable="hud-labels"
               type="button"
               onClick={() => {
                 onToggleLabels();
@@ -14951,7 +15471,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             </button>
 
             {/* Nút Bật/Tắt chú thích trên từng dụng cụ (?) */}
-            <button
+            <button data-hand-clickable="hud-guides"
               type="button"
               onClick={handleToggleDetailedGuides}
               className={`w-9 h-9 rounded-[9px] backdrop-blur-md border flex items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.28)] transition-colors cursor-pointer ${
@@ -14969,7 +15489,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             </button>
 
             {/* Nút Mở/Ẩn Công cụ 3D trên Mobile (Nền màu đỏ thu gọn) */}
-            <button
+            <button data-hand-clickable="hud-mobile-tools"
               type="button"
               onClick={() => setIsMobileToolsOpen((v) => !v)}
               className="h-8 px-2 rounded-[7px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[11.5px] font-extrabold flex items-center gap-1 shadow-sm transition-colors cursor-pointer"
@@ -14990,7 +15510,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           {isMobileToolsOpen && (
             <div className="w-[248px] rounded-[12px] bg-[#081528]/20 backdrop-blur-md border border-white/35 p-2.5 shadow-[0_8px_28px_rgba(0,0,0,0.4)] text-white space-y-2">
               <div className="grid grid-cols-3 gap-1.5">
-                <button
+                <button data-hand-clickable="hud-tool-translate"
                   type="button"
                   onClick={() =>
                     onToolModeChange(
@@ -15008,7 +15528,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   {isDetailedGuideOn && <span>{t('vp.u.move')}</span>}
                 </button>
 
-                <button
+                <button data-hand-clickable="hud-tool-rotate"
                   type="button"
                   onClick={() =>
                     onToolModeChange(
@@ -15026,7 +15546,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   {isDetailedGuideOn && <span>{t('vp.u.rotate')}</span>}
                 </button>
 
-                <button
+                <button data-hand-clickable="hud-top-view"
                   type="button"
                   onClick={handleToggleTopView}
                   className={`py-2 px-1.5 rounded-[8px] border text-[11px] font-extrabold flex flex-col items-center gap-1 cursor-pointer backdrop-blur-sm ${
@@ -15040,7 +15560,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   {isDetailedGuideOn && <span>{t('vp.u.top')}</span>}
                 </button>
 
-                <button
+                <button data-hand-clickable="hud-zoom-out"
                   type="button"
                   onClick={() => handleSmoothZoom(0.8)}
                   className="py-2 px-1.5 rounded-[8px] bg-slate-950/20 border border-white/25 text-white text-[11px] font-extrabold flex flex-col items-center gap-1 cursor-pointer backdrop-blur-sm"
@@ -15050,7 +15570,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   {isDetailedGuideOn && <span>{t('vp.a.zoomIn')}</span>}
                 </button>
 
-                <button
+                <button data-hand-clickable="hud-zoom-in"
                   type="button"
                   onClick={() => handleSmoothZoom(1.25)}
                   className="py-2 px-1.5 rounded-[8px] bg-slate-950/20 border border-white/25 text-white text-[11px] font-extrabold flex flex-col items-center gap-1 cursor-pointer backdrop-blur-sm"
@@ -15060,7 +15580,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   {isDetailedGuideOn && <span>{t('vp.a.zoomOut')}</span>}
                 </button>
 
-                <button
+                <button data-hand-clickable="hud-labels"
                   type="button"
                   onClick={onToggleLabels}
                   className={`py-2 px-1.5 rounded-[8px] border text-[11px] font-extrabold flex flex-col items-center gap-1 cursor-pointer backdrop-blur-sm ${
@@ -15194,7 +15714,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           {isStudentMode ? (
             <>
               {/* 1. Nút Mặc định: Đưa góc nhìn về giữa thấy toàn bộ bàn thí nghiệm */}
-              <button
+              <button data-hand-clickable="hud-focus-bench"
                 type="button"
                 onClick={() => handleFocusCameraPreset('bench-close')}
                 className="h-7 px-2 rounded-[7px] bg-[#081528]/35 hover:bg-cyan-500/35 backdrop-blur-md border border-cyan-300/75 text-cyan-100 flex items-center gap-1 shadow-[0_4px_14px_rgba(0,0,0,0.28)] transition-colors cursor-pointer text-[11px] font-bold tracking-tight"
@@ -15206,7 +15726,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               </button>
 
               {/* Nút Trong Suốt: Bật / Tắt Số Đo Thông Minh */}
-              <button
+              <button data-hand-clickable="hud-labels"
                 type="button"
                 onClick={() => {
                   onToggleLabels();
@@ -15239,7 +15759,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               </button>
 
               {/* 2. Bật / Tắt chú thích tên trên đầu từng dụng cụ (?) */}
-              <button
+              <button data-hand-clickable="hud-guides"
                 type="button"
                 onClick={handleToggleDetailedGuides}
                 className={`w-7 h-7 rounded-[7px] backdrop-blur-md border flex items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.28)] transition-colors cursor-pointer ${
@@ -15320,7 +15840,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               {!isTopRightToolbarCollapsed && (
                 <>
                   {/* Nút Mặc định: Đưa góc nhìn về giữa thấy toàn bộ bàn thí nghiệm nằm đủ khung mô phỏng */}
-                  <button
+                  <button data-hand-clickable="hud-focus-bench"
                     type="button"
                     onClick={() => handleFocusCameraPreset('bench-close')}
                     className="h-7 px-2 rounded-[7px] bg-[#081528]/35 hover:bg-cyan-500/35 backdrop-blur-md border border-cyan-300/75 text-cyan-100 flex items-center gap-1 shadow-[0_4px_14px_rgba(0,0,0,0.28)] transition-colors cursor-pointer text-[11px] font-bold tracking-tight"
@@ -15332,7 +15852,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   </button>
 
                   {/* Nút Trong Suốt: Bật / Tắt Số Đo Thông Minh */}
-                  <button
+                  <button data-hand-clickable="hud-labels"
                     type="button"
                     onClick={() => {
                       onToggleLabels();
@@ -15407,7 +15927,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   </div>
 
                   {/* 0. Bật / Tắt chú thích trên đầu từng dụng cụ (?) */}
-                  <button
+                  <button data-hand-clickable="hud-guides"
                     type="button"
                     onClick={handleToggleDetailedGuides}
                     className={`w-7 h-7 rounded-[7px] backdrop-blur-md border flex items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.28)] transition-colors cursor-pointer ${
@@ -15556,7 +16076,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
                   {/* 4. Toàn màn hình / Thu nhỏ (Icon) */}
                   {isStudentMode && (
-                    <button
+                    <button data-hand-clickable="hud-fullscreen"
                       type="button"
                       onClick={onToggleFullscreen}
                       className="w-7 h-7 rounded-[7px] bg-[#081528]/18 hover:bg-[#081528]/35 backdrop-blur-md border border-white/35 text-slate-100 flex items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.28)] transition-colors cursor-pointer"
@@ -15576,7 +16096,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               )}
 
               {/* Nút Ẩn / Mở thanh công cụ góc phải trên (Nền màu đỏ thu gọn) */}
-              <button
+              <button data-hand-clickable="hud-toolbar-collapse"
                 type="button"
                 onClick={() => setIsTopRightToolbarCollapsed((v) => !v)}
                 className="h-7 px-2 rounded-[7px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[11px] font-extrabold flex items-center justify-center gap-0.5 shadow-sm transition-colors cursor-pointer"
@@ -15636,7 +16156,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       ? t('vp.u.wireConnect', { pol: pendingWireConnection.polarity === 'pos' ? t('vp.u.redPos') : t('vp.u.blackNeg'), dev: pendingWireConnection.sourceArch === 'optical-lamp' ? t('vp.u.psu') : t('vp.u.lampDev') })
                       : t('vp.u.wireConnectGeneric', { label: pendingWireConnection.sourceLabel })}
                   </span>
-                  <button
+                  <button data-hand-clickable="hud-wire-cancel"
                     type="button"
                     onClick={() => {
                       setPendingWireConnection(null);
@@ -16021,7 +16541,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
                 {viewportContextMenu.asset.geometry.proceduralArchetype ===
                   'optical-microscope' && (
-                  <button
+                  <button data-hand-clickable="hud-quick-open-microscope-viewport"
                     type="button"
                     onClick={() => {
                       const instId = viewportContextMenu.instanceId;
@@ -16061,7 +16581,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   <span>{t('vp.u.editProduct')}</span>
                 </button>
 
-                <button
+                <button data-hand-clickable="hud-quick-rotate-90"
                   type="button"
                   onClick={() => {
                     const instId = viewportContextMenu.instanceId;
@@ -16074,7 +16594,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   <span>{t('vp.u.rotate90Lbl')}</span>
                 </button>
 
-                <button
+                <button data-hand-clickable="hud-quick-to-shelf"
                   type="button"
                   onClick={() => {
                     const instId = viewportContextMenu.instanceId;
@@ -16187,6 +16707,19 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             </div>
           ))}
 
+        {/* GĐ1 14/12/2026: nhãn slider/clutch/ý định (1 nhãn, xem
+            updateProjectedOverlays) — chữ đọc được khi tắt màu. */}
+        {viewMode === 'lab-scene' && gd1Label && (
+          <div
+            style={{
+              transform: `translate3d(${gd1Label.x}px, ${gd1Label.y}px, 0) translate(-50%, -100%)`,
+            }}
+            className="absolute top-0 left-0 z-30 pointer-events-none select-none px-2 py-1 rounded-[6px] border border-violet-400/80 bg-violet-950/85 text-violet-100 shadow-[0_2px_8px_rgba(167,139,250,0.35)] whitespace-nowrap"
+          >
+            <span className="text-[12px] font-extrabold leading-tight">{gd1Label.text}</span>
+          </div>
+        )}
+
         {/* Vòng 19 (1): MICRO-HUD Eureka đã chuyển vào hàng đợi Z2 (slot trên) —
             không còn 2 pill cùng top-2 đè nhau. */}
 
@@ -16234,7 +16767,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     {t('vp.u.waterValve', { v: formatLocalizedNumber(dispenserRemainMl, 0, lang) })}
                   </span>
                   {dispenserInst && (
-                    <button
+                    <button data-hand-clickable="hud-dispense"
                       type="button"
                       onClick={() =>
                         onDispenseWaterVolume(
@@ -16297,7 +16830,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
                   <div className="hidden md:flex items-center gap-1">
                     {[10, 25, 50, 100].map((preset) => (
-                      <button
+                      <button data-hand-clickable="hud-valve-preset"
                         key={preset}
                         type="button"
                         onClick={() => setValveInputMl(String(preset))}
@@ -16312,7 +16845,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     ))}
                   </div>
 
-                  <button
+                  <button data-hand-clickable="hud-dispense-add"
                     type="button"
                     disabled={!resolvedTargetId}
                     onClick={() => {
@@ -16328,7 +16861,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   >
                     +{formatLocalizedNumber(parsedMl, 1, lang)}ml
                   </button>
-                  <button
+                  <button data-hand-clickable="hud-dispense-set"
                     type="button"
                     disabled={!resolvedTargetId}
                     onClick={() => {
@@ -16409,7 +16942,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     </span>
                   )}
                   {/* Nút gọi các nút thao tác khi người dùng cần */}
-                  <button
+                  <button data-hand-clickable="hud-device-actions"
                     type="button"
                     onClick={() => setDeviceSheetMode('compact')}
                     className="h-5 px-2 rounded-full bg-sky-500/25 hover:bg-sky-500/50 border border-sky-400/40 text-sky-200 hover:text-white text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition-colors shadow-xs"
@@ -16530,7 +17063,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
                   {/* Cụm phải Dòng 1: [Xoay 90°] + [?] + [Thông số] + [Ẩn] + [✕] CỐ ĐỊNH TẠI ĐÂY, KHÔNG BAO GIỜ BỊ RỚT DÒNG */}
                   <div className="flex items-center gap-1 shrink-0 ml-auto flex-nowrap">
-                    <button
+                    <button data-hand-clickable="hud-quick-rotate-90"
                       type="button"
                       onClick={() =>
                         onQuickLabAction('rotate-90', activeInstance.instanceId)
@@ -16542,7 +17075,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       <span>90°</span>
                     </button>
 
-                    <button
+                    <button data-hand-clickable="hud-guides"
                       type="button"
                       onClick={handleToggleDetailedGuides}
                       className={`w-6 h-6 rounded-[5px] border flex items-center justify-center cursor-pointer transition-colors ${
@@ -16559,7 +17092,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       <HelpCircle className="w-3.5 h-3.5" />
                     </button>
 
-                    <button
+                    <button data-hand-clickable="hud-device-specs"
                       type="button"
                       onClick={() => {
                         setConfirmDeleteId(null);
@@ -16580,7 +17113,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       </span>
                     </button>
 
-                    <button
+                    <button data-hand-clickable="hud-device-collapse"
                       type="button"
                       onClick={() => setDeviceSheetMode('collapsed')}
                       className="h-6 px-1.5 rounded-[5px] bg-slate-950/65 hover:bg-slate-900 border border-white/30 text-slate-300 hover:text-white flex items-center gap-0.5 cursor-pointer text-[10.5px] font-bold transition-colors"
@@ -16606,7 +17139,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   {activeAsset.geometry.proceduralArchetype ===
                     'water-dispenser' && (
                     <>
-                      <button
+                      <button data-hand-clickable="hud-valve-open"
                         type="button"
                         onClick={() => setIsWaterValveOpenUI(true)}
                         className="px-2.5 py-1 rounded-[7px] bg-[#1E6BFF]/70 hover:bg-[#1E6BFF]/90 border border-white/25 text-white font-mono text-[12px] font-bold cursor-pointer transition-colors"
@@ -16615,7 +17148,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         {isDetailedGuideOn ? t('vp.u.enterMl') : '🚰 +ml'}
                       </button>
                       {onDispenseWaterVolume && (
-                        <button
+                        <button data-hand-clickable="hud-dispense"
                           type="button"
                           onClick={() =>
                             onDispenseWaterVolume(
@@ -16636,7 +17169,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   {activeAsset.geometry.proceduralArchetype ===
                     'electronic-balance' && (
                     <>
-                      <button
+                      <button data-hand-clickable="hud-quick-tare-balance"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -16651,7 +17184,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           ? t('vp.u.tareLbl')
                           : '⌖ 0.00 g (TARE)'}
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-weigh-selected"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -16669,7 +17202,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           : '🧱→⚖️ +m (g)'}
                       </button>
                       {(activeInstance.instanceState.measuredMassG ?? 0) > 0 && (
-                        <button
+                        <button data-hand-clickable="hud-quick-clear-balance-pan"
                           type="button"
                           onClick={() =>
                             onQuickLabAction(
@@ -16690,7 +17223,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     activeAsset.geometry.proceduralArchetype ===
                       'erlenmeyer-flask') && (
                     <>
-                      <button
+                      <button data-hand-clickable="hud-quick-dock-to-dispenser"
                         type="button"
                         onClick={() => {
                           setValveTargetInstanceId(activeInstance.instanceId);
@@ -16712,7 +17245,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           ? t('vp.u.underTap25Lbl')
                           : '🚰 +25 ml'}
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-pour-to-cylinder"
                         type="button"
                         onClick={() => {
                           triggerPourVisualAnimation(
@@ -16732,7 +17265,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           ? t('vp.u.pour20Lbl')
                           : '🫙→🧪 +20 ml'}
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-pour-to-overflow"
                         type="button"
                         onClick={() => {
                           triggerPourVisualAnimation(
@@ -16752,7 +17285,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           ? t('vp.u.pourOverflowLbl')
                           : '🫙→🫗 +ml'}
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-weigh-selected"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -16771,7 +17304,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   {activeAsset.geometry.proceduralArchetype ===
                     'graduated-cylinder' && (
                     <>
-                      <button
+                      <button data-hand-clickable="hud-magnifier"
                         type="button"
                         onClick={() => setShowCylinderMagnifier((v) => !v)}
                         className={`px-2.5 py-1 rounded-[7px] border font-mono text-[12px] font-bold cursor-pointer transition-colors flex items-center gap-1 ${
@@ -16790,7 +17323,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           item.instanceState.attachedToInstanceId === activeInstance.instanceId &&
                           item.instanceState.attachmentSlot === 'inside-vessel',
                       ) && (
-                        <button
+                        <button data-hand-clickable="hud-quick-retrieve-from-vessel"
                           type="button"
                           onClick={() =>
                             onQuickLabAction(
@@ -16805,7 +17338,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           <span>{isDetailedGuideOn ? t('vp.u.liftOut') : t('vp.u.liftOutShort')}</span>
                         </button>
                       )}
-                      <button
+                      <button data-hand-clickable="hud-quick-dock-to-dispenser"
                         type="button"
                         onClick={() => {
                           setValveTargetInstanceId(activeInstance.instanceId);
@@ -16827,7 +17360,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           ? t('vp.u.underTap20Lbl')
                           : '🚰 +20 ml'}
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-submerge-cylinder"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -16869,7 +17402,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   {activeAsset.geometry.proceduralArchetype ===
                     'overflow-can' && (
                     <>
-                      <button
+                      <button data-hand-clickable="hud-quick-submerge-overflow"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -16884,7 +17417,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           ? t('vp.t.dropOverflow')
                           : '🧱→🫗 ΔV (ml)'}
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-dock-to-dispenser"
                         type="button"
                         onClick={() => {
                           setValveTargetInstanceId(activeInstance.instanceId);
@@ -16907,7 +17440,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           ? t('vp.u.underTap210')
                           : '🚰 = 210 ml'}
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-refill-water"
                         type="button"
                         onClick={() => {
                           triggerDispenseVisualAnimation(
@@ -16941,7 +17474,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     activeAsset.geometry.proceduralArchetype ===
                       'hollow-cylinder') && (
                     <>
-                      <button
+                      <button data-hand-clickable="hud-quick-weigh-selected"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -16954,7 +17487,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       >
                         {isDetailedGuideOn ? t('vp.u.placeBalanceMLbl') : '→⚖️ m (g)'}
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-submerge-cylinder"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -16967,7 +17500,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       >
                         {isDetailedGuideOn ? t('vp.u.immerseVLbl') : '→🧪 V (cm³)'}
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-submerge-overflow"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -16980,7 +17513,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       >
                         {isDetailedGuideOn ? t('vp.t.dropOverflow') : '→🫗 V (ml)'}
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-caliper-measure"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -17000,7 +17533,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     'laser-source' ||
                     activeAsset.geometry.proceduralArchetype ===
                       'optical-prism') && (
-                    <button
+                    <button data-hand-clickable="hud-quick-toggle-laser"
                       type="button"
                       onClick={() =>
                         onQuickLabAction(
@@ -17023,7 +17556,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   {activeAsset.geometry.proceduralArchetype ===
                     'semicircular-slab' && (
                     <>
-                      <button
+                      <button data-hand-clickable="hud-quick-refraction-angle-0"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -17036,7 +17569,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       >
                         i = 0°
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-refraction-angle-20"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -17049,7 +17582,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       >
                         i = 20°
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-refraction-angle-40"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -17062,7 +17595,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       >
                         i = 40°
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-refraction-angle-42"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -17075,7 +17608,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       >
                         i = 41.8° (i_gh)
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-refraction-angle-60"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -17096,7 +17629,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     activeAsset.geometry.proceduralArchetype ===
                       'induction-coil-led') && (
                     <>
-                      <button
+                      <button data-hand-clickable="hud-quick-induce-current-pos"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -17108,7 +17641,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       >
                         {isDetailedGuideOn ? t('vp.u.magnetNear') : '🧲→ +I (mA)'}
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-induce-current-neg"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -17120,7 +17653,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       >
                         {isDetailedGuideOn ? t('vp.u.magnetFar') : '←🧲 -I (mA)'}
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-induce-current-zero"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -17447,7 +17980,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         <>
                           {/* DÒNG 2 THỰC TẾ: CHỈ DUY NHẤT 1 HÀNG NGANG CUỘN MƯỢT (FLEX-NOWRAP, NO-SCROLLBAR) */}
                           <div className="flex items-center gap-1.5 shrink-0 flex-nowrap whitespace-nowrap">
-                            <button
+                            <button data-hand-clickable="hud-quick-assemble-optical-bench"
                               type="button"
                               onClick={() =>
                                 onQuickLabAction(
@@ -17462,7 +17995,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             </button>
 
                             {/* P01: Nút Bật/Tắt Biến áp nguồn độc lập (Nhấn bật nguồn là tự động nối dây & đèn sáng tức thì) */}
-                            <button
+                            <button data-hand-clickable="hud-psu-power"
                               type="button"
                               onClick={() => {
                                 if (!psuInst || !isPsuConnected) {
@@ -17517,7 +18050,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             </button>
 
                             {/* P08: Nút Nối/Rút cả 2 dây nguồn 12V tức thì (1-Click Quick Connect) */}
-                            <button
+                            <button data-hand-clickable="hud-lamp-plug-both"
                               type="button"
                               onClick={() => {
                                 if (!lampInst) return;
@@ -17568,7 +18101,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             </button>
 
                             {/* Cắm/Rút riêng Dây Đỏ (+) */}
-                            <button
+                            <button data-hand-clickable="hud-lamp-plug-pos"
                               type="button"
                               onClick={() => {
                                 if (!lampInst) return;
@@ -17597,7 +18130,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             </button>
 
                             {/* Cắm/Rút riêng Dây Đen (-) */}
-                            <button
+                            <button data-hand-clickable="hud-lamp-plug-neg"
                               type="button"
                               onClick={() => {
                                 if (!lampInst) return;
@@ -17626,7 +18159,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             </button>
 
                             {/* P01 & P02: Nút Bật/Tắt công tắc trên thân Đèn độc lập */}
-                            <button
+                            <button data-hand-clickable="hud-state-adjust"
                               type="button"
                               onClick={() => {
                                 if (!lampInst) return;
@@ -17708,7 +18241,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                     : curExpMode === 'laser_rays' &&
                                       curBeamMode === m.bm;
                                 return (
-                                  <button
+                                  <button data-hand-clickable="hud-state-adjust"
                                     key={m.bm}
                                     type="button"
                                     onClick={() => {
@@ -17766,7 +18299,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 const sp = OPTICAL_LENS_SPECS[pid];
                                 const isCurrent = curProfileId === pid;
                                 return (
-                                  <button
+                                  <button data-hand-clickable="hud-state-adjust"
                                     key={pid}
                                     type="button"
                                     onClick={() => {
@@ -17842,7 +18375,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               curImgType === 'real' &&
                               curDPrimeCm > 0 &&
                               curDPrimeCm < 500 && (
-                                <button
+                                <button data-hand-clickable="hud-optics-dock-screen"
                                   type="button"
                                   onClick={() => {
                                     const dpCm = THREE.MathUtils.clamp(
@@ -17878,7 +18411,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               screenInst &&
                               curExpMode === 'laser_rays' &&
                               Math.abs(curSpec.focalLengthCm) < 500 && (
-                                <button
+                                <button data-hand-clickable="hud-optics-dock-screen"
                                   type="button"
                                   onClick={() => {
                                     const fAbs = Math.abs(
@@ -17909,7 +18442,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               )}
 
                             {/* Công tắc Nguồn (5) */}
-                            <button
+                            <button data-hand-clickable="hud-state-adjust"
                               type="button"
                               onClick={() => {
                                 const nextOn = !isPsuOn;
@@ -17934,7 +18467,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             </button>
 
                             {/* Nút mở Ngăn kéo Hộp Kính */}
-                            <button
+                            <button data-hand-clickable="hud-optics-lens-drawer"
                               type="button"
                               onClick={() => {
                                 setIsOpticsLensDrawerOpen((v) => !v);
@@ -17951,7 +18484,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             </button>
 
                             {/* Nút mở Ngăn kéo Điều Chỉnh */}
-                            <button
+                            <button data-hand-clickable="hud-optics-adjust-drawer"
                               type="button"
                               onClick={() => {
                                 setIsOpticsAdjustDrawerOpen((v) => !v);
@@ -17968,7 +18501,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             </button>
 
                             {/* Nút mở Giải câu hỏi SGK Hình 8.12 */}
-                            <button
+                            <button data-hand-clickable="hud-optics-guide"
                               type="button"
                               onClick={() => {
                                 setIsOpticsGuideModalOpen((v) => !v);
@@ -18027,7 +18560,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 const sp = OPTICAL_LENS_SPECS[pid];
                                 const active = curProfileId === pid;
                                 return (
-                                  <button
+                                  <button data-hand-clickable="hud-state-adjust"
                                     key={pid}
                                     type="button"
                                     onClick={() => {
@@ -18255,7 +18788,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
                               {/* Hàng nút hiển thị: Photon, Tia ảo, Phòng tối & 5 Góc nhìn Camera */}
                               <div className="flex flex-wrap items-center gap-1">
-                                <button
+                                <button data-hand-clickable="hud-state-adjust"
                                   type="button"
                                   onClick={() =>
                                     onUpdateInstanceState?.(
@@ -18271,7 +18804,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                 >
                                   ✨ Photon
                                 </button>
-                                <button
+                                <button data-hand-clickable="hud-state-adjust"
                                   type="button"
                                   onClick={() =>
                                     onUpdateInstanceState?.(
@@ -18294,7 +18827,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                   { lvl: 45, labelKey: 'vp.u.brightStd' },
                                   { lvl: 90, labelKey: 'vp.u.brightHigh' },
                                 ].map((lt) => (
-                                  <button
+                                  <button data-hand-clickable="hud-state-adjust"
                                     key={lt.lvl}
                                     type="button"
                                     onClick={() =>
@@ -18319,7 +18852,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                                   { id: 'screen', labelKey: 'vp.u.camScreen' },
                                   { id: 'top_down', labelKey: 'vp.u.camTop' },
                                 ].map((cam) => (
-                                  <button
+                                  <button data-hand-clickable="hud-optics-camera"
                                     key={cam.id}
                                     type="button"
                                     onClick={() =>
@@ -18406,7 +18939,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     return (
                       <>
                         {ctrl.presets.map((preset, idx) => (
-                          <button
+                          <button data-hand-clickable="hud-state-adjust"
                             key={idx}
                             type="button"
                             onClick={() =>
@@ -18457,7 +18990,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         </div>
 
                         {ctrl.canBeWeighedOnBalance !== false && (
-                          <button
+                          <button data-hand-clickable="hud-quick-weigh-selected"
                             type="button"
                             onClick={() =>
                               onQuickLabAction(
@@ -18481,7 +19014,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       cho WF-15 (pH mẫu là giá trị chọn bằng nút, chưa phải đo thật). */}
                   {activeAsset.geometry.proceduralArchetype === 'test-tube' && (
                     <>
-                      <button
+                      <button data-hand-clickable="hud-state-adjust"
                         type="button"
                         onClick={() =>
                           onUpdateInstanceState?.(
@@ -18494,7 +19027,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       >
                         {t('vp.u.phCh3cooh')}
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-state-adjust"
                         type="button"
                         onClick={() =>
                           onUpdateInstanceState?.(
@@ -18507,7 +19040,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       >
                         {t('vp.u.phWater')}
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-state-adjust"
                         type="button"
                         onClick={() =>
                           onUpdateInstanceState?.(
@@ -18539,7 +19072,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         <span className="px-2.5 py-1 rounded-[7px] bg-slate-950/55 border border-emerald-400/60 font-mono text-[12px] font-bold text-[#67E8F9]">
                           {t('vp.u.mmReadout', { mode: activeInstance.instanceState.multimeterMode ?? 'V', v: formatLocalizedNumber(typeof activeInstance.instanceState.multimeterValue === 'number' ? activeInstance.instanceState.multimeterValue : 0, 2, lang) })}
                         </span>
-                        <button
+                        <button data-hand-clickable="hud-quick-multimeter-mode-v"
                           type="button"
                           onClick={() =>
                             onQuickLabAction(
@@ -18551,7 +19084,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         >
                           {t('vp.u.mmU')}
                         </button>
-                        <button
+                        <button data-hand-clickable="hud-quick-multimeter-mode-a"
                           type="button"
                           onClick={() =>
                             onQuickLabAction(
@@ -18563,7 +19096,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         >
                           {t('vp.u.mmI')}
                         </button>
-                        <button
+                        <button data-hand-clickable="hud-quick-multimeter-mode-ohm"
                           type="button"
                           onClick={() =>
                             onQuickLabAction(
@@ -18582,7 +19115,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     'porcelain-dish' ||
                     activeAsset.geometry.proceduralArchetype ===
                       'distillation-flask') && (
-                    <button
+                    <button data-hand-clickable="hud-quick-toggle-dish-flame"
                       type="button"
                       onClick={() =>
                         onQuickLabAction(
@@ -18607,7 +19140,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       khóa K), không chạm wiredCircuit.isClosed của PSU. */}
                   {activeAsset.geometry.proceduralArchetype ===
                     'switch-spst' && (
-                    <button
+                    <button data-hand-clickable="hud-quick-toggle-switch"
                       type="button"
                       onClick={() =>
                         onQuickLabAction(
@@ -18626,7 +19159,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   {activeAsset.geometry.proceduralArchetype ===
                     'optical-microscope' && (
                     <>
-                      <button
+                      <button data-hand-clickable="hud-quick-open-microscope-viewport"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -18640,7 +19173,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         <Eye className="w-3.5 h-3.5 text-amber-300" />
                         <span>{t('vp.u.eyepiece')}</span>
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-microscope-4x"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -18653,7 +19186,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       >
                         🔴 4×
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-microscope-10x"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -18666,7 +19199,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       >
                         🟡 10×
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-microscope-40x"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -18679,7 +19212,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       >
                         🔵 40×
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-microscope-100x"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -18698,7 +19231,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   {activeAsset.geometry.proceduralArchetype ===
                     'spring-dynamometer' && (
                     <>
-                      <button
+                      <button data-hand-clickable="hud-quick-dynamometer-weigh"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -18710,7 +19243,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                       >
                         {isDetailedGuideOn ? t('vp.u.hook') : '🪝 +P (N)'}
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-dynamometer-zero"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -18742,7 +19275,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
                       return (
                         <>
-                          <button
+                          <button data-hand-clickable="hud-quick-caliper-measure"
                             type="button"
                             onClick={() =>
                               onQuickLabAction(
@@ -18757,7 +19290,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               ? t('vp.u.caliperAutoLbl')
                               : t('vp.u.caliperShortLbl')}
                           </button>
-                          <button
+                          <button data-hand-clickable="hud-quick-caliper-zero"
                             type="button"
                             onClick={() =>
                               onQuickLabAction(
@@ -18777,7 +19310,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             { label: '30.00 mm', val: 30, hintKey: 'vp.u.calSteel' },
                             { label: '40.00 mm', val: 40, hintKey: 'vp.u.calCu' },
                           ].map((preset) => (
-                            <button
+                            <button data-hand-clickable="hud-state-adjust"
                               key={preset.val}
                               type="button"
                               onClick={() =>
@@ -18799,7 +19332,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           ))}
 
                           <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] bg-slate-950/70 border border-cyan-400/60">
-                            <button
+                            <button data-hand-clickable="hud-state-adjust"
                               type="button"
                               onClick={() => {
                                 const nextVal = Math.max(
@@ -18834,7 +19367,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                               className="w-28 accent-[#00BCEB] cursor-pointer"
                               title={t('vp.t.calSlide')}
                             />
-                            <button
+                            <button data-hand-clickable="hud-state-adjust"
                               type="button"
                               onClick={() => {
                                 const nextVal = Math.min(
@@ -18871,7 +19404,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   {activeAsset.geometry.proceduralArchetype ===
                     'separatory-funnel' && (
                     <>
-                      <button
+                      <button data-hand-clickable="hud-quick-funnel-extract"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -18885,7 +19418,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           ? t('vp.u.drainLow')
                           : '🫗 -30 ml'}
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-refill-water"
                         type="button"
                         onClick={() =>
                           onQuickLabAction(
@@ -18947,7 +19480,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         <>
                           <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900/60 border border-amber-400/40 text-[11.5px]">
                             <span className="text-amber-300 font-extrabold">{t('vp.u.left')}</span>
-                            <button
+                            <button data-hand-clickable="hud-lever-adjust"
                               type="button"
                               onClick={() =>
                                 updateLever({
@@ -18962,7 +19495,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             <span className="font-mono text-cyan-200 font-extrabold">
                               {leftMass}g
                             </span>
-                            <button
+                            <button data-hand-clickable="hud-lever-adjust"
                               type="button"
                               onClick={() =>
                                 updateLever({
@@ -18994,7 +19527,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
                           <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900/60 border border-sky-400/40 text-[11.5px]">
                             <span className="text-sky-300 font-extrabold">{t('vp.u.right')}</span>
-                            <button
+                            <button data-hand-clickable="hud-lever-adjust"
                               type="button"
                               onClick={() =>
                                 updateLever({
@@ -19009,7 +19542,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             <span className="font-mono text-cyan-200 font-extrabold">
                               {rightMass}g
                             </span>
-                            <button
+                            <button data-hand-clickable="hud-lever-adjust"
                               type="button"
                               onClick={() =>
                                 updateLever({
@@ -19039,7 +19572,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             </select>
                           </div>
 
-                          <button
+                          <button data-hand-clickable="hud-lever-adjust"
                             type="button"
                             onClick={() =>
                               updateLever({
@@ -19057,7 +19590,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             {t('vp.u.balanceSampleLbl')}
                           </button>
 
-                          <button
+                          <button data-hand-clickable="hud-lever-adjust"
                             type="button"
                             onClick={() =>
                               updateLever({
@@ -19105,7 +19638,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         <>
                           <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-900/60 border border-sky-400/40 text-[11.5px]">
                             <span className="text-sky-300 font-extrabold">{t('vp.u.waterLevel')}</span>
-                            <button
+                            <button data-hand-clickable="hud-vessel-adjust"
                               type="button"
                               onClick={() => updateVessels(curMl - 25)}
                               className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-mono text-[10.5px] font-bold"
@@ -19116,7 +19649,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             <span className="font-mono text-cyan-200 font-extrabold">
                               {curMl} ml
                             </span>
-                            <button
+                            <button data-hand-clickable="hud-vessel-adjust"
                               type="button"
                               onClick={() => updateVessels(curMl + 25)}
                               className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-mono text-[10.5px] font-bold"
@@ -19127,7 +19660,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           </div>
 
                           {[50, 75, 100].map((v) => (
-                            <button
+                            <button data-hand-clickable="hud-vessel-adjust"
                               key={v}
                               type="button"
                               onClick={() => updateVessels(v)}
@@ -19149,7 +19682,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     })()}
 
                   {/* Nút mở nhanh Bảng Điều Khiển Bộ Phận Kỹ Thuật Số (Toàn diện 36 Profile) */}
-                  <button
+                  <button data-hand-clickable="hud-device-control-open"
                     type="button"
                     onClick={() => setShowDeviceControlModal(true)}
                     className="px-2.5 py-1 rounded-[7px] bg-gradient-to-r from-amber-500/85 to-orange-500/85 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-[11.5px] flex items-center gap-1.5 cursor-pointer shadow-sm border border-amber-300/50"
@@ -19263,7 +19796,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         <Sliders className="w-3 h-3 text-[#38BDF8]" />
                         <span>{t('vp.u.editSpecsShort')}</span>
                       </button>
-                      <button
+                      <button data-hand-clickable="hud-quick-to-shelf"
                         type="button"
                         onClick={() => {
                           const targetId = activeInstance.instanceId;
@@ -19288,7 +19821,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
         {/* D. Thanh công cụ Icon dọc sát mép phải màn hình trên Desktop/Tablet (>= 768px) — Có nút Ẩn / Mở màu đỏ thu gọn */}
         {isRightToolbarCollapsed ? (
-          <button
+          <button data-hand-clickable="hud-right-toolbar-expand"
             type="button"
             onClick={() => setIsRightToolbarCollapsed(false)}
             className="absolute right-1.5 top-1/2 -translate-y-1/2 hidden md:flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 rounded-[7px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[11px] font-extrabold z-20 shadow-md cursor-pointer transition-colors"
@@ -19308,7 +19841,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             aria-label={t('vp.a.toolbar')}
           >
             {/* Nút Ẩn thanh công cụ 3D màu đỏ thu gọn */}
-            <button
+            <button data-hand-clickable="hud-right-toolbar-collapse"
               type="button"
               onClick={() => setIsRightToolbarCollapsed(true)}
               className="w-8 h-6 rounded-[6px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[10.5px] font-extrabold flex items-center justify-center transition-colors cursor-pointer shadow-xs"
@@ -19356,7 +19889,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             </button>
 
             {/* 1. Di chuyển trên mặt bàn */}
-            <button
+            <button data-hand-clickable="hud-tool-translate"
               type="button"
               onClick={() =>
                 onToolModeChange(toolMode === 'translate' ? 'select' : 'translate')
@@ -19383,7 +19916,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             </button>
 
             {/* 2. Xoay góc nhìn / vật thể */}
-            <button
+            <button data-hand-clickable="hud-tool-rotate"
               type="button"
               onClick={() =>
                 onToolModeChange(toolMode === 'rotate' ? 'select' : 'rotate')
@@ -19410,7 +19943,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             </button>
 
             {/* 3. Phóng to */}
-            <button
+            <button data-hand-clickable="hud-zoom-out"
               type="button"
               onClick={() => handleSmoothZoom(0.8)}
               className={`w-8 h-8 rounded-[7px] flex items-center justify-center transition-colors cursor-pointer ${
@@ -19431,7 +19964,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             </button>
 
             {/* 4. Thu nhỏ */}
-            <button
+            <button data-hand-clickable="hud-zoom-in"
               type="button"
               onClick={() => handleSmoothZoom(1.25)}
               className={`w-8 h-8 rounded-[7px] flex items-center justify-center transition-colors cursor-pointer ${
@@ -19452,7 +19985,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             </button>
 
             {/* 5. Nhìn từ trên xuống */}
-            <button
+            <button data-hand-clickable="hud-top-view"
               type="button"
               onClick={handleToggleTopView}
               className={`w-8 h-8 rounded-[7px] flex items-center justify-center transition-colors cursor-pointer ${
@@ -19477,7 +20010,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             </button>
 
             {/* 6. Đặt lại góc nhìn chuẩn bàn thí nghiệm */}
-            <button
+            <button data-hand-clickable="hud-focus-bench"
               type="button"
               onClick={() => handleFocusCameraPreset('bench-close')}
               className={`w-8 h-8 rounded-[7px] flex items-center justify-center transition-colors cursor-pointer ${
@@ -19537,7 +20070,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 <Layers className="w-3.5 h-3.5" />
                 <span>{t('vp.u.axesLbl')}</span>
               </button>
-              <button
+              <button data-hand-clickable="hud-labels"
                 type="button"
                 onClick={onToggleLabels}
                 className={`px-2.5 py-1 text-xs font-extrabold rounded flex items-center gap-1 ${
@@ -19614,7 +20147,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     : t('vp.u.tiltUnder')}
                 </span>
                 {magnifierTiltDeg !== 0 && (
-                  <button
+                  <button data-hand-clickable="hud-magnifier-tilt"
                     type="button"
                     onClick={() => setMagnifierTiltDeg(0)}
                     className="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10.5px] font-extrabold cursor-pointer transition-colors shadow-xs"
@@ -19644,7 +20177,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
             {/* 3 Quick Preset Pills */}
             <div className="grid grid-cols-3 gap-1.5 pt-0.5">
-              <button
+              <button data-hand-clickable="hud-magnifier-tilt"
                 type="button"
                 onClick={() => setMagnifierTiltDeg(15)}
                 className={`py-1 px-1 rounded-md text-[10.5px] font-bold border transition-colors cursor-pointer text-center ${
@@ -19656,7 +20189,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               >
                 {t('vp.u.above15')}
               </button>
-              <button
+              <button data-hand-clickable="hud-magnifier-tilt"
                 type="button"
                 onClick={() => setMagnifierTiltDeg(0)}
                 className={`py-1 px-1 rounded-md text-[10.5px] font-bold border transition-colors cursor-pointer text-center ${
@@ -19668,7 +20201,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               >
                 {t('vp.u.std0')}
               </button>
-              <button
+              <button data-hand-clickable="hud-magnifier-tilt"
                 type="button"
                 onClick={() => setMagnifierTiltDeg(-15)}
                 className={`py-1 px-1 rounded-md text-[10.5px] font-bold border transition-colors cursor-pointer text-center ${

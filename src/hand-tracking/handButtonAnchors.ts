@@ -14,7 +14,16 @@ import {
   HAND_BUTTON_ROCKER_HALF_Z_M,
   HAND_BUTTON_SPHERE_HALF_HEIGHT_M,
 } from './handButtons';
-import type { HandButtonAnchor, HandButtonHitShape, HandButtonId } from './handButtons';
+import type {
+  HandButtonAnchor,
+  HandButtonHitShape,
+  HandButtonId,
+  HandSliderAnchor,
+} from './handButtons';
+// GĐ1 14/12/2026: part slider (stateKey/min/max/step) đọc từ
+// DeviceControlProfile thật — module này chỉ viewport lazy + modal lazy
+// import nên profile không vào chunk chính (cùng lý do tách file V75).
+import { getDeviceControlProfile } from '../device-control/DeviceControlProfilesData';
 
 /**
  * Cạnh synapse mỗi nút kích hoạt — ID THẬT trong neuralNetworkTopology.ts
@@ -140,6 +149,74 @@ export function buildHandButtonAnchors(
     }
     // Vòng 75: neo nút photogate (chốt thả/reset) do viewport bổ sung
     // (chunk lazy) — giữ module này nhẹ phía chunk chính.
+  }
+  return out;
+}
+
+/**
+ * GĐ1 P1-1 14/12/2026 — neo tay cầm slider từ scene graph (cùng mẫu
+ * buildHandButtonAnchors): chỉ instance trên bàn, tâm neo = mesh tay cầm
+ * thật (part.nodeName của profile, biến trở là 'knob'), trục tăng giá trị
+ * = local +X xoay theo yaw instance (three rotation.y: +X → (cos, −sin)
+ * trên XZ), hành trình travelM = bề rộng ray thật 'rheostat_rail'
+ * (geometry.parameters.width, ProceduralLabModels) — thiếu mesh/ray/part
+ * thì KHÔNG tạo neo (fail-closed, không bịa hành trình/stateKey).
+ * stateKey/min/max/step lấy nguyên từ part 'rheostat_slider' của
+ * DeviceControlProfile (đúng số chuột inspector dùng).
+ *
+ * Van boolean (stopcock_valve/dispenser_valve_tap) CỐ Ý chưa neo ở GĐ1:
+ * profile phễu chiết ghi isStopcockOpen nhưng 3D/App đọc isValveOpen
+ * (lệch stateKey có sẵn), còn isValveOpen của bình cấp nước/phễu chiết
+ * là cờ hoạt ảnh tạm do App tự đóng sau ~1,15–1,25 s kèm chuyển thể
+ * tích thật — toggle tay chỉ bật cờ sẽ hiện dòng chảy mà không chuyển
+ * nước (bịa hiện tượng). Cần vòng riêng thống nhất state + chuyển
+ * thể tích rồi mới nối; không bịa state tuyến tính cho van.
+ */
+export function buildHandSliderAnchors(
+  instances: readonly SceneInstance[],
+  getArchetype: (inst: SceneInstance) => string | undefined,
+  getGroup: (instanceId: string) => Group | undefined,
+  benchSurfaceY: number,
+): HandSliderAnchor[] {
+  const profile = getDeviceControlProfile('rheostat');
+  const part = profile?.parts.find((p) => p.partId === 'rheostat_slider');
+  if (
+    !part ||
+    part.controlType !== 'slider' ||
+    typeof part.limits?.min !== 'number' ||
+    typeof part.limits?.max !== 'number'
+  ) {
+    return [];
+  }
+  const out: HandSliderAnchor[] = [];
+  const v = new Vector3();
+  for (const inst of instances) {
+    if (!inst.visible || inst.instanceState.attachmentSlot !== 'bench') continue;
+    if (getArchetype(inst) !== 'rheostat') continue;
+    const group = getGroup(inst.instanceId);
+    if (!group) continue;
+    group.updateWorldMatrix(true, true);
+    const knob = group.getObjectByName(part.nodeName);
+    const rail = group.getObjectByName('rheostat_rail') as
+      | { geometry?: { parameters?: { width?: number } } }
+      | undefined;
+    const travelM = rail?.geometry?.parameters?.width;
+    if (!knob || typeof travelM !== 'number' || !(travelM > 0)) continue;
+    knob.getWorldPosition(v);
+    const yaw = inst.transform.rotationRad[1] ?? 0;
+    out.push({
+      sliderId: part.partId,
+      instanceId: inst.instanceId,
+      stateKey: part.stateKey,
+      x: v.x,
+      heightM: v.y - benchSurfaceY,
+      z: v.z,
+      axis: [Math.cos(yaw), 0, -Math.sin(yaw)],
+      travelM,
+      min: part.limits.min,
+      max: part.limits.max,
+      step: part.limits.step,
+    });
   }
   return out;
 }

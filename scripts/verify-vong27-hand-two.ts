@@ -408,7 +408,7 @@ console.log('8. Dây nối viewport (tay ảo 2, zoom dolly, bóng đáp vẫn 1
   check('viewport đặt tư thế 2 tay qua helper chung (poseHandAvatar)', viewport.includes('poseHandAvatar('));
   check('viewport dẫn vật theo heldPoint (điểm tay dẫn)', viewport.includes('heldPoint'));
   check('viewport nhận tay 2 qua hand-cursor (point2/landmarks2)', viewport.includes('point2') && viewport.includes('landmarks2'));
-  check('viewport chỉ có 1 cặp bóng đáp (ghostDisc ×6, ghostLine ×6 trong source)', viewport.split('ghostDisc').length - 1 === 6 && viewport.split('ghostLine').length - 1 === 6, `ghostDisc=${viewport.split('ghostDisc').length - 1}, ghostLine=${viewport.split('ghostLine').length - 1}`);
+  check('viewport chỉ có 1 cặp bóng đáp (ghostDisc ×7 gồm dòng opacity fine GĐ1 14/12/2026, ghostLine ×6 trong source)', viewport.split('ghostDisc').length - 1 === 7 && viewport.split('ghostLine').length - 1 === 6, `ghostDisc=${viewport.split('ghostDisc').length - 1}, ghostLine=${viewport.split('ghostLine').length - 1}`);
   // Vòng 52: đĩa ma đặt từ đích vật (tx/tz) lúc cầm + điểm đáp lúc rơi,
   // không còn đặt từ điểm con trỏ tay thô (p.x).
   // Vòng 52: đĩa ma KHÔNG còn đặt từ điểm con trỏ tay (p.x) — đặt từ
