@@ -439,10 +439,10 @@ console.log('--- §5: Khóa rót bước 4 + bộ đếm chuột (M0-4) ---');
   for (const f of walk(path.join(process.cwd(), 'src')).filter((f) => f.endsWith('.tsx') || f.endsWith('.ts'))) {
     for (const m of fs.readFileSync(f, 'utf8').matchAll(/data-hand-clickable="([^"]+)"/g)) allKeys.add(m[1]);
   }
-  // Re-baseline 13/12/2026: đếm thật toàn src/ = 237 key phân biệt
+  // Re-baseline 14/12/2026 GĐ1 làn C: 237 → 360 key phân biệt (+120 sidebar/tray/HUD thiết yếu + tool-place làn C, +3 camera-personal-* làn B2, re-baseline tích hợp); trước đó 13/12/2026: 237
   // (235 tới 12/12 + module-security-confirm-all của sửa P0-5). Vẫn khóa
   // pour-to-beaker phải có mặt.
-  check(allKeys.size === 237 && allKeys.has('pour-to-beaker'), 'Key data-hand-clickable phân biệt = 237 (235 tới 12/12 + module-security-confirm-all P0-5 + nav-hand-camera-mobile UI 13/12/2026, đếm thật toàn src/)', [...allKeys].sort().join(','));
+  check(allKeys.size === 360 && allKeys.has('pour-to-beaker'), 'Key data-hand-clickable phân biệt = 360 (237 tới 13/12 + 120 key GĐ1 làn C + 3 camera-personal-* làn B2 14/12/2026 sidebar/tray/HUD + tool-place, đếm thật toàn src/)', [...allKeys].sort().join(','));
 
   const app = read('src/App.tsx');
   const pourIdx = app.indexOf('const defaultPourAmt');

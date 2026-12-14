@@ -8370,6 +8370,9 @@ export function buildProceduralEquipmentGroup(
         brassMat,
       );
       rail.position.y = 0.051;
+      // GĐ1 14/12/2026: đặt tên ray để neo slider tay đọc hành trình thật
+      // (geometry width) từ scene graph, không hardcode số ở builder neo.
+      rail.name = 'rheostat_rail';
       bodyGroup.add(rail);
 
       // Núm xoay tròn trên mặt hộp

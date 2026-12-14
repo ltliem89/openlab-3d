@@ -622,7 +622,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
         {/* Nhóm Tab chuyển đổi nội dung bằng Ký hiệu & Thông số trực tiếp */}
         <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar min-w-0">
           {/* Tab 1: Bảng số liệu */}
-          <button
+          <button data-hand-clickable="tray-tab-results"
             type="button"
             onClick={() => {
               setActiveTab('results');
@@ -663,7 +663,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
           </button>
 
           {/* Tab 2: Hiển thị thẳng công thức */}
-          <button
+          <button data-hand-clickable="tray-tab-formula"
             type="button"
             onClick={() => {
               setActiveTab('formula');
@@ -694,7 +694,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
           </button>
 
           {/* Tab 3: Ký hiệu cách đo & ĐCNN */}
-          <button
+          <button data-hand-clickable="tray-tab-reading"
             type="button"
             onClick={() => {
               setActiveTab('reading-guide');
@@ -727,7 +727,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
           </button>
 
           {/* Tab 4: Ký hiệu Bước thực hành */}
-          <button
+          <button data-hand-clickable="tray-tab-steps"
             type="button"
             onClick={() => {
               setActiveTab('steps');
@@ -763,7 +763,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
               role="group"
               aria-label={t('bot.unitAria')}
             >
-              <button
+              <button data-hand-clickable="tray-unit-cgs"
                 type="button"
                 onClick={() => setUnitSystem('CGS')}
                 className={`px-2 py-0.5 rounded-[6px] transition-colors cursor-pointer whitespace-nowrap ${
@@ -777,7 +777,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
               >
                 <span>g/cm³</span>
               </button>
-              <button
+              <button data-hand-clickable="tray-unit-si"
                 type="button"
                 onClick={() => setUnitSystem('SI')}
                 className={`px-2 py-0.5 rounded-[6px] transition-colors cursor-pointer whitespace-nowrap ${
@@ -806,7 +806,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
           )}
 
           {/* Nút Tua ngược thời gian ChronoCausal 5s */}
-          <button
+          <button data-hand-clickable="tray-rewind"
             type="button"
             onClick={() => {
               (typeof window !== 'undefined' && window.chronoCausalSandbox
@@ -826,7 +826,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
           </button>
 
           {/* Nút Xuất dữ liệu CSV */}
-          <button
+          <button data-hand-clickable="tray-export-csv"
             type="button"
             onClick={handleExportCSV}
             className={`h-7 px-2 rounded-[7px] text-[12px] font-extrabold flex items-center gap-1 border transition-colors cursor-pointer shrink-0 ${
@@ -844,7 +844,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
 
 
           {/* Nút Phóng to toàn màn hình / Thu nhỏ lại */}
-          <button
+          <button data-hand-clickable="tray-fullscreen"
             type="button"
             onClick={() => {
               setIsFullScreen((prev) => {
@@ -873,7 +873,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
             <span className="hidden sm:inline">{isFullScreen ? t('bot.fsMin') : t('bot.fsMax')}</span>
           </button>
 
-          <button
+          <button data-hand-clickable="tray-collapse"
             type="button"
             onClick={() => {
               if (isFullScreen) {
@@ -897,7 +897,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
 
       {/* Nội dung của Tab đang chọn */}
       {!isDockCollapsed && (
-        <div className="flex-1 overflow-y-auto px-3.5 py-2 min-h-0">
+        <div data-hand-scrollable="tray-student" className="flex-1 overflow-y-auto px-3.5 py-2 min-h-0">
           {/* TAB 1: KẾT QUẢ ĐO */}
           {activeTab === 'results' && (
             <div className="flex flex-col lg:flex-row items-stretch gap-2.5 sm:gap-3 h-full">
@@ -905,7 +905,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                 {/* Hàng nút Thao tác đo nhanh dành cho Mobile / Tablet (< 1280px) */}
                 {isDensity ? (
                   <div className="flex xl:hidden items-center gap-2">
-                    <button
+                    <button data-hand-clickable="tray-quick-weigh"
                       type="button"
                       onClick={onQuickWeighSpecimen}
                       className={`flex-1 py-1.5 px-2.5 rounded-[7px] text-[12.5px] sm:text-[13.5px] font-bold flex items-center justify-center gap-1.5 border transition-colors cursor-pointer ${
@@ -924,7 +924,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                       </span>
                     </button>
 
-                    <button
+                    <button data-hand-clickable="tray-quick-submerge"
                       type="button"
                       onClick={onQuickSubmergeSpecimen}
                       className={`flex-1 py-1.5 px-2.5 rounded-[7px] text-[12.5px] sm:text-[13.5px] font-bold flex items-center justify-center gap-1.5 border transition-colors cursor-pointer ${
@@ -947,7 +947,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                   </div>
                 ) : isThermal ? (
                   <div className="flex xl:hidden items-center gap-2">
-                    <button
+                    <button data-hand-clickable="tray-quick-ignite"
                       type="button"
                       onClick={onQuickIgniteBurner}
                       className={`flex-1 py-1.5 px-2.5 rounded-[7px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
@@ -958,7 +958,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                     >
                       <span>{isFlameLit ? t('bot.quickExtinguish') : t('bot.quickIgnite')}</span>
                     </button>
-                    <button
+                    <button data-hand-clickable="tray-quick-cool"
                       type="button"
                       onClick={onQuickCoolWater}
                       className="flex-1 py-1.5 px-2.5 rounded-[7px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 bg-cyan-600 hover:bg-cyan-500 text-white cursor-pointer"
@@ -968,14 +968,14 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                   </div>
                 ) : isOptics ? (
                   <div className="flex xl:hidden items-center gap-2">
-                    <button
+                    <button data-hand-clickable="guide-assemble-optical"
                       type="button"
                       onClick={onAssembleOpticalBench}
                       className="flex-1 py-1.5 px-2.5 rounded-[7px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 cursor-pointer"
                     >
                       <span>{t('bot.quickAssemble')}</span>
                     </button>
-                    <button
+                    <button data-hand-clickable="tray-quick-focus"
                       type="button"
                       onClick={() => onChangeGuidedStep?.(3)}
                       className="flex-1 py-1.5 px-2.5 rounded-[7px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 bg-[#1D63E8] hover:bg-[#1552C7] text-white cursor-pointer"
@@ -985,14 +985,14 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                   </div>
                 ) : (
                   <div className="flex xl:hidden items-center gap-2">
-                    <button
+                    <button data-hand-clickable="tray-quick-measure"
                       type="button"
                       onClick={() => onChangeGuidedStep?.(2)}
                       className="flex-1 py-1.5 px-2.5 rounded-[7px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 bg-[#1D63E8] hover:bg-[#1552C7] text-white cursor-pointer"
                     >
                       <span>{t('bot.quickMeasureP')}</span>
                     </button>
-                    <button
+                    <button data-hand-clickable="tray-quick-immerse"
                       type="button"
                       onClick={() => onChangeGuidedStep?.(3)}
                       className="flex-1 py-1.5 px-2.5 rounded-[7px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
@@ -1118,7 +1118,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
               >
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[13px] font-extrabold">{t('bot.quickActions')}</span>
-                  <button
+                  <button data-hand-clickable="tray-export-csv"
                     type="button"
                     onClick={handleExportCSV}
                     className={`px-2 py-0.5 rounded-[6px] text-[11.5px] font-bold flex items-center gap-1 border transition-colors cursor-pointer ${
@@ -1135,7 +1135,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                 <div className="space-y-1.5">
                   {isDensity ? (
                     <>
-                      <button
+                      <button data-hand-clickable="tray-quick-weigh"
                         type="button"
                         onClick={onQuickWeighSpecimen}
                         className={`w-full py-1.5 px-2.5 rounded-[7px] text-[13.5px] font-bold flex items-center gap-2 border transition-colors cursor-pointer ${
@@ -1154,7 +1154,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                         </span>
                       </button>
 
-                      <button
+                      <button data-hand-clickable="tray-quick-submerge"
                         type="button"
                         onClick={onQuickSubmergeSpecimen}
                         className={`w-full py-1.5 px-2.5 rounded-[7px] text-[13.5px] font-bold flex items-center gap-2 border transition-colors cursor-pointer ${
@@ -1177,7 +1177,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                     </>
                   ) : isThermal ? (
                     <>
-                      <button
+                      <button data-hand-clickable="tray-quick-ignite"
                         type="button"
                         onClick={onQuickIgniteBurner}
                         className={`w-full py-2 px-2.5 rounded-[7px] text-[13px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs ${
@@ -1188,7 +1188,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                       >
                         <span>{isFlameLit ? t('bot.quickExtinguish') : t('bot.quickIgnite')}</span>
                       </button>
-                      <button
+                      <button data-hand-clickable="tray-quick-cool"
                         type="button"
                         onClick={onQuickCoolWater}
                         className="w-full py-1.5 px-2.5 rounded-[7px] text-[13px] font-bold flex items-center justify-center gap-1.5 bg-cyan-600 hover:bg-cyan-500 text-white cursor-pointer"
@@ -1198,14 +1198,14 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                     </>
                   ) : isOptics ? (
                     <>
-                      <button
+                      <button data-hand-clickable="guide-assemble-optical"
                         type="button"
                         onClick={onAssembleOpticalBench}
                         className="w-full py-2 px-2.5 rounded-[7px] text-[13px] font-extrabold flex items-center justify-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 cursor-pointer shadow-xs"
                       >
                         <span>{t('bot.quickAssemble')}</span>
                       </button>
-                      <button
+                      <button data-hand-clickable="tray-quick-focus"
                         type="button"
                         onClick={() => onChangeGuidedStep?.(3)}
                         className="w-full py-1.5 px-2.5 rounded-[7px] text-[13px] font-bold flex items-center justify-center gap-1.5 bg-[#1D63E8] hover:bg-[#1552C7] text-white cursor-pointer"
@@ -1215,14 +1215,14 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                     </>
                   ) : (
                     <>
-                      <button
+                      <button data-hand-clickable="tray-quick-measure"
                         type="button"
                         onClick={() => onChangeGuidedStep?.(2)}
                         className="w-full py-1.5 px-2.5 rounded-[7px] text-[13px] font-bold flex items-center justify-center gap-1.5 bg-[#1D63E8] hover:bg-[#1552C7] text-white cursor-pointer"
                       >
                         <span>{t('bot.quickMeasureP')}</span>
                       </button>
-                      <button
+                      <button data-hand-clickable="tray-quick-immerse"
                         type="button"
                         onClick={() => onChangeGuidedStep?.(3)}
                         className="w-full py-1.5 px-2.5 rounded-[7px] text-[13px] font-bold flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
@@ -1616,7 +1616,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                   const isCurrent = guidedStep === item.step;
                   const isCompleted = guidedStep > item.step;
                   return (
-                    <button
+                    <button data-hand-clickable="step-jump"
                       key={item.step}
                       type="button"
                       onClick={() => onChangeGuidedStep?.(item.step)}
@@ -1670,7 +1670,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
 
               {onChangeGuidedStep && (
                 <div className="flex items-center justify-between pt-1">
-                  <button
+                  <button data-hand-clickable="step-prev"
                     type="button"
                     onClick={() =>
                       onChangeGuidedStep(
@@ -1689,7 +1689,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                     <span>{t('bot.nav.prev')}</span>
                   </button>
 
-                  <button
+                  <button data-hand-clickable="step-next"
                     type="button"
                     onClick={() =>
                       onChangeGuidedStep(

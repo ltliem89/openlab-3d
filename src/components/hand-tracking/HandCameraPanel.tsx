@@ -102,9 +102,11 @@ import { createExplodeTracker, stepExplodeTracker } from '../../hand-tracking/ex
 import { EXPLODE_EVENT, ExplodeEventDetail } from '../../domain/explodeView';
 // Vòng 53: con trỏ-tay→DOM (chế độ riêng, màu tím — xem handCursor.ts).
 import {
+  clampHandScrollTop,
   HAND_CURSOR_DWELL_MS,
   HandCursorDwellTracker,
   HandCursorModeTracker,
+  HandPanelScrollTracker,
   screenPointFromHand,
 } from '../../hand-tracking/handCursor';
 // Vòng 79: cầu nối tay → canvas mạng nơ-ron (handCanvasBridge.ts).
@@ -113,6 +115,23 @@ import {
   parseHandCanvasData,
   type HandCanvasEvent,
 } from '../../hand-tracking/handCanvasBridge';
+// GĐ1 14/12/2026 (làn B2 mục 3/6/7): fine mode + clutch/mất dấu +
+// hiệu chuẩn cá nhân — module thuần handPrecision, panel nối vào luồng.
+import {
+  clearHandPersonalCalibration,
+  DEFAULT_HAND_PINCH_CALIBRATION,
+  deriveHandPersonalCalibration,
+  HandCalibrationCollector,
+  HandPrecisionController,
+  isHandCalibrationSkipped,
+  loadHandPersonalCalibration,
+  saveHandCalibrationSkipped,
+  saveHandPersonalCalibration,
+} from '../../hand-tracking/handPrecision';
+import type {
+  HandPersonalCalibration,
+  HandPinchCalibration,
+} from '../../hand-tracking/handPrecision';
 import type {
   BenchPoint,
   DepthCalibrationTwoPoint,
@@ -161,6 +180,14 @@ export interface HandCursorDetail {
   /** 11/12/2026 (làn 4): k = s/sRef tay 2 (như spreadScale). */
   spreadScale2?: number;
   heldPoint: BenchPoint | null;
+  /** GĐ1 14/12/2026 (mục 3): đang đặt chính xác (fine) — heldPoint đã
+   *  là điểm hiệu dụng 0,35× nên vật/bóng đáp đúng ngay cả khi viewport
+   *  chưa đọc cờ này. ĐIỂM NỐI VIEWPORT (làn khác): đọc fineMode để tô
+   *  bóng đáp rõ/vòng quanh vật; clutchActive để giữ khớp vàng + nhãn
+   *  "nghỉ tay" khi tay đã hạ/mở mà vật vẫn đứng yên. */
+  fineMode?: boolean;
+  /** GĐ1 14/12/2026 (mục 6): đang clutch nghỉ tay (vật đóng băng). */
+  clutchActive?: boolean;
 }
 
 /** Chi tiết sự kiện 'openlab:hand-camera-state' (GĐ4, thắng 7): camera tay bật/tắt. */
@@ -373,6 +400,36 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
   // V56-fix (đòn 2): dòng trạng thái hồ sơ tay (đang đo / xong kèm P₀ /
   // chưa hiệu chuẩn được) — đổi hiếm nên qua React state như calibLine.
   const [profileLine, setProfileLine] = useState<string | null>(null);
+  // GĐ1 14/12/2026 (mục 7): hiệu chuẩn cá nhân rút gọn — đọc
+  // sessionStorage (cùng vòng đời đồng ý camera, đóng tab là mất; không
+  // landmark/ảnh/localStorage). calibRef là bản frame callback đọc.
+  const [personalCalib, setPersonalCalib] = useState<HandPersonalCalibration | null>(
+    () => {
+      try {
+        return loadHandPersonalCalibration(window.sessionStorage);
+      } catch {
+        return null;
+      }
+    },
+  );
+  const [personalSkipped, setPersonalSkipped] = useState<boolean>(() => {
+    try {
+      return isHandCalibrationSkipped(window.sessionStorage);
+    } catch {
+      return false;
+    }
+  });
+  const calibRef = useRef<HandPinchCalibration>(
+    personalCalib ?? DEFAULT_HAND_PINCH_CALIBRATION,
+  );
+  const personalSizeRatioRef = useRef<number | null>(
+    personalCalib?.handSizeRatio ?? null,
+  );
+  const personalCollectorRef = useRef(new HandCalibrationCollector());
+  const [personalPhase, setPersonalPhase] = useState<string>('idle');
+  const [personalLine, setPersonalLine] = useState<string | null>(null);
+  const brightnessCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const personalPhaseShownRef = useRef<string>('idle');
   // GĐ3: 2 tay có đang bật không (cổng hiệu năng) — đổi dòng gợi ý cuối panel.
   const [twoHands, setTwoHands] = useState(false);
   // Vòng 53: con trỏ-tay→DOM (chế độ riêng, màu tím). Máy trạng thái chế
@@ -382,6 +439,14 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
   const [cursorMode, setCursorMode] = useState(false);
   const cursorModeRef = useRef(new HandCursorModeTracker());
   const cursorDwellRef = useRef(new HandCursorDwellTracker());
+  // GĐ1 14/12/2026 (làn C tích hợp): cuộn panel bằng chụm-kéo dọc —
+  // tracker thuần handCursor + neo phần tử cuộn/nút tại điểm bắt đầu
+  // chụm (tapCompleted click đúng nút neo, không click nút trôi tới).
+  const cursorScrollRef = useRef(new HandPanelScrollTracker());
+  const cursorScrollAnchorRef = useRef<{
+    scrollEl: HTMLElement;
+    clickable: HTMLElement | null;
+  } | null>(null);
   // Vòng 79: cầu nối canvas nơ-ron + tracker zoom 2 tay riêng cho modal
   // + trạng thái kéo popup bằng tay (chụm-giữ thanh tiêu đề).
   const handCanvasBridgeRef = useRef(new HandCanvasBridge());
@@ -405,6 +470,8 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
   };
   const exitCursorModeUI = () => {
     cursorDwellRef.current.reset();
+    cursorScrollRef.current.reset();
+    cursorScrollAnchorRef.current = null;
     // Vòng 79: thoát chế độ con trỏ → reset cầu nối canvas (phát
     // pointerup chống kẹt kéo) + bỏ trạng thái kéo popup.
     if (handCanvasElRef.current) {
@@ -704,6 +771,14 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     // Vòng 50 (C5): đã gợi ý "đang cầm nên chưa phóng to được" trong lần cầm
     // này chưa — 1 lần mỗi lần cầm, xóa ở endHold.
     holdingZoomHintShown: false,
+    // GĐ1 14/12/2026 (mục 3/6): bộ điều khiển điểm hiệu dụng fine/
+    // clutch/mất dấu + cờ khung gần nhất + chốt chống cầm lại ngay sau
+    // release tại điểm đóng băng (hết trần clutch/mất dấu).
+    precision: new HandPrecisionController(),
+    fineMode: false,
+    clutchActive: false,
+    lastEffectivePoint: null as BenchPoint | null,
+    precisionLatchSlot: null as 'A' | 'B' | null,
     // Vòng 67: tracker exploded view + mức tách đã dispatch gần nhất.
     explode: createExplodeTracker(),
     explodeDispatchedT: 0,
@@ -802,6 +877,10 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       }
       st.holding = false;
       st.guideSlot = null;
+      st.precision.reset();
+      st.fineMode = false;
+      st.clutchActive = false;
+      st.lastEffectivePoint = null;
       st.grab2.reset();
       st.releaseFailsafe.reset();
       st.grabMode = 'single';
@@ -949,11 +1028,16 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       const vw = videoEl?.videoWidth || 640;
       const vh = videoEl?.videoHeight || 480;
       const ratio = computePinchRatio(lm);
-      const pose = classifyFingerPose(lm);
+      const pose = classifyFingerPose(lm, calibRef.current.pinchOn);
       // GĐ1: cỡ tay tính bằng pixel (bỏ hypot chuẩn hoá cũ bị méo tỉ lệ).
       // GĐ2: s_ref hiệu chuẩn (đã bấm nút) hoặc mặc định 0,19 × videoWidth.
       const sizePx = handSizePx(lm, vw, vh);
-      const sRef = st.sRef ?? DEFAULT_HAND_SIZE_REF_RATIO * vw;
+      let sRef = st.sRef ?? DEFAULT_HAND_SIZE_REF_RATIO * vw;
+      // GĐ1 14/12/2026 (mục 7): cỡ tay cá nhân làm s_ref 1 điểm khi chưa
+      // hiệu chuẩn nút cũ (tay ở vị trí tự nhiên lúc hiệu chuẩn).
+      if (st.sRef === null && personalSizeRatioRef.current !== null) {
+        sRef = personalSizeRatioRef.current * vw;
+      }
       // Vòng 49: mốc tham chiếu giữa cho trust/HUD khi hiệu chuẩn 2 điểm —
       // trung bình nhân 2 mốc (điểm giữa theo log); chế độ 1 điểm dùng sRef.
       const sRefMid = st.depthCal
@@ -1174,6 +1258,34 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                   setCalibLine(s);
                 }
               }
+              // GĐ1 14/12/2026 (mục 6): mất dấu — đóng băng điểm hiệu
+              // dụng; < 300 ms suppress tracking-lost, ≥ 300 ms rơi
+              // thẳng tại điểm đóng băng (failsafe hiện tại).
+              const precisionLost = st.precision.update({
+                holding: st.holding,
+                enabled: st.grabMode === 'single',
+                handPoint: null,
+                lm9y: null,
+                pinching: false,
+                openHand: false,
+                nowMs,
+              });
+              st.fineMode = precisionLost.fineMode;
+              st.clutchActive = precisionLost.clutchActive;
+              if (precisionLost.effectivePoint) {
+                st.lastEffectivePoint = precisionLost.effectivePoint;
+              }
+              if (precisionLost.releaseAtFrozen && st.holding) {
+                st.precisionLatchSlot = st.guideSlot;
+                emitHandEvent({
+                  type: 'release',
+                  point: precisionLost.effectivePoint ?? { x: 0, z: 0, heightM: 0 },
+                  velocity: { x: 0, y: 0, z: 0 },
+                });
+                st.slotA.intent.reset();
+                st.slotB.intent.reset();
+                endHold();
+              }
               // GĐ1 (§2.7): mất tay — máy trạng thái đếm grace 300 ms rồi
               // tự phát 'tracking-lost' (App buông nhẹ tại chỗ). GĐ3: cả
               // 2 máy cùng đếm; tracker cầm 2 tay giữ quyền rơi khi đang
@@ -1184,6 +1296,9 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 pinchRatio: NaN,
                 point: st.slotA.lastPoint ?? { x: 0, z: 0, heightM: 0 },
                 nowMs,
+                calibration: calibRef.current,
+                suppressRelease:
+                  precisionLost.suppressRelease && st.guideSlot === 'A',
               });
               const resB = st.slotB.intent.update({
                 hasHand: false,
@@ -1191,6 +1306,9 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 pinchRatio: NaN,
                 point: st.slotB.lastPoint ?? { x: 0, z: 0, heightM: 0 },
                 nowMs,
+                calibration: calibRef.current,
+                suppressRelease:
+                  precisionLost.suppressRelease && st.guideSlot === 'B',
               });
               const tr = st.grab2.update({
                 holding: st.holding,
@@ -1203,6 +1321,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               st.grabMode = tr.mode;
               if (tr.drop) {
                 const p =
+                  st.lastEffectivePoint ??
                   (st.guideSlot === 'A' ? st.slotA.lastPoint : st.guideSlot === 'B' ? st.slotB.lastPoint : null) ??
                   { x: 0, z: 0, heightM: 0 };
                 emitHandEvent({ type: 'release', point: p, velocity: { x: 0, y: 0, z: 0 } });
@@ -1223,9 +1342,10 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                   }
                 }
               }
-              if (st.lastGrabbing) {
-                st.lastGrabbing = false;
-                setGrabbing(false);
+              // Clutch/mất dấu ngắn: vẫn đang cầm (khớp giữ vàng).
+              if (st.lastGrabbing !== st.holding) {
+                st.lastGrabbing = st.holding;
+                setGrabbing(st.holding);
               }
               if (handSeenRef.current) {
                 handSeenRef.current = false;
@@ -1273,15 +1393,17 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 new CustomEvent<HandCursorDetail>('openlab:hand-cursor', {
                   detail: {
                     point: null,
-                    grabbing: false,
+                    grabbing: st.holding && st.guideSlot === 'A',
                     pinching: false,
                     landmarks: null,
                     frameAtMs: nowMs,
                     point2: null,
-                    grabbing2: false,
+                    grabbing2: st.holding && st.guideSlot === 'B',
                     pinching2: false,
                     landmarks2: null,
-                    heldPoint: null,
+                    heldPoint: st.holding ? st.lastEffectivePoint : null,
+                    fineMode: st.fineMode,
+                    clutchActive: st.clutchActive,
                   },
                 }),
               );
@@ -1400,8 +1522,8 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               lmA &&
               lmB &&
               st.primarySide !== null &&
-              isZoomOpenPose(lmA) &&
-              isZoomOpenPose(lmB)
+              isZoomOpenPose(lmA, calibRef.current.pinchOn) &&
+              isZoomOpenPose(lmB, calibRef.current.pinchOn)
             ) {
               if (st.profileStartMs === 0) st.profileStartMs = nowMs;
               const sizeRight = st.primarySide === 'Right' ? resA.sizePx : resB.sizePx;
@@ -1442,6 +1564,131 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               }
             }
 
+            // GĐ1 14/12/2026 (mục 7): thu mẫu hiệu chuẩn cá nhân — chạy
+            // trước con trỏ/zoom/intent và nuốt khung (chụm hiệu chuẩn
+            // không cầm/tap nhầm vật). Bỏ qua được bằng nút ở panel.
+            if (
+              (personalCollectorRef.current.current === 'open' ||
+                personalCollectorRef.current.current === 'pinch') &&
+              !st.holding
+            ) {
+              const vi = langRef.current === 'vi';
+              const feedRes = resA ?? resB;
+              const feedLm9 = lm9A ?? lm9B;
+              let brightness = NaN;
+              if (personalCollectorRef.current.current === 'open') {
+                // Sáng trung bình khung hình (32×24, tính tại máy, chỉ
+                // lưu 1 số 0..1 vào sessionStorage — không lưu ảnh).
+                try {
+                  const videoEl = videoRef.current;
+                  if (videoEl && videoEl.videoWidth > 0) {
+                    if (!brightnessCanvasRef.current) {
+                      brightnessCanvasRef.current = document.createElement('canvas');
+                      brightnessCanvasRef.current.width = 32;
+                      brightnessCanvasRef.current.height = 24;
+                    }
+                    const bctx = brightnessCanvasRef.current.getContext('2d', {
+                      willReadFrequently: true,
+                    });
+                    if (bctx) {
+                      bctx.drawImage(videoEl, 0, 0, 32, 24);
+                      const data = bctx.getImageData(0, 0, 32, 24).data;
+                      let sum = 0;
+                      for (let i = 0; i < data.length; i += 4) {
+                        sum +=
+                          (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) /
+                          255;
+                      }
+                      brightness = sum / (data.length / 4);
+                    }
+                  }
+                } catch {
+                  brightness = NaN;
+                }
+              }
+              const phase = personalCollectorRef.current.update({
+                ratio: feedRes?.ratio ?? NaN,
+                handSizeRatio:
+                  feedRes && videoRef.current?.videoWidth
+                    ? feedRes.sizePx / videoRef.current.videoWidth
+                    : NaN,
+                brightness,
+                lm9: feedLm9 ? { x: feedLm9.x, y: feedLm9.y } : null,
+                nowMs,
+              });
+              if (phase !== personalPhaseShownRef.current) {
+                personalPhaseShownRef.current = phase;
+                setPersonalPhase(phase);
+                if (phase === 'pinch') {
+                  setPersonalLine(
+                    vi
+                      ? 'Hiệu chuẩn cá nhân: chụm–mở ngón cái + trỏ 3 lần…'
+                      : 'Personal calibration: pinch and open thumb + index 3 times…',
+                  );
+                }
+              }
+              if (phase === 'done' || phase === 'failed') {
+                const derived =
+                  phase === 'done'
+                    ? deriveHandPersonalCalibration(
+                        personalCollectorRef.current.samples(),
+                        new Date().toISOString(),
+                      )
+                    : null;
+                personalCollectorRef.current.reset();
+                personalPhaseShownRef.current = 'idle';
+                setPersonalPhase('idle');
+                if (derived) {
+                  calibRef.current = derived;
+                  personalSizeRatioRef.current = derived.handSizeRatio;
+                  setPersonalCalib(derived);
+                  setPersonalSkipped(false);
+                  try {
+                    saveHandPersonalCalibration(window.sessionStorage, derived);
+                  } catch {
+                    // Storage lỗi: vẫn áp dụng trong phiên panel này.
+                  }
+                  setPersonalLine(
+                    vi
+                      ? `Đã hiệu chuẩn cá nhân ✓ (chụm ${derived.pinchOn.toFixed(2)}, giữ ${derived.holdMs} ms, sáng ${Math.round(derived.brightness * 100)}%)`
+                      : `Personal calibration done ✓ (pinch ${derived.pinchOn.toFixed(2)}, hold ${derived.holdMs} ms, light ${Math.round(derived.brightness * 100)}%)`,
+                  );
+                } else {
+                  setPersonalLine(
+                    vi
+                      ? 'Chưa hiệu chuẩn được — xòe giữ yên rồi chụm–mở rõ 3 lần, hoặc bấm Bỏ qua'
+                      : 'Calibration not captured — hold open still, then pinch clearly 3 times, or Skip',
+                  );
+                }
+              }
+              window.dispatchEvent(
+                new CustomEvent<HandCursorDetail>('openlab:hand-cursor', {
+                  detail: {
+                    point: pointA,
+                    grabbing: false,
+                    pinching: lmA ? isGrabPinch(lmA, calibRef.current.pinchOn) : false,
+                    landmarks: lmA,
+                    spreadScale: resA?.spreadScale ?? 1,
+                    frameAtMs: nowMs,
+                    point2: pointB,
+                    grabbing2: false,
+                    pinching2: lmB ? isGrabPinch(lmB, calibRef.current.pinchOn) : false,
+                    landmarks2: lmB,
+                    spreadScale2: resB?.spreadScale ?? 1,
+                    heldPoint: null,
+                    fineMode: false,
+                    clutchActive: false,
+                  },
+                }),
+              );
+              drawThrottled(
+                lmA && pointA ? { landmarks: lmA, point: pointA } : null,
+                lmB && pointB ? { landmarks: lmB, point: pointB } : null,
+                null,
+              );
+              return;
+            }
+
             // Vòng 53: chế độ con trỏ-tay→DOM (xem handCursor.ts) — chạy
             // TRƯỚC zoom/xoay/máy ý định: trong chế độ con trỏ thì tay
             // không cầm vật, không zoom, không xoay (2 hệ tọa độ, 2 bộ luật
@@ -1478,7 +1725,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 endHold();
               }
               const raw = screenPointFromHand(cursorLm9, window.innerWidth, window.innerHeight);
-              const cursorPinching = lmA ? isGrabPinch(lmA) : lmB ? isGrabPinch(lmB) : false;
+              const cursorPinching = lmA ? isGrabPinch(lmA, calibRef.current.pinchOn) : lmB ? isGrabPinch(lmB, calibRef.current.pinchOn) : false;
               if (raw) {
                 const el = document.elementFromPoint(raw.x, raw.y);
                 // Vòng 79 (B3/B6): con trỏ trên canvas mạng nơ-ron → đi
@@ -1531,6 +1778,8 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                   }
                   handCanvasElRef.current = canvasEl;
                   cursorDwellRef.current.reset();
+                  cursorScrollRef.current.reset();
+                  cursorScrollAnchorRef.current = null;
                   const rect = canvasEl.getBoundingClientRect();
                   const data = parseHandCanvasData(canvasEl.dataset.handCanvasData);
                   if (data) {
@@ -1550,7 +1799,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                     if (lm9A && lm9B && lmA && lmB) {
                       const zu = handCanvasZoomRef.current.update(
                         spanBetweenLm9(lm9A, lm9B),
-                        isZoomOpenPose(lmA) && isZoomOpenPose(lmB),
+                        isZoomOpenPose(lmA, calibRef.current.pinchOn) && isZoomOpenPose(lmB, calibRef.current.pinchOn),
                         nowMs,
                         depthSpanFactor,
                       );
@@ -1593,6 +1842,8 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                     handCanvasElRef.current = null;
                   }
                   cursorDwellRef.current.reset();
+                  cursorScrollRef.current.reset();
+                  cursorScrollAnchorRef.current = null;
                   const pd = popupDragRef.current;
                   if (cursorPinching) {
                     if (!pd || pd.el !== popupDragEl) {
@@ -1645,6 +1896,86 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                     );
                   }
                   popupDragRef.current = null;
+                // GĐ1 14/12/2026 (làn C): cuộn panel chụm-kéo dọc.
+                // pxPerMm khởi đầu = innerHeight/400 (khung camera cao
+                // ~400 mm tại mặt phẳng tay) — CHƯA CHỐT, chờ đo tay
+                // thật; ngưỡng hủy click 12 mm ở tracker. Khi tracker
+                // arm (chụm trong vùng cuộn) ĐÓNG BĂNG dwell suốt lúc
+                // chụm (không nuôi dwell tracker) để chụm-click 150 ms
+                // không bắn trước khi kéo vượt ngưỡng; buông chưa vượt
+                // ngưỡng → tapCompleted click nút neo lúc bắt đầu chụm;
+                // kéo vượt ngưỡng → cuộn scrollTop (kẹp) + suppress
+                // click tới hết khung buông. Chuột/wheel không đụng.
+                const scrollableEl = el?.closest?.(
+                  '[data-hand-scrollable]',
+                ) as HTMLElement | null;
+                const scrollableId =
+                  scrollableEl?.getAttribute('data-hand-scrollable') ?? null;
+                if (cursorPinching && scrollableEl && !cursorScrollAnchorRef.current) {
+                  cursorScrollAnchorRef.current = {
+                    scrollEl: scrollableEl,
+                    clickable: el?.closest?.(
+                      '[data-hand-clickable]',
+                    ) as HTMLElement | null,
+                  };
+                }
+                const scrollOut = cursorScrollRef.current.update({
+                  pinching: cursorPinching,
+                  x: raw.x,
+                  y: raw.y,
+                  scrollableId,
+                  holding: st.holding,
+                  twoHands: !!(lm9A && lm9B),
+                  pxPerMm: window.innerHeight / 400,
+                  nowMs,
+                });
+                if (scrollOut.scrolling && scrollOut.scrollDeltaPx !== 0) {
+                  const scrollEl = cursorScrollAnchorRef.current?.scrollEl;
+                  if (scrollEl) {
+                    scrollEl.scrollTop = clampHandScrollTop(
+                      scrollEl.scrollTop + scrollOut.scrollDeltaPx,
+                      scrollEl.scrollHeight - scrollEl.clientHeight,
+                    );
+                  }
+                }
+                if (scrollOut.tapCompleted) {
+                  const anchorClickable = cursorScrollAnchorRef.current?.clickable;
+                  cursorScrollAnchorRef.current = null;
+                  cursorDwellRef.current.reset();
+                  const anchorDisabled =
+                    !!anchorClickable &&
+                    (anchorClickable instanceof HTMLButtonElement ||
+                      anchorClickable instanceof HTMLInputElement) &&
+                    anchorClickable.disabled;
+                  if (anchorClickable && !anchorDisabled) anchorClickable.click();
+                  updateCursorDot(raw.x, raw.y, 0, scrollableId);
+                  window.dispatchEvent(
+                    new CustomEvent<HandScreenCursorDetail>('openlab:hand-screen-cursor', {
+                      detail: {
+                        clientX: raw.x,
+                        clientY: raw.y,
+                        pinching: cursorPinching,
+                        dwellMs: 0,
+                      },
+                    }),
+                  );
+                } else if (scrollOut.scrollableId !== null || scrollOut.suppressClick) {
+                  // Đang arm/cuộn: đóng băng dwell (reset để sau buông
+                  // dwell tính lại từ đầu, không cộng dồn qua lúc kéo).
+                  if (!cursorPinching) cursorScrollAnchorRef.current = null;
+                  cursorDwellRef.current.reset();
+                  updateCursorDot(raw.x, raw.y, 0, scrollOut.scrollableId);
+                  window.dispatchEvent(
+                    new CustomEvent<HandScreenCursorDetail>('openlab:hand-screen-cursor', {
+                      detail: {
+                        clientX: raw.x,
+                        clientY: raw.y,
+                        pinching: cursorPinching,
+                        dwellMs: 0,
+                      },
+                    }),
+                  );
+                } else {
                 const clickable = el?.closest?.('[data-hand-clickable]') as HTMLElement | null;
                 const baseKey = clickable?.getAttribute('data-hand-clickable') ?? null;
                 // Nút đang disabled (vd Đồng ý khi chưa tick xác nhận phụ
@@ -1703,6 +2034,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                     },
                   }),
                 );
+                }
                               }
               }
               // Tay ảo ẩn trong chế độ con trỏ (dispatch point null như
@@ -1720,6 +2052,8 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                     pinching2: false,
                     landmarks2: null,
                     heldPoint: null,
+                    fineMode: false,
+                    clutchActive: false,
                   },
                 }),
               );
@@ -1774,7 +2108,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               }
               if (!st.holdingZoomHintShown && lmA && lmB) {
                 const freeLm = st.guideSlot === 'A' ? lmB : lmA;
-                if (isZoomOpenPose(freeLm)) {
+                if (isZoomOpenPose(freeLm, calibRef.current.pinchOn)) {
                   st.holdingZoomHintShown = true;
                   window.dispatchEvent(
                     new CustomEvent<HandToastDetail>('openlab:toast', {
@@ -1889,7 +2223,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
             // rồi mới dispatch CustomEvent để viewport kịp áp delta ngay
             // khung đầu tiên (không mất 1 khung).
             const bothPinching =
-              (lmA ? isGrabPinch(lmA) : false) && (lmB ? isGrabPinch(lmB) : false);
+              (lmA ? isGrabPinch(lmA, calibRef.current.pinchOn) : false) && (lmB ? isGrabPinch(lmB, calibRef.current.pinchOn) : false);
             const handMissing = lm9A === null || lm9B === null;
             const psi = lm9A && lm9B ? rotateAngleFromHands(lm9A, lm9B) : NaN;
             const wasRotating = st.rotating;
@@ -1950,7 +2284,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               // lần mỗi lần thử, ẩn khi pose/P rời vùng thử (hysteresis
               // ngưỡng ra) hoặc buông vật (endHold + nhánh else ở dưới).
               const blockedAttemptOpen =
-                (lmA ? isZoomOpenPose(lmA) : false) && (lmB ? isZoomOpenPose(lmB) : false);
+                (lmA ? isZoomOpenPose(lmA, calibRef.current.pinchOn) : false) && (lmB ? isZoomOpenPose(lmB, calibRef.current.pinchOn) : false);
               const blockedAttemptTrusted =
                 (resA?.trusted ?? false) && (resB?.trusted ?? false);
               const blockedAttempt =
@@ -1995,7 +2329,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 );
               }
               const bothOpenViewport =
-                (lmA ? isZoomOpenPose(lmA) : false) && (lmB ? isZoomOpenPose(lmB) : false);
+                (lmA ? isZoomOpenPose(lmA, calibRef.current.pinchOn) : false) && (lmB ? isZoomOpenPose(lmB, calibRef.current.pinchOn) : false);
               const viewportTrusted = (resA?.trusted ?? false) && (resB?.trusted ?? false);
               const viewportHandMissing = lm9A === null || lm9B === null;
               const wasViewportRotating = st.viewportRotating;
@@ -2160,8 +2494,8 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 const sideB = sideA === 'right' ? 'left' : sideA === 'left' ? 'right' : null;
                 const frozenA = !(resA?.trusted ?? false);
                 const frozenB = !(resB?.trusted ?? false);
-                const openA = lmA ? isZoomOpenPose(lmA) : false;
-                const openB = lmB ? isZoomOpenPose(lmB) : false;
+                const openA = lmA ? isZoomOpenPose(lmA, calibRef.current.pinchOn) : false;
+                const openB = lmB ? isZoomOpenPose(lmB, calibRef.current.pinchOn) : false;
                 if (!st.gateEnabled) blockReason = 'gate-closed';
                 else if (viewportHandMissing) blockReason = 'lost';
                 else if (st.arbiter.current === 'zoom') blockReason = 'zoom-lock';
@@ -2227,6 +2561,70 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               }
             }
 
+            // GĐ1 14/12/2026 (mục 3/6): điểm hiệu dụng fine/clutch/mất
+            // dấu — tính TRƯỚC máy ý định để suppress release đúng khung
+            // và điểm release/place/tracking-lost là điểm vật hiệu dụng.
+            const guideLmPre =
+              st.guideSlot === 'A' ? lmA : st.guideSlot === 'B' ? lmB : null;
+            const guidePointRaw =
+              st.guideSlot === 'A' ? pointA : st.guideSlot === 'B' ? pointB : null;
+            const guidePosePre: FingerPose =
+              st.guideSlot === 'A' ? poseA : st.guideSlot === 'B' ? poseB : 'other';
+            const guideRatioPre =
+              st.guideSlot === 'A' ? ratioA : st.guideSlot === 'B' ? ratioB : NaN;
+            const precisionOut = st.precision.update({
+              holding: st.holding,
+              enabled: st.grabMode === 'single',
+              handPoint: guidePointRaw,
+              lm9y: guideLmPre?.[9]?.y ?? null,
+              pinching: guideLmPre
+                ? isGrabPinch(guideLmPre, calibRef.current.pinchOn)
+                : false,
+              openHand:
+                !!guideLmPre &&
+                (guidePosePre === 'open' ||
+                  isZoomOpenPose(guideLmPre, calibRef.current.pinchOn) ||
+                  guideRatioPre > calibRef.current.pinchOff),
+              nowMs,
+            });
+            st.fineMode = precisionOut.fineMode;
+            st.clutchActive = precisionOut.clutchActive;
+            if (st.holding && precisionOut.effectivePoint) {
+              st.lastEffectivePoint = precisionOut.effectivePoint;
+            }
+            if (precisionOut.releaseAtFrozen && st.holding) {
+              // Hết trần clutch / mở tay sau mất dấu / mất dấu dài: rơi
+              // thẳng vận tốc 0 tại điểm đóng băng; chốt chống cầm lại
+              // ngay khi tay còn chụm (hết trần mà tay vẫn chụm ở mép).
+              st.precisionLatchSlot = st.guideSlot;
+              emitHandEvent({
+                type: 'release',
+                point: precisionOut.effectivePoint ?? { x: 0, z: 0, heightM: 0 },
+                velocity: { x: 0, y: 0, z: 0 },
+              });
+              st.slotA.intent.reset();
+              st.slotB.intent.reset();
+              endHold();
+            }
+            // Chốt sau release đóng băng: tay còn chụm thì giữ intent
+            // idle (không grab/tap lại); mở tay thì gỡ chốt.
+            const latchSlotThisFrame = st.precisionLatchSlot;
+            if (latchSlotThisFrame) {
+              const latchLm = latchSlotThisFrame === 'A' ? lmA : lmB;
+              const latchPinching = latchLm
+                ? isGrabPinch(latchLm, calibRef.current.pinchOn)
+                : false;
+              if (latchPinching) {
+                (latchSlotThisFrame === 'A' ? st.slotA : st.slotB).intent.reset();
+              } else if (latchLm) {
+                st.precisionLatchSlot = null;
+              }
+            }
+            const effectiveGuidePoint =
+              st.holding && precisionOut.effectivePoint
+                ? precisionOut.effectivePoint
+                : guidePointRaw;
+
             // GĐ1: máy trạng thái ý định từng tay (chụm/nắm/buông/mất tay).
             // Vòng 47: vào bằng grabPinch (P1) + kèm điểm thô cho 'grab'
             // (findNearest đánh giá 2 ứng viên — vật kệ bằng điểm đã dính,
@@ -2235,19 +2633,31 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               hasHand: lm9A !== null,
               pose: poseA,
               pinchRatio: ratioA,
-              grabPinch: lmA ? isGrabPinch(lmA) : false,
-              point: pointA ?? { x: 0, z: 0, heightM: 0 },
+              grabPinch: lmA ? isGrabPinch(lmA, calibRef.current.pinchOn) : false,
+              point:
+                st.holding && st.guideSlot === 'A' && effectiveGuidePoint
+                  ? effectiveGuidePoint
+                  : pointA ?? { x: 0, z: 0, heightM: 0 },
               rawPoint: resA?.rawPoint,
               nowMs,
+              calibration: calibRef.current,
+              suppressRelease:
+                precisionOut.suppressRelease && st.guideSlot === 'A',
             });
             const outB = st.slotB.intent.update({
               hasHand: lm9B !== null,
               pose: poseB,
               pinchRatio: ratioB,
-              grabPinch: lmB ? isGrabPinch(lmB) : false,
-              point: pointB ?? { x: 0, z: 0, heightM: 0 },
+              grabPinch: lmB ? isGrabPinch(lmB, calibRef.current.pinchOn) : false,
+              point:
+                st.holding && st.guideSlot === 'B' && effectiveGuidePoint
+                  ? effectiveGuidePoint
+                  : pointB ?? { x: 0, z: 0, heightM: 0 },
               rawPoint: resB?.rawPoint,
               nowMs,
+              calibration: calibRef.current,
+              suppressRelease:
+                precisionOut.suppressRelease && st.guideSlot === 'B',
             });
             // GĐ3: định tuyến phát sự kiện — luật ưu tiên lộ trình §3.4:
             // đang cầm thì chỉ tay DẪN được phát, tay kia bị bỏ qua hoàn toàn
@@ -2263,6 +2673,22 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               // xoay tại chỗ trên bàn, không nhấc lên). Đang cầm rồi thì
               // 'grab' tay 2 đã bị chặn bởi luật holding ở dưới.
               if (em.type === 'grab' && st.rotate.current !== 'idle') return;
+              // GĐ1 14/12/2026 (mục 6): clutch/đóng băng suppress mọi
+              // đường buông của tay dẫn; chốt sau release đóng băng
+              // chặn grab/tap lại khi tay còn chụm.
+              if (
+                precisionOut.suppressRelease &&
+                slot === st.guideSlot &&
+                (em.type === 'release' || em.type === 'place' || em.type === 'tracking-lost')
+              ) {
+                return;
+              }
+              if (
+                slot === latchSlotThisFrame &&
+                (em.type === 'grab' || em.type === 'tap')
+              ) {
+                return;
+              }
               if (st.holding) {
                 if (slot !== st.guideSlot) return;
                 if (em.type === 'grab') return;
@@ -2295,6 +2721,8 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 }
               }
               if (em.type === 'release') {
+                // Fine/clutch: rơi thẳng tại vị trí vật, không quán tính.
+                if (st.fineMode || st.clutchActive) st.velocity.reset();
                 emitHandEvent({
                   type: 'release',
                   point: em.point,
@@ -2338,7 +2766,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
             const anchorPresent = anchorSlot === 'A' ? lm9A !== null : anchorSlot === 'B' ? lm9B !== null : false;
             const tr = st.grab2.update({
               holding: st.holding,
-              guidePinching: guideLm ? isGrabPinch(guideLm) : false,
+              guidePinching: guideLm ? isGrabPinch(guideLm, calibRef.current.pinchOn) : false,
               guidePresent,
               anchorPresent,
               anchorFisted: anchorPose === 'fist',
@@ -2347,6 +2775,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
             st.grabMode = tr.mode;
             if (tr.drop) {
               const p =
+                st.lastEffectivePoint ??
                 (st.guideSlot === 'A' ? pointA : st.guideSlot === 'B' ? pointB : null) ??
                 (anchorSlot === 'A' ? pointA : anchorSlot === 'B' ? pointB : null) ??
                 { x: 0, z: 0, heightM: 0 };
@@ -2367,13 +2796,17 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               const failsafeDrop = st.releaseFailsafe.update({
                 holding: true,
                 openHand:
-                  !!guideLm && (guidePose === 'open' || isZoomOpenPose(guideLm)),
+                  !!guideLm && (guidePose === 'open' || isZoomOpenPose(guideLm, calibRef.current.pinchOn)),
                 grabPose:
-                  !!guideLm && (isGrabPinch(guideLm) || guidePose === 'fist'),
+                  !!guideLm && (isGrabPinch(guideLm, calibRef.current.pinchOn) || guidePose === 'fist'),
                 nowMs,
+                // GĐ1 14/12/2026 (mục 6): suppress có điều kiện trong
+                // clutch/mất dấu ngắn (trần 15 s/mất dấu dài ở controller).
+                suppress: precisionOut.suppressRelease,
               });
               if (failsafeDrop) {
                 const p =
+                  st.lastEffectivePoint ??
                   (st.guideSlot === 'A' ? pointA : st.guideSlot === 'B' ? pointB : null) ??
                   (st.guideSlot === 'A' ? st.slotA.lastPoint : st.slotB.lastPoint) ??
                   { x: 0, z: 0, heightM: 0 };
@@ -2399,8 +2832,11 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 st.guideSlot === 'A' ? poseA : st.guideSlot === 'B' ? poseB : 'other';
               const tightGrip =
                 st.holding &&
-                !!guideLm &&
-                (isGrabPinch(guideLm) || guidePoseNow === 'fist');
+                ((!!guideLm &&
+                  (isGrabPinch(guideLm, calibRef.current.pinchOn) || guidePoseNow === 'fist')) ||
+                  // Clutch/đóng băng: khớp giữ vàng, lưới an toàn miễn
+                  // quét có trần (15 s / mất dấu dài controller thả).
+                  precisionOut.tightGrip);
               window.dispatchEvent(
                 new CustomEvent('openlab:hand-grip-state', { detail: { tightGrip } }),
               );
@@ -2416,8 +2852,13 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
             }
 
             // Vận tốc tay theo điểm tay DẪN khi đang cầm, tay chính khi chưa cầm.
-            const guidePoint =
-              st.guideSlot === 'A' ? pointA : st.guideSlot === 'B' ? pointB : null;
+            const guidePoint = st.holding
+              ? effectiveGuidePoint
+              : st.guideSlot === 'A'
+                ? pointA
+                : st.guideSlot === 'B'
+                  ? pointB
+                  : null;
             const movePoint = st.holding ? guidePoint : pointA ?? pointB;
             if (movePoint) {
               st.velocity.add(movePoint, nowMs);
@@ -2439,9 +2880,18 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
             // Chỉ setStatus khi chuỗi đổi (tránh setState mỗi khung hình).
             // Ưu tiên: cầm 2 tay > neo giữ > đang xoay VẬT > đang xoay
             // KHUNG NHÌN (Vòng 51) > đang zoom > đang cầm > lơ lửng.
-            const nextStatus = translate(
-              langRef.current,
-              isHolding && st.grabMode === 'two-hand'
+            const nextStatus =
+              isHolding && st.clutchActive
+                ? langRef.current === 'vi'
+                  ? 'Nghỉ tay — vật đứng yên, chụm lại giữa khung để cầm tiếp'
+                  : 'Resting (clutch) — object frozen, pinch again mid-frame to resume'
+                : isHolding && st.fineMode
+                  ? langRef.current === 'vi'
+                    ? 'Đặt chính xác — di chuyển tay chậm để đặt tinh'
+                    : 'Fine placement — move slowly for precise placement'
+                  : translate(
+                      langRef.current,
+                      isHolding && st.grabMode === 'two-hand'
                 ? 'layout.handTwoHandGrab'
                 : isHolding && st.grabMode === 'anchor-hold'
                   ? 'layout.handAnchor'
@@ -2453,10 +2903,10 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                         ? 'layout.handViewportRotatingLeft'
                         : st.zooming
                           ? 'layout.handZooming'
-                          : isHolding
-                            ? 'layout.handHolding'
-                            : 'layout.handHover',
-            );
+                            : isHolding
+                              ? 'layout.handHolding'
+                              : 'layout.handHover',
+                    );
             if (nextStatus !== st.lastStatus) {
               st.lastStatus = nextStatus;
               setStatus(nextStatus);
@@ -2477,16 +2927,18 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                   // Vòng 47: màu cam khi chụm CẦM THẬT (isGrabPinch, P1) —
                   // đồng bộ với lối vào máy ý định (pose 'pinch' cũ loại
                   // chụm thật nên tay không cam khi chụm — xem doc V47).
-                  pinching: lmA ? isGrabPinch(lmA) : false,
+                  pinching: lmA ? isGrabPinch(lmA, calibRef.current.pinchOn) : false,
                   landmarks: lmA,
                   spreadScale: resA?.spreadScale ?? 1,
                   frameAtMs: nowMs,
                   point2: pointB,
                   grabbing2: grabbingB,
-                  pinching2: lmB ? isGrabPinch(lmB) : false,
+                  pinching2: lmB ? isGrabPinch(lmB, calibRef.current.pinchOn) : false,
                   landmarks2: lmB,
                   spreadScale2: resB?.spreadScale ?? 1,
                   heldPoint: isHolding ? guidePoint : null,
+                  fineMode: st.fineMode,
+                  clutchActive: st.clutchActive,
                 },
               }),
             );
@@ -2663,6 +3115,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
         intentStateB === 'lost'
       ) {
         const p =
+          stateRef.current.lastEffectivePoint ??
           (stateRef.current.guideSlot === 'B'
             ? stateRef.current.slotB.lastPoint
             : stateRef.current.slotA.lastPoint) ??
@@ -2682,6 +3135,8 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               pinching2: false,
               landmarks2: null,
               heldPoint: null,
+              fineMode: false,
+              clutchActive: false,
             },
           }),
         );
@@ -2731,6 +3186,57 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     const s = translate(langRef.current, 'layout.handProfileCollecting');
     st.profileLineShown = s;
     setProfileLine(s);
+  };
+
+  // GĐ1 14/12/2026 (mục 7): hiệu chuẩn cá nhân rút gọn — xòe giữ yên
+  // ở vị trí tự nhiên (cỡ tay + sáng + jitter) rồi chụm–mở 3 lần
+  // (pinch cá nhân). Bỏ qua được; lưu sessionStorage cùng vòng đời
+  // đồng ý camera; đặt lại xóa bản ghi và về mặc định.
+  const startPersonalCalibration = () => {
+    if (!handSeenRef.current || stateRef.current.holding) return;
+    personalCollectorRef.current.start(performance.now());
+    personalPhaseShownRef.current = 'open';
+    setPersonalPhase('open');
+    setPersonalLine(
+      langRef.current === 'vi'
+        ? 'Hiệu chuẩn cá nhân: xòe tay giữ yên ở vị trí tự nhiên…'
+        : 'Personal calibration: hold your hand open and still naturally…',
+    );
+  };
+  const skipPersonalCalibration = () => {
+    personalCollectorRef.current.reset();
+    personalPhaseShownRef.current = 'idle';
+    setPersonalPhase('idle');
+    setPersonalSkipped(true);
+    try {
+      saveHandCalibrationSkipped(window.sessionStorage);
+    } catch {
+      // Storage lỗi: bỏ qua chỉ trong phiên panel này.
+    }
+    setPersonalLine(
+      langRef.current === 'vi'
+        ? 'Đã bỏ qua hiệu chuẩn cá nhân — dùng ngưỡng mặc định'
+        : 'Personal calibration skipped — using default thresholds',
+    );
+  };
+  const resetPersonalCalibration = () => {
+    personalCollectorRef.current.reset();
+    personalPhaseShownRef.current = 'idle';
+    setPersonalPhase('idle');
+    setPersonalCalib(null);
+    setPersonalSkipped(false);
+    calibRef.current = DEFAULT_HAND_PINCH_CALIBRATION;
+    personalSizeRatioRef.current = null;
+    try {
+      clearHandPersonalCalibration(window.sessionStorage);
+    } catch {
+      // Bỏ qua lỗi storage.
+    }
+    setPersonalLine(
+      langRef.current === 'vi'
+        ? 'Đã đặt lại hiệu chuẩn cá nhân về mặc định'
+        : 'Personal calibration reset to defaults',
+    );
   };
 
   // Vòng 53: lớp phủ con trỏ-tay→DOM — chip "Về bàn" + vòng tròn tím +
@@ -2961,6 +3467,51 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       {profileLine && (
         <p className="mt-1 text-[11px] leading-snug text-[#94A3B8]">{profileLine}</p>
       )}
+      {/* GĐ1 14/12/2026 (mục 7): hiệu chuẩn cá nhân + bỏ qua/đặt lại. */}
+      <div className="mt-2 flex items-center gap-2">
+        <button
+          data-hand-clickable="camera-personal-calibrate"
+          type="button"
+          onClick={startPersonalCalibration}
+          disabled={!handSeen || grabbing || personalPhase !== 'idle'}
+          className="shrink-0 rounded-md bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-bold text-amber-200 px-2 py-1 cursor-pointer"
+        >
+          {lang === 'vi' ? 'Hiệu chuẩn cá nhân' : 'Personal calibration'}
+        </button>
+        {personalPhase !== 'idle' || (!personalCalib && !personalSkipped) ? (
+          <button
+            data-hand-clickable="camera-personal-skip"
+            type="button"
+            onClick={skipPersonalCalibration}
+            className="shrink-0 rounded-md bg-white/10 hover:bg-white/20 text-[11px] font-bold text-slate-200 px-2 py-1 cursor-pointer"
+          >
+            {lang === 'vi' ? 'Bỏ qua' : 'Skip'}
+          </button>
+        ) : (
+          <button
+            data-hand-clickable="camera-personal-reset"
+            type="button"
+            onClick={resetPersonalCalibration}
+            className="shrink-0 rounded-md bg-white/10 hover:bg-white/20 text-[11px] font-bold text-slate-200 px-2 py-1 cursor-pointer"
+          >
+            {lang === 'vi' ? 'Đặt lại' : 'Reset'}
+          </button>
+        )}
+        <span className="text-[11px] leading-snug text-[#94A3B8]">
+          {personalLine ??
+            (personalCalib
+              ? lang === 'vi'
+                ? `Cá nhân: chụm ${personalCalib.pinchOn.toFixed(2)}, giữ ${personalCalib.holdMs} ms`
+                : `Personal: pinch ${personalCalib.pinchOn.toFixed(2)}, hold ${personalCalib.holdMs} ms`
+              : personalSkipped
+                ? lang === 'vi'
+                  ? 'Đã bỏ qua — ngưỡng mặc định'
+                  : 'Skipped — default thresholds'
+                : lang === 'vi'
+                  ? 'Xòe giữ yên rồi chụm–mở 3 lần (bỏ qua được)'
+                  : 'Hold open still, then pinch 3 times (skippable)')}
+        </span>
+      </div>
       <p className="mt-1 text-[11px] leading-snug text-[#94A3B8]">
         {t('layout.handGuideLong')}
       </p>

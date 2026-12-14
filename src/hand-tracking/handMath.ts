@@ -15,6 +15,9 @@
  */
 
 import { getGravityMps2 } from '../three-runtime/environmentStore';
+// GĐ1 14/12/2026 (làn B2 mục 7): kiểu hiệu chuẩn pinch cá nhân — import
+// type-only từ handPrecision (module thuần) để không vòng runtime.
+import type { HandPinchCalibration } from './handPrecision';
 // Vòng 9 (1): giới hạn bàn dùng chung từ benchMath (giữ tên export cũ).
 // Vòng 46: giới hạn tay ảo (tới mép bàn) + mặt phẳng kệ dùng chung.
 import {
@@ -73,10 +76,23 @@ export class PinchStateMachine {
   private state: PinchState = 'open';
   private pinchSinceMs = 0;
   private lastReleaseMs = -10000;
+  // GĐ1 14/12/2026 (mục 7): ngưỡng cá nhân — mặc định đúng hằng cũ,
+  // panel truyền hiệu chuẩn đã kẹp trần cứng qua configure().
+  private holdMs: number;
+  private pinchOn = PINCH_ON_RATIO;
+  private pinchOff = PINCH_OFF_RATIO;
   constructor(
-    private readonly holdMs = HAND_PINCH_HOLD_MS,
+    holdMs = HAND_PINCH_HOLD_MS,
     private readonly cooldownMs = 150,
-  ) {}
+  ) {
+    this.holdMs = holdMs;
+  }
+  /** Áp ngưỡng hiệu chuẩn cá nhân (đã kẹp trần ở handPrecision). */
+  configure(calib: HandPinchCalibration): void {
+    this.holdMs = calib.holdMs;
+    this.pinchOn = calib.pinchOn;
+    this.pinchOff = calib.pinchOff;
+  }
   get current(): PinchState {
     return this.state;
   }
@@ -87,7 +103,7 @@ export class PinchStateMachine {
    */
   update(ratio: number, nowMs: number): PinchState {
     if (this.state === 'open') {
-      if (Number.isFinite(ratio) && ratio < PINCH_ON_RATIO) {
+      if (Number.isFinite(ratio) && ratio < this.pinchOn) {
         if (this.pinchSinceMs === 0) this.pinchSinceMs = nowMs;
         if (nowMs - this.pinchSinceMs >= this.holdMs && nowMs - this.lastReleaseMs >= this.cooldownMs) {
           this.state = 'pinching';
@@ -96,7 +112,7 @@ export class PinchStateMachine {
       } else {
         this.pinchSinceMs = 0;
       }
-    } else if (Number.isFinite(ratio) && ratio > PINCH_OFF_RATIO) {
+    } else if (Number.isFinite(ratio) && ratio > this.pinchOff) {
       this.state = 'open';
       this.lastReleaseMs = nowMs;
       this.pinchSinceMs = 0;
@@ -826,6 +842,8 @@ export type FingerPose = 'pinch' | 'fist' | 'open' | 'other';
  */
 export function classifyFingerPose(
   landmarks: Landmark[] | null | undefined,
+  // GĐ1 14/12/2026 (mục 7): ngưỡng chụm cá nhân; mặc định 0,30 cũ.
+  pinchOn: number = PINCH_ON_RATIO,
 ): FingerPose {
   if (!landmarks || landmarks.length < 21) return 'other';
   const handSize = dist(landmarks[0], landmarks[9]);
@@ -838,7 +856,7 @@ export function classifyFingerPose(
   const pinkyExt = extended(20, 17);
   const thumbExt = dist(landmarks[4], landmarks[9]) > 0.6 * handSize;
   const pinchRatio = dist(landmarks[4], landmarks[8]) / handSize;
-  if (pinchRatio < PINCH_ON_RATIO && middleExt && ringExt && pinkyExt) return 'pinch';
+  if (pinchRatio < pinchOn && middleExt && ringExt && pinkyExt) return 'pinch';
   if (!indexExt && !middleExt && !ringExt && !pinkyExt && !thumbExt) return 'fist';
   if (indexExt && middleExt && ringExt && pinkyExt && thumbExt) return 'open';
   return 'other';
@@ -855,13 +873,19 @@ export function classifyFingerPose(
  * Cố tình LOẠI hình "3 ngón cuộn, 0 ngón xòe" (không phân biệt được với
  * nắm lỏng — khóa ở T-2 dạng không-grab, không phải T-1).
  */
-export function isGrabPinch(landmarks: Landmark[] | null | undefined): boolean {
+export function isGrabPinch(
+  landmarks: Landmark[] | null | undefined,
+  // GĐ1 14/12/2026 (mục 7): ngưỡng chụm cá nhân đã kẹp [0,22; 0,38];
+  // caller không truyền giữ đúng 0,30 cũ (handButtons/handSession làn
+  // khác — điểm nối: truyền pinchOn của panel khi nối dwell nút).
+  pinchOn: number = PINCH_ON_RATIO,
+): boolean {
   if (!landmarks || landmarks.length < 21) return false;
-  if (classifyFingerPose(landmarks) === 'fist') return false;
+  if (classifyFingerPose(landmarks, pinchOn) === 'fist') return false;
   const handSize = dist(landmarks[0], landmarks[9]);
   if (!(handSize > 0)) return false;
   const pinchRatio = dist(landmarks[4], landmarks[8]) / handSize;
-  if (!(pinchRatio < PINCH_ON_RATIO)) return false;
+  if (!(pinchRatio < pinchOn)) return false;
   const extended = (tip: number, mcp: number) =>
     dist(landmarks[tip], landmarks[mcp]) > 0.5 * handSize;
   return extended(12, 9) || extended(16, 13) || extended(20, 17);
@@ -875,7 +899,10 @@ export function isGrabPinch(landmarks: Landmark[] | null | undefined): boolean {
  * không bao giờ tính là đang xòe để zoom). classifyFingerPose dùng chung
  * KHÔNG đổi — chỉ cửa zoom dùng hàm riêng này (mẫu V47 isGrabPinch).
  */
-export function isZoomOpenPose(landmarks: Landmark[] | null | undefined): boolean {
+export function isZoomOpenPose(
+  landmarks: Landmark[] | null | undefined,
+  pinchOn: number = PINCH_ON_RATIO,
+): boolean {
   if (!landmarks || landmarks.length < 21) return false;
   const handSize = dist(landmarks[0], landmarks[9]);
   if (!(handSize > 0)) return false;
@@ -890,8 +917,8 @@ export function isZoomOpenPose(landmarks: Landmark[] | null | undefined): boolea
     (thumbExt ? 1 : 0);
   if (count < 4) return false;
   const pinchRatio = dist(landmarks[4], landmarks[8]) / handSize;
-  if (pinchRatio < PINCH_ON_RATIO) return false;
-  return classifyFingerPose(landmarks) !== 'pinch';
+  if (pinchRatio < pinchOn) return false;
+  return classifyFingerPose(landmarks, pinchOn) !== 'pinch';
 }
 
 /**
@@ -1195,6 +1222,15 @@ export interface HandIntentInput {
   grabPinch?: boolean;
   /** Điểm tay THÔ (chưa dính kệ) — đi kèm emission 'grab' (xem trên). */
   rawPoint?: BenchPoint;
+  /** GĐ1 14/12/2026 (mục 7): ngưỡng pinch cá nhân đã kẹp trần cứng
+   *  (handPrecision.clampHandPinchCalibration). Không truyền = mặc
+   *  định 0,30/0,45/force 0,32/giữ 150 ms như cũ. */
+  calibration?: HandPinchCalibration;
+  /** GĐ1 14/12/2026 (mục 6): clutch/đóng băng mất dấu ngắn — suppress
+   *  mọi đường buông (release/place/tracking-lost) khung này. Panel
+   *  chỉ bật có điều kiện (trần clutch 15 s / mất dấu < 300 ms ở
+   *  HandPrecisionController), không vô hiệu failsafe vô hạn. */
+  suppressRelease?: boolean;
 }
 
 /**
@@ -1239,8 +1275,18 @@ export class HandIntentMachine {
   update(input: HandIntentInput): { state: HandIntentState; emits: HandIntentEmission[] } {
     const emits: HandIntentEmission[] = [];
     const nowMs = input.nowMs;
+    // GĐ1 14/12/2026 (mục 7): ngưỡng cá nhân (mặc định = hằng cũ).
+    const pinchOn = input.calibration?.pinchOn ?? PINCH_ON_RATIO;
+    const pinchOff = input.calibration?.pinchOff ?? PINCH_OFF_RATIO;
+    const forceReleaseRatio =
+      input.calibration?.forceRelease ?? HAND_FORCE_RELEASE_RATIO;
+    const holdMs = input.calibration?.holdMs ?? HAND_PINCH_HOLD_MS;
+    if (input.calibration) this.pinch.configure(input.calibration);
 
     if (!input.hasHand) {
+      // GĐ1 14/12/2026 (mục 6): mất dấu ngắn đang đóng băng — không vào
+      // 'lost', không phát tracking-lost; controller quyết khi ≥ 300 ms.
+      if (input.suppressRelease) return { state: this.state, emits };
       if (this.state === 'dragging' || this.state === 'grab-intent') {
         // Frame mất tay đầu tiên: vào 'lost', bắt đầu đếm grace 300 ms.
         this.lostSinceMs = nowMs;
@@ -1275,7 +1321,7 @@ export class HandIntentMachine {
     // 12/12/2026: chịu flicker pose fist/other xen kẽ (tay thật nắm đặt
     // xuống, landmark nhiễu làm pose nhảy) — chỉ hủy bộ đếm khi không
     // thấy nắm quá 120 ms, không reset ngay ở khung 'other' đầu tiên.
-    if (this.state === 'dragging' && input.pose === 'fist') {
+    if (this.state === 'dragging' && input.pose === 'fist' && !input.suppressRelease) {
       if (this.fistConfirmSinceMs === 0 || nowMs - this.fistLastSeenMs > 120) {
         this.fistConfirmSinceMs = nowMs;
       }
@@ -1299,7 +1345,7 @@ export class HandIntentMachine {
         input.grabPinch ??
         (input.pose === 'pinch' &&
           Number.isFinite(input.pinchRatio) &&
-          input.pinchRatio < PINCH_ON_RATIO);
+          input.pinchRatio < pinchOn);
       if (grabPinch) {
         if (this.grabIntentSinceMs === 0) {
           this.grabIntentSinceMs = nowMs;
@@ -1314,14 +1360,16 @@ export class HandIntentMachine {
       if (prevPinch === 'open' && nextPinch === 'pinching') {
         emits.push({ type: 'grab', point: input.point, rawPoint: input.rawPoint });
         this.state = 'dragging';
-      } else if (effectiveRatio > PINCH_OFF_RATIO || input.pose === 'fist') {
+      } else if (effectiveRatio > pinchOff || input.pose === 'fist') {
         // Buông trước khi đủ giữ 150 ms, hoặc nắm đấm → không cầm. G9(i):
         // chụm đủ sàn tap (100 ms) nhưng < 150 ms, chưa từng vào dragging
         // thì phát 'tap' (chọn vật, không cầm); chụm < 100 ms thì không
         // phát gì (chống flicker 1 khung — V26 7h). 'tap' không chạm
         // grab/holding nên không còn vật "dính ma" như G9 cũ.
         const heldMs = this.grabIntentSinceMs === 0 ? 0 : nowMs - this.grabIntentSinceMs;
-        if (heldMs >= HAND_TAP_MIN_MS && heldMs < HAND_PINCH_HOLD_MS) {
+        // GĐ1 14/12/2026 (mục 7): cửa sổ tap giữ trần 150 ms bất kể
+        // giữ chụm hiệu chuẩn tới 250 ms (tap = [100, min(hold,150))).
+        if (heldMs >= HAND_TAP_MIN_MS && heldMs < Math.min(holdMs, HAND_PINCH_HOLD_MS)) {
           emits.push({ type: 'tap', point: input.point, rawPoint: input.rawPoint });
         }
         this.state = 'hover';
@@ -1329,7 +1377,7 @@ export class HandIntentMachine {
       }
       // Pose flicker 'other' (tỉ lệ vẫn < 0,30) KHÔNG thoát grab-intent —
       // chỉ tỉ lệ > 0,45 hoặc nắm đấm mới thoát (cải thiện G8 một phần).
-    } else if (this.state === 'dragging') {
+    } else if (this.state === 'dragging' && !input.suppressRelease) {
       // Đường nhanh cũ: ratio > 0,45 liên tục 100 ms → buông.
       // 12/12/2026 (user: buông rồi vật vẫn lơ lửng): thêm đường BẮT BUỘC
       // — tay mở rõ ratio > 0,35 giữ ~200 ms (chịu nhiễu tụt về 0,30–0,35
@@ -1337,7 +1385,7 @@ export class HandIntentMachine {
       // buông bất kể ratio có qua 0,45 hay không. Tay thật mở từ từ dừng
       // trong vùng chết 0,30–0,45 hoặc nhiễu qua/dưới 0,45 reset xác nhận
       // cũ mãi, máy kẹt 'dragging' và vật treo theo độ cao tay.
-      const clearOpen = effectiveRatio > HAND_FORCE_RELEASE_RATIO;
+      const clearOpen = effectiveRatio > forceReleaseRatio;
       if (clearOpen) {
         // Chụm lại thật rồi mới mở tiếp: nếu khoảng chụm kéo dài quá
         // HAND_FORCE_RELEASE_RESET_MS (kể cả khi khung thưa, chỉ thấy
@@ -1354,7 +1402,7 @@ export class HandIntentMachine {
         this.forceReleasePinchSinceMs = 0;
         if (this.forceReleaseSinceMs === 0) this.forceReleaseSinceMs = nowMs;
         this.forceReleaseLastClearMs = nowMs;
-      } else if (effectiveRatio <= PINCH_ON_RATIO && this.forceReleaseSinceMs !== 0) {
+      } else if (effectiveRatio <= pinchOn && this.forceReleaseSinceMs !== 0) {
         if (this.forceReleasePinchSinceMs === 0) this.forceReleasePinchSinceMs = nowMs;
         if (nowMs - this.forceReleaseLastClearMs > HAND_FORCE_RELEASE_RESET_MS) {
           this.forceReleaseSinceMs = 0;
@@ -1374,7 +1422,7 @@ export class HandIntentMachine {
       const openPoseRelease =
         this.openPoseSinceMs !== 0 &&
         nowMs - this.openPoseSinceMs >= HAND_OPEN_POSE_RELEASE_MS;
-      if (effectiveRatio > PINCH_OFF_RATIO) {
+      if (effectiveRatio > pinchOff) {
         if (this.releaseConfirmSinceMs === 0) {
           this.releaseConfirmSinceMs = nowMs;
         }
@@ -1443,8 +1491,13 @@ export class HandReleaseFailsafe {
     /** Tay dẫn còn pose cầm: chụm cầm thật hoặc nắm đấm. */
     grabPose: boolean;
     nowMs: number;
+    /** GĐ1 14/12/2026 (mục 6): clutch/đóng băng mất dấu ngắn — suppress
+     *  có điều kiện (trần clutch 15 s + mất dấu dài do
+     *  HandPrecisionController quyết, panel phát release tại điểm đóng
+     *  băng). Suppress thì xóa bộ đếm, không cộng dồn qua clutch. */
+    suppress?: boolean;
   }): boolean {
-    if (!input.holding) {
+    if (!input.holding || input.suppress) {
       this.reset();
       return false;
     }

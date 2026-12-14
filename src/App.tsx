@@ -191,7 +191,8 @@ import type {
   HandSessionEffect,
   HandSessionState,
 } from './hand-tracking/handSession';
-import type { HandButtonAnchor } from './hand-tracking/handButtons';
+import type { HandButtonAnchor, HandSliderAnchor } from './hand-tracking/handButtons';
+import type { DeviceControlProfile } from './device-control/DeviceControlProfile';
 // Vòng 30a (GĐ5a): verdict gắn lại tay — kiểu verdict viewport dispatch
 // (check chạy trong LabViewport3D, App chỉ đọc verdict qua ref).
 import type { HandRedockVerdict } from './hand-tracking/handRedockCheck';
@@ -364,6 +365,21 @@ export default function App() {
   // gốc của race xoay/cầm: nhánh move commit yaw cũ ghi đè yaw mới của nhánh rotate). Xem INTL_VONG32_ROTATE_RACE_DESIGN.md §2.2.
   const handSessionRef = useRef<HandSessionState>(createHandSessionState());
   const [handButtonAnchors, setHandButtonAnchors] = useState<HandButtonAnchor[]>([]);
+  // GĐ1 P1-1 14/12/2026: neo tay cầm slider (viewport tính từ scene
+  // graph như neo nút) + cache module profile nạp lười cho đường chốt
+  // giá trị slider (import tĩnh DeviceControlProfilesData vào App sẽ
+  // kéo cả bảng profile vào chunk chính — dynamic import giữ chunk
+  // lazy dùng chung với inspector) + seq chống áp giá trị cũ khi nạp
+  // module bất đồng bộ + ref tới handleUpdateInstanceState (khai báo
+  // sau applyHandSessionEffects, mẫu handlePhysicalDockInteractionRef).
+  const [handSliderAnchors, setHandSliderAnchors] = useState<HandSliderAnchor[]>([]);
+  const handSliderProfileModuleRef = useRef<{
+    getDeviceControlProfile: (id: string) => DeviceControlProfile | null;
+  } | null>(null);
+  const handSliderSeqRef = useRef<Map<string, number>>(new Map());
+  const handleUpdateInstanceStateRef = useRef<
+    ((instanceId: string, patch: Partial<SceneInstance['instanceState']>) => void) | null
+  >(null);
   const handDropRafRef = useRef<number>(0);
   // Vòng 32: vòng rơi chạy theo map drops (nhiều vật rơi đồng thời) nên
   // vỏ rAF là MỘT vòng lặp duy nhất tick tất cả drop — cờ này tránh lên
@@ -2905,6 +2921,7 @@ export default function App() {
       resolveFootprint: resolveCatalogFootprint,
       selectedInstanceId,
       buttonAnchors: handButtonAnchors, // Vòng 61 (tap-3D): neo nút 3D (viewport tính).
+      sliderAnchors: handSliderAnchors, // GĐ1 P1-1: neo tay cầm slider (viewport tính).
       translateFn: (key: string, params?: Record<string, string | number>) =>
         translate(lang, key, params),
       // Tên hiển thị (customLabel → tên vi → assetId) — cùng mẫu toast của dock handler; đọc instances từ mirror ref (tươi nhất).
@@ -2915,7 +2932,77 @@ export default function App() {
         return found.customLabel || assetsMap.get(found.assetId)?.name.vi || found.assetId;
       },
     };
-  }, [requiredExperimentAssetIdsSet, assetsMap, resolveCatalogFootprint, selectedInstanceId, lang, handButtonAnchors]);
+  }, [requiredExperimentAssetIdsSet, assetsMap, resolveCatalogFootprint, selectedInstanceId, lang, handButtonAnchors, handSliderAnchors]);
+
+  // GĐ1 P1-1 14/12/2026: chốt giá trị slider tay qua ĐÚNG đường chuột
+  // inspector (DeviceControlInspector.handlePartChange): nextState =
+  // instanceState tươi (mirror ref) + {stateKey: value}, outputs =
+  // profile.evaluateOutputs(nextState), rồi handleUpdateInstanceState
+  // (nó tự merge patch vào prev + tự bật rheostatAdjusted khi
+  // rheostatOhms đổi — guard WF-12 đọc như chuột). Chỉ gửi patch
+  // {stateKey, ...outputs} thay vì toàn bộ nextState: handleUpdate đã
+  // merge vào prev nên kết quả tương đương mà không ghi đè trường
+  // khác bằng snapshot cũ khi kéo nhanh nhiều khung liên tiếp.
+  // Profile nạp lười (dynamic import, chunk dùng chung inspector);
+  // module đã nạp thì áp đồng bộ như chuột, chưa nạp thì seq theo
+  // instance bảo đảm chỉ giá trị mới nhất được áp (giá trị trung gian
+  // bị bỏ qua như chuột onChange dồn khung, giá trị cuối luôn tới).
+  const applyHandSliderValue = useCallback(
+    (instanceId: string, stateKey: string, value: number) => {
+      const seq = (handSliderSeqRef.current.get(instanceId) ?? 0) + 1;
+      handSliderSeqRef.current.set(instanceId, seq);
+      const applyWithModule = (mod: {
+        getDeviceControlProfile: (id: string) => DeviceControlProfile | null;
+      }) => {
+        if (handSliderSeqRef.current.get(instanceId) !== seq) return;
+        const inst = sceneInstancesRef.current.find((i) => i.instanceId === instanceId);
+        if (!inst) return;
+        const asset = assetsMap.get(inst.assetId);
+        const profile =
+          mod.getDeviceControlProfile(inst.assetId) ||
+          (asset
+            ? mod.getDeviceControlProfile(asset.geometry.proceduralArchetype)
+            : null);
+        const nextState = {
+          ...(inst.instanceState as Record<string, unknown>),
+          [stateKey]: value,
+        };
+        const outputs = profile?.evaluateOutputs
+          ? profile.evaluateOutputs(nextState)
+          : {};
+        handleUpdateInstanceStateRef.current?.(instanceId, {
+          [stateKey]: value,
+          ...outputs,
+        } as Partial<SceneInstance['instanceState']>);
+      };
+      const cached = handSliderProfileModuleRef.current;
+      if (cached) {
+        applyWithModule(cached);
+        return;
+      }
+      void import('./device-control/DeviceControlProfilesData')
+        .then((mod) => {
+          handSliderProfileModuleRef.current = mod;
+          applyWithModule(mod);
+        })
+        .catch(() => {
+          // Nạp profile lỗi (mạng/chunk): không ghi state nửa vời —
+          // giá trị kéo kế tiếp sẽ thử nạp lại.
+        });
+    },
+    [assetsMap],
+  );
+
+  // GĐ1 P1-1: có neo slider trên bàn thì nạp trước module profile để
+  // khung kéo đầu tiên đã áp đồng bộ như chuột (không chờ chunk).
+  useEffect(() => {
+    if (handSliderAnchors.length === 0 || handSliderProfileModuleRef.current) return;
+    void import('./device-control/DeviceControlProfilesData')
+      .then((mod) => {
+        handSliderProfileModuleRef.current = mod;
+      })
+      .catch(() => undefined);
+  }, [handSliderAnchors]);
 
   // Vòng 32: áp effects reducer trả về — switch duy nhất nối quyết định
   // thuần với side effect App (setScene qua 3 wrapper / dock / notify /
@@ -2970,6 +3057,34 @@ export default function App() {
           case 'dispatch-button-press':
             dispatchHandButtonPress(fx.buttonId, fx.instanceId);
             break;
+          case 'dispatch-button-dwell':
+            // GĐ1: vòng tiến trình dwell quanh nút — viewport vẽ.
+            window.dispatchEvent(
+              new CustomEvent('openlab:hand-button-dwell', {
+                detail: {
+                  buttonId: fx.buttonId,
+                  instanceId: fx.instanceId,
+                  progress: fx.progress,
+                },
+              }),
+            );
+            break;
+          case 'dispatch-slider-value':
+            applyHandSliderValue(fx.instanceId, fx.stateKey, fx.value);
+            break;
+          case 'dispatch-slider-drag-state':
+            // GĐ1 P1-1: tô sáng tay cầm + nhãn giá trị — viewport vẽ.
+            window.dispatchEvent(
+              new CustomEvent('openlab:hand-slider-drag-state', {
+                detail: {
+                  sliderId: fx.sliderId,
+                  instanceId: fx.instanceId,
+                  active: fx.active,
+                  value: fx.value,
+                },
+              }),
+            );
+            break;
           case 'undock':
             handlePhysicalDockInteractionRef.current?.(
               fx.instanceId,
@@ -3002,7 +3117,7 @@ export default function App() {
         }
       }
     },
-    [commitHandPosition, commitHandYaw, commitHandIncidentAngle, commitHandSlot, handleSelectSceneInstance, notify],
+    [commitHandPosition, commitHandYaw, commitHandIncidentAngle, commitHandSlot, handleSelectSceneInstance, notify, applyHandSliderValue],
   );
 
   // Vòng 32: vỏ rAF cho vòng rơi — thay dropStep closure. MỘT vòng lặp duy nhất
@@ -6755,6 +6870,10 @@ export default function App() {
     [scene.instances, reconcileCumulativeLabMeasurements, notify],
   );
 
+  // GĐ1 P1-1: mirror handleUpdateInstanceState cho applyHandSliderValue
+  // (khai báo trước hàm này — ref tránh TDZ/stale closure như mẫu dock).
+  handleUpdateInstanceStateRef.current = handleUpdateInstanceState;
+
   // Vòng 13 (1d): cập nhật danh sách dây nối mạch điện toàn cục
   // (scene.circuitWires) — LabViewport3D gọi khi học sinh nối/tháo dây.
   // Đặt ref TRƯỚC setScene vì reconcile trong updater đọc circuitWiresRef
@@ -7598,6 +7717,7 @@ export default function App() {
                       onDeleteInstance={handleDeleteInstance}
                       onUpdateInstanceState={handleUpdateInstanceState}
                       onHandButtonAnchors={setHandButtonAnchors}
+                      onHandSliderAnchors={setHandSliderAnchors}
                       handWorkflowAssetIds={requiredExperimentAssetIdsSet}
                       circuitWires={scene.circuitWires ?? []}
                       onUpdateCircuitWires={handleUpdateCircuitWires}
@@ -7850,6 +7970,7 @@ export default function App() {
               onDeleteInstance={handleDeleteInstance}
               onUpdateInstanceState={handleUpdateInstanceState}
               onHandButtonAnchors={setHandButtonAnchors}
+              onHandSliderAnchors={setHandSliderAnchors}
               handWorkflowAssetIds={requiredExperimentAssetIdsSet}
               circuitWires={scene.circuitWires ?? []}
               onUpdateCircuitWires={handleUpdateCircuitWires}

@@ -169,7 +169,7 @@ const jsFiles = fs.existsSync(distAssets) ? fs.readdirSync(distAssets).filter((f
 const mainFile = jsFiles.find((f) => /^index-.*\.js$/.test(f));
 const mainSize = mainFile ? fs.statSync(path.join(distAssets, mainFile)).size : -1;
 const totalJs = jsFiles.reduce((sum, f) => sum + fs.statSync(path.join(distAssets, f)).size, 0);
-check(mainSize === 825000, 'A7 chunk chính bằng số build tươi 825.000 B (re-baseline 12/12/2026 chốt cuối sáng: sai số dụng cụ + buông vật rơi)', `đo ${mainSize}`);
+check(mainSize === 831079, 'A7 chunk chính bằng số build tươi 831.079 B (re-baseline 12/12/2026 chốt cuối sáng: sai số dụng cụ + buông vật rơi)', `đo ${mainSize}`);
 // Re-baseline 11/12/2026: dist build lại 16:03 sau sửa giao diện bản đồ
 // trong suốt + camera sát đáy, tổng JS 3.900.254 → 3.900.635 B (+381 B,
 // entry giữ nguyên 792.532 B).

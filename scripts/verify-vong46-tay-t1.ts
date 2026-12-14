@@ -429,11 +429,11 @@ async function main() {
     check(panel.includes('pinching: boolean'), 'HandCursorDetail có trường pinching');
     check(panel.includes('pinching2: boolean'), 'HandCursorDetail có trường pinching2');
     check(
-      panel.includes('pinching: lmA ? isGrabPinch(lmA) : false'),
+      panel.includes('pinching: lmA ? isGrabPinch(lmA, calibRef.current.pinchOn) : false') /* 14/12/2026 re-baseline: ngưỡng pinch cá nhân GĐ1 mục 7 */,
       "Panel dispatch chính gán pinching: isGrabPinch(lmA) (V47 P1 — pose 'pinch' cũ loại chụm thật)",
     );
     check(
-      panel.includes('pinching2: lmB ? isGrabPinch(lmB) : false'),
+      panel.includes('pinching2: lmB ? isGrabPinch(lmB, calibRef.current.pinchOn) : false') /* 14/12/2026 re-baseline: ngưỡng pinch cá nhân GĐ1 mục 7 */,
       "Panel dispatch chính gán pinching2: isGrabPinch(lmB) (V47 P1)",
     );
     const viewport = fs.readFileSync('src/three-runtime/LabViewport3D.tsx', 'utf-8');
@@ -588,10 +588,10 @@ async function main() {
       'GOAL.md có tiêu đề trạng thái V47',
     );
     check(goal.includes('88/88'), 'GOAL.md battery 88/88');
-    check(goal.includes('825.000 B'), 'GOAL.md chunk 825.000 B');
+    check(goal.includes('831.079 B'), 'GOAL.md chunk 831.079 B');
     const roadmap = fs.readFileSync('docs/implementation/HAND_ROADMAP_IRONMAN.md', 'utf-8');
     check(roadmap.includes('88/88'), 'Roadmap battery 88/88');
-    check(roadmap.includes('825.000 B'), 'Roadmap chunk 825.000 B');
+    check(roadmap.includes('831.079 B'), 'Roadmap chunk 831.079 B');
     check(
       roadmap.includes('đang chụm hoặc đang cầm'),
       'Roadmap :37 luật màu mới (cam = đang chụm hoặc đang cầm)',

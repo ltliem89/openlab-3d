@@ -372,6 +372,14 @@ export const STRINGS_EN = {
     // Round 60 (staging tray + hand snap ring): one-word tray label + hold-still hint.
     stagingTrayLabel: 'Wait',
     handHoldStillHint: 'Hold still, then release',
+    // GĐ1 14/12/2026: intent-pilot labels + clutch rest (viewport).
+    handIntentVerbGrab: 'grab',
+    handIntentVerbPress: 'press',
+    handIntentVerbPlace: 'place on',
+    handIntentVerbPour: 'pour',
+    handIntentVerbAdjust: 'adjust',
+    handIntentVerbConnect: 'connect wires',
+    handClutchRest: 'Resting hand — object held still',
     // Round 63 (QD-23): re-pinched within 300 ms but the released object fell beyond 20 cm.
     handRegrabTooFar: 'The object you just released fell out of reach — move your hand closer, then pinch again',
     // Round 69 (KT-04): hand panel + reducer + controller strings (35 new keys + 2 reused handLost/handWeakMachine; M0-5 approved 05:56 08/12).

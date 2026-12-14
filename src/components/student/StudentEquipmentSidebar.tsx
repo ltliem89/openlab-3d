@@ -305,7 +305,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
         }`}
       >
         <div className="flex flex-col items-center gap-2">
-          <button
+          <button data-hand-clickable="side-expand"
             type="button"
             onClick={onToggleCollapse}
             className="w-8 h-8 rounded-[7px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white flex flex-col items-center justify-center transition-colors cursor-pointer shadow-xs"
@@ -345,7 +345,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
           </span>
         </div>
 
-        <button
+        <button data-hand-clickable="side-collapse"
           type="button"
           onClick={onToggleCollapse}
           className="h-7 px-2 rounded-[6px] bg-[#DC2626] hover:bg-[#B91C1C] border border-[#F87171] text-white text-[12px] font-extrabold flex items-center gap-1 transition-colors cursor-pointer shrink-0 shadow-xs"
@@ -386,7 +386,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
           }`}
         />
         {search && (
-          <button
+          <button data-hand-clickable="search-clear"
             type="button"
             onClick={() => setSearch('')}
             className={`absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center cursor-pointer ${
@@ -415,11 +415,15 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                 {t('side.recent', { count: recentSearches.slice(0, 5).length })}
               </span>
               {onClearRecentSearches && (
-                <button
+                <button data-hand-clickable="search-recent-clear"
                   type="button"
                   onMouseDown={(e) => {
                     e.preventDefault();
                     onClearRecentSearches();
+                  }}
+                  onClick={(e) => {
+                    // GĐ1 làn C: con trỏ tay gọi el.click() (detail=0), không có mousedown.
+                    if (e.detail === 0) onClearRecentSearches();
                   }}
                   className="text-[11px] font-extrabold text-rose-500 hover:underline cursor-pointer"
                 >
@@ -437,7 +441,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                       : 'hover:bg-[#DCE8F8] text-[#051630]'
                   }`}
                 >
-                  <button
+                  <button data-hand-clickable="search-recent-term"
                     type="button"
                     onMouseDown={(e) => {
                       e.preventDefault();
@@ -445,18 +449,31 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                       else setSearch(term);
                       setIsSearchFocused(false);
                     }}
+                    onClick={(e) => {
+                      if (e.detail === 0) {
+                        if (onSelectRecentSearch) onSelectRecentSearch(term);
+                        else setSearch(term);
+                        setIsSearchFocused(false);
+                      }
+                    }}
                     className="flex-1 text-left truncate cursor-pointer flex items-center gap-1.5"
                   >
                     <Clock className="w-3.5 h-3.5 shrink-0 text-[#1E6BFF]" />
                     <span className="truncate">{term}</span>
                   </button>
                   {onRemoveRecentSearch && (
-                    <button
+                    <button data-hand-clickable="search-recent-remove"
                       type="button"
                       onMouseDown={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
                         onRemoveRecentSearch(term);
+                      }}
+                      onClick={(e) => {
+                        if (e.detail === 0) {
+                          e.stopPropagation();
+                          onRemoveRecentSearch(term);
+                        }
                       }}
                       className="p-0.5 rounded hover:bg-rose-500/20 text-rose-500 cursor-pointer ml-1"
                       title={t('side.removeTerm')}
@@ -481,7 +498,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
           }`}
         >
           <div className="flex items-center justify-between gap-1 px-0.5">
-            <button
+            <button data-hand-clickable="side-quick-toggle"
               type="button"
               onClick={() => setIsQuickExperimentsOpen((v) => !v)}
               className={`flex-1 flex items-center justify-between gap-1 py-0.5 text-left cursor-pointer text-[11px] font-extrabold tracking-tight ${
@@ -500,7 +517,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
             </button>
             {activeExperimentId === 'OL3D-EXP-OPTICS-LENS-0001' &&
               onAssembleOpticalBench && (
-                <button
+                <button data-hand-clickable="guide-assemble-optical"
                   type="button"
                   onClick={onAssembleOpticalBench}
                   className="px-2 py-0.5 rounded-[5px] bg-amber-500 hover:bg-amber-600 text-slate-950 text-[10.5px] font-extrabold shadow-2xs transition-colors cursor-pointer shrink-0"
@@ -512,7 +529,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
           </div>
           {isQuickExperimentsOpen && (
             <div className="grid grid-cols-2 gap-1 mt-1.5">
-              <button
+              <button data-hand-clickable="side-quick-microscope"
                 type="button"
                 onClick={() => {
                   setActiveCategory('biology-microscopy');
@@ -527,7 +544,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                 </span>
                 <ChevronRight className="w-4 h-4 text-[#41D9F5]" />
               </button>
-              <button
+              <button data-hand-clickable="side-quick-optics"
                 type="button"
                 onClick={() => {
                   setActiveCategory('optical-equipment');
@@ -544,7 +561,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
               >
                 {t('side.lensLabel')}
               </button>
-              <button
+              <button data-hand-clickable="side-quick-density"
                 type="button"
                 onClick={() => {
                   setActiveCategory('all');
@@ -562,7 +579,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
               >
                 {t('side.densityLabel')}
               </button>
-              <button
+              <button data-hand-clickable="side-quick-displacement"
                 type="button"
                 onClick={() => {
                   setActiveCategory('all');
@@ -579,7 +596,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
               >
                 {t('side.displLabel')}
               </button>
-              <button
+              <button data-hand-clickable="side-quick-thermal"
                 type="button"
                 onClick={() => {
                   setActiveCategory('thermal-equipment');
@@ -655,7 +672,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
         </div>
 
         {activeCategory !== 'all' && (
-          <button
+          <button data-hand-clickable="side-filter-all"
             type="button"
             onClick={() => {
               setActiveCategory('all');
@@ -672,7 +689,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
       </div>
 
       {/* 4. Lưới thẻ thiết bị cảm ứng (2 cột trên Desktop) */}
-      <div className="flex-1 overflow-y-auto pr-0.5 min-h-0">
+      <div data-hand-scrollable="sidebar-equipment" className="flex-1 overflow-y-auto pr-0.5 min-h-0">
         {filtered.length === 0 ? (
           <div className="py-8 px-3 text-center space-y-2">
             <p
@@ -682,7 +699,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
             >
               {t('side.notFound')}
             </p>
-            <button
+            <button data-hand-clickable="side-view-all"
               type="button"
               onClick={() => {
                 setSearch('');
@@ -766,7 +783,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
                   }`}
                 >
                   {/* Nút gọi Ảnh thật & Cài đặt hình ảnh góc trái trên */}
-                  <button
+                  <button data-hand-clickable="side-photo-preview"
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -795,12 +812,28 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
 
                   {isOnTable && (
                     <span
-                      className="absolute top-1.5 right-1.5 w-5 h-5 md:w-4.5 md:h-4.5 rounded-full bg-[#22C55E] text-white flex items-center justify-center shadow-xs"
+                      className="absolute top-1.5 right-9 w-5 h-5 md:w-4.5 md:h-4.5 rounded-full bg-[#22C55E] text-white flex items-center justify-center shadow-xs"
                       title={t('side.onTable')}
                     >
                       <Check className="w-3 h-3 stroke-[3]" />
                     </span>
                   )}
+
+                  {/* GĐ1 làn C: nút đặt lên bàn tường minh — tay không
+                      double-click/chuột phải được; chuột bấm cũng dùng được. */}
+                  <button data-hand-clickable="tool-place"
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      labSoundEngine.play('ui-toggle', 0.75);
+                      handlePlaceAssetOnTable(asset.assetId);
+                    }}
+                    title={`${t('side.placeOnTable')}: ${asset.name[lang]}`}
+                    aria-label={`${t('side.placeOnTable')}: ${asset.name[lang]}`}
+                    className="absolute top-1.5 right-1.5 w-7 h-7 md:w-5.5 md:h-5.5 rounded-full flex items-center justify-center transition-colors cursor-pointer bg-[#22C55E]/20 text-[#16A34A] border border-[#22C55E]/50 hover:bg-[#22C55E] hover:text-white"
+                  >
+                    <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                  </button>
 
                   <div className="w-full h-[62px] flex items-center justify-center mt-1">
                     <EquipmentThumbnailSvg
@@ -852,7 +885,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
           {(contextMenu.asset.assetId === 'OL3D-EQP-MIC-0001' ||
             contextMenu.asset.geometry.proceduralArchetype ===
               'optical-microscope') && (
-            <button
+            <button data-hand-clickable="side-context-microscope"
               type="button"
               onClick={() => {
                 const target = contextMenu.asset;
@@ -869,7 +902,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
             </button>
           )}
 
-          <button
+          <button data-hand-clickable="side-context-photo"
             type="button"
             onClick={() => {
               const target = contextMenu.asset;
@@ -883,7 +916,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
           </button>
 
           {onOpenPhotoUpdaterForAsset && (
-            <button
+            <button data-hand-clickable="side-context-photo-update"
               type="button"
               onClick={() => {
                 const target = contextMenu.asset;
@@ -900,7 +933,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
 
 
           {onInspectAssetDetail && (
-            <button
+            <button data-hand-clickable="side-context-inspect"
               type="button"
               onClick={() => {
                 const target = contextMenu.asset;
@@ -914,7 +947,7 @@ export const StudentEquipmentSidebar: React.FC<StudentEquipmentSidebarProps> = (
             </button>
           )}
 
-          <button
+          <button data-hand-clickable="side-context-place"
             type="button"
             onClick={() => {
               const target = contextMenu.asset;

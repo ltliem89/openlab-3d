@@ -296,10 +296,11 @@ console.log('5. Dây nối panel (vẽ overlay + state theo khung)');
       const code = panel.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
       const direct = code.match(/(?<![A-Za-z])draw\(/g) ?? [];
       const throttled = code.match(/drawThrottled\(/g) ?? [];
-      // draw( trực tiếp chỉ còn 1 lần — bên trong drawThrottled; 3 lần gọi
-      // drawThrottled (nhánh mất tay + nhánh con trỏ V53 + nhánh có frame/neo).
-      // V53 thêm nhánh con trỏ nên 2 -> 3 (tổng check giữ 69).
-      return direct.length === 1 && throttled.length === 3;
+      // draw( trực tiếp chỉ còn 1 lần — bên trong drawThrottled; 4 lần gọi
+      // drawThrottled (nhánh mất tay + nhánh con trỏ V53 + nhánh có frame/neo
+      // + nhánh hiệu chuẩn cá nhân GĐ1 làn B2 14/12/2026).
+      // V53 thêm nhánh con trỏ nên 2 -> 3; GĐ1 B2 thêm hiệu chuẩn nên 3 -> 4.
+      return direct.length === 1 && throttled.length === 4;
     })());
   check('setStatus chỉ gọi khi chuỗi đổi (thắng 6 — quét mọi call site)',
     unguardedCalls(panel, 'setStatus(', ['lastStatus'], ["setStatus('Đang mở camera…')"]).length === 0);
