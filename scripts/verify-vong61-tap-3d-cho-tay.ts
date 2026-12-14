@@ -561,11 +561,11 @@ console.log('--- §5: Hồi quy + tay nhỏ ---');
   const at = (n: number) => appLines[n - 1] ?? '';
   // Re-baseline 11/12/2026 (V81 tay đặt khớp + các làn sửa gấp song song):
   // App thêm dòng verdict tại tâm vật/whitelist slot nên mọi mốc dưới dời.
-  check(at(1929).includes("attachmentSlot === 'shelf'"), 'App.tsx:1929 vẫn là shelf reconcile if (V66 dời +64; V81 +4; sửa 5 P0 13/12/2026 dời +80; GĐ1 tích hợp 14/12/2026 dời +16)', at(1929).trim().slice(0, 80));
-  check(at(3023).includes("case 'commit-slot':"), "App.tsx:3023 vẫn là case 'commit-slot' (V66 dời +91; V81 +21; sửa 5 P0 13/12/2026 dời +83; GĐ1 tích hợp 14/12/2026 dời +87)", at(3023).trim());
-  check(at(4834).includes('handleQuickToggleBurnerFlame'), 'App.tsx:4834 vẫn là handleQuickToggleBurnerFlame (V74 dời +32; V75 dời +9; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22; GĐ1 tích hợp 14/12/2026 dời +115)', at(4834).trim().slice(0, 60));
-  check(at(5181).includes('handleQuickLabAction'), 'App.tsx:5181 vẫn là handleQuickLabAction (V74 dời +32; V75 dời +9; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22; GĐ1 tích hợp 14/12/2026 dời +115)', at(5181).trim().slice(0, 60));
-  check(at(6791).includes('handleQuickLabActionRef.current = handleQuickLabAction'), 'App.tsx:6791 vẫn là gán ref handleQuickLabAction (re-baseline QĐ-39 2026-12-11; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22; GĐ1 tích hợp 14/12/2026 dời +115)', at(6791).trim().slice(0, 60));
+  check(at(1960).includes("attachmentSlot === 'shelf'"), 'App.tsx:1960 vẫn là shelf reconcile if (V66 dời +64; V81 +4; sửa 5 P0 13/12/2026 dời +80; GĐ1 tích hợp 14/12/2026 dời +16; bảng tiến độ lớp 14/12/2026 dời +31)', at(1960).trim().slice(0, 80));
+  check(at(3054).includes("case 'commit-slot':"), "App.tsx:3054 vẫn là case 'commit-slot' (V66 dời +91; V81 +21; sửa 5 P0 13/12/2026 dời +83; GĐ1 tích hợp 14/12/2026 dời +87; bảng tiến độ lớp 14/12/2026 dời +31)", at(3054).trim());
+  check(at(4865).includes('handleQuickToggleBurnerFlame'), 'App.tsx:4865 vẫn là handleQuickToggleBurnerFlame (V74 dời +32; V75 dời +9; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22; GĐ1 tích hợp 14/12/2026 dời +115; bảng tiến độ lớp 14/12/2026 dời +31)', at(4865).trim().slice(0, 60));
+  check(at(5212).includes('handleQuickLabAction'), 'App.tsx:5212 vẫn là handleQuickLabAction (V74 dời +32; V75 dời +9; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22; GĐ1 tích hợp 14/12/2026 dời +115; bảng tiến độ lớp 14/12/2026 dời +31)', at(5212).trim().slice(0, 60));
+  check(at(6822).includes('handleQuickLabActionRef.current = handleQuickLabAction'), 'App.tsx:6822 vẫn là gán ref handleQuickLabAction (re-baseline QĐ-39 2026-12-11; V81+làn song song +25; chốt cuối 12/12/2026 buông vật rơi dời +22; GĐ1 tích hợp 14/12/2026 dời +115; bảng tiến độ lớp 14/12/2026 dời +31)', at(6822).trim().slice(0, 60));
 }
 
 console.log('--- §6: Khóa không-kiểm-tra-dịch-chuyển + hằng số CHƯA CHỐT ---');
@@ -614,12 +614,12 @@ console.log('--- §5 (chunk): Chunk 2 mức (re-baseline 14/12/2026 GĐ1 Iron Ma
   const chunkStr = chunkBytes.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   check(chunkBytes > 0 && chunkBytes < 1048576, `Chunk chính ${chunkStr} B < 1.048.576 B (trần cứng)`, `${chunkBytes} B`);
   check(chunkBytes <= 1030000, `Chunk chính ${chunkStr} B ≤ 1.030.000 B (ngưỡng cảnh báo doc-only)`, `${chunkBytes} B`);
-  const prev = 831079; // re-baseline 12/12/2026 chốt cuối sáng (sai số dụng cụ 0,01–0,2% + vá kẹp tổng ≤0,2% + buông vật rơi + vá 3 đường hở): entry 804.237 → 806.458 B rồi → 811.351 B 12/12/2026 (lưới an toàn App + chẩn đoán buông vật, user 05:30). Ngưỡng delta ≤ 2048 giữ nguyên; trần cứng 1.048.576 B không đổi, dư 237.225 B. Re-baseline 13/12/2026 (sửa 5 P0 audit): entry 811.351 → 831.079 B (+13.649 B, vượt ngưỡng delta nên chốt nền mới một lần như tiền lệ, chờ master/hội đồng rà); trần cứng 1.048.576 B dư 223.576 B, ngưỡng delta giữ nguyên cho vòng sau. Re-baseline 14/12/2026 (GĐ1 Iron Man tích hợp 3 làn: dwell/slider/fine/clutch/cuộn/ý định): entry 825.000 → 831.079 B (+6.079 B so nền khóa 13/12, +6.414 B so bản đã đẩy 824.665 B; vượt ngưỡng delta nên chốt nền mới một lần như tiền lệ, chờ master/hội đồng rà); trần cứng 1.048.576 B không đổi, dư 217.497 B, ngưỡng delta giữ nguyên cho vòng sau.
+  const prev = 840100; // re-baseline 12/12/2026 chốt cuối sáng (sai số dụng cụ 0,01–0,2% + vá kẹp tổng ≤0,2% + buông vật rơi + vá 3 đường hở): entry 804.237 → 806.458 B rồi → 811.351 B 12/12/2026 (lưới an toàn App + chẩn đoán buông vật, user 05:30). Ngưỡng delta ≤ 2048 giữ nguyên; trần cứng 1.048.576 B không đổi, dư 237.225 B. Re-baseline 13/12/2026 (sửa 5 P0 audit): entry 811.351 → 831.079 B (+13.649 B, vượt ngưỡng delta nên chốt nền mới một lần như tiền lệ, chờ master/hội đồng rà); trần cứng 1.048.576 B dư 223.576 B, ngưỡng delta giữ nguyên cho vòng sau. Re-baseline 14/12/2026 (GĐ1 Iron Man tích hợp 3 làn: dwell/slider/fine/clutch/cuộn/ý định): entry 825.000 → 831.079 B (+6.079 B so nền khóa 13/12, +6.414 B so bản đã đẩy 824.665 B; vượt ngưỡng delta nên chốt nền mới một lần như tiền lệ, chờ master/hội đồng rà); trần cứng 1.048.576 B không đổi, dư 217.497 B, ngưỡng delta giữ nguyên cho vòng sau. Re-baseline 14/12/2026 (bảng tiến độ lớp trực tiếp tích hợp: client HS tĩnh trong chunk chính để heartbeat/chỉ báo chạy khi panel đóng + thanh nút HS/GV; 2 panel lazy chunk riêng 5.103 + 23.574 B): entry 831.079 → 840.100 B (+9.021 B, vượt ngưỡng delta nên chốt nền mới một lần như tiền lệ, chờ master/hội đồng rà); trần cứng 1.048.576 B không đổi, dư 208.476 B, ngưỡng delta giữ nguyên cho vòng sau.
   const delta = chunkBytes - prev;
   const headWarn = 1030000 - chunkBytes;
   const headHard = 1048576 - chunkBytes;
   console.log(
-    `  INFO: chunk ${chunkStr} B (tăng ${delta >= 0 ? '+' : ''}${delta} B so với nền re-baseline 14/12/2026 831.079 B; dư ${headWarn} B tới ngưỡng cảnh báo, ${headHard} B tới trần cứng)`,
+    `  INFO: chunk ${chunkStr} B (tăng ${delta >= 0 ? '+' : ''}${delta} B so với nền re-baseline 14/12/2026 840.100 B; dư ${headWarn} B tới ngưỡng cảnh báo, ${headHard} B tới trần cứng)`,
   );
   check(delta <= 2048, 'Độ tăng chunk so nền re-baseline 14/12/2026 ≤ 2 KB (ngưỡng V61 giữ nguyên)', `${delta} B`);
 }

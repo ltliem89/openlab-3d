@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect, useRef, lazy, Suspense } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef, useSyncExternalStore, lazy, Suspense } from 'react';
 import {
   AssetDefinition,
   CircuitWire,
@@ -152,6 +152,25 @@ const CurriculumMapModal = lazy(() =>
     default: m.CurriculumMapModal,
   })),
 );
+// Bảng tiến độ lớp trực tiếp (14/12/2026): 2 panel HS/GV chỉ tải khi mở
+// (lazy như CurriculumMapModal) để không phình chunk chính; client nhẹ
+// (heartbeat/debounce) import tĩnh để chỉ báo lớp + khôi phục phiên chạy
+// ngay cả khi panel chưa mở.
+const ClassroomJoinPanel = lazy(() =>
+  import('./components/classroom/ClassroomJoinPanel').then((m) => ({
+    default: m.ClassroomJoinPanel,
+  })),
+);
+const TeacherBoardPanel = lazy(() =>
+  import('./components/classroom/TeacherBoardPanel').then((m) => ({
+    default: m.TeacherBoardPanel,
+  })),
+);
+import {
+  getClassroomSnapshot,
+  restoreClassroomSession,
+  subscribeClassroom,
+} from './classroom/classroomClient';
 import {
   hasCameraConsent,
   recordCameraConsent, clearLegacyCameraConsent,
@@ -311,6 +330,18 @@ export default function App() {
   const [isStudentGuideOpen, setIsStudentGuideOpen] = useState<boolean>(false);
   const [showStudentHelpModal, setShowStudentHelpModal] = useState<boolean>(false);
   const [showVideoGuideModal, setShowVideoGuideModal] = useState<boolean>(false);
+  // Bảng tiến độ lớp (14/12/2026): mở/đóng 2 panel + snapshot kết nối HS
+  // cho chỉ báo nhỏ (mã lớp + chấm trạng thái) ở thanh dưới TopNavBar.
+  const [showClassroomJoin, setShowClassroomJoin] = useState<boolean>(false);
+  const [showTeacherBoard, setShowTeacherBoard] = useState<boolean>(false);
+  const classroomSnapshot = useSyncExternalStore(
+    subscribeClassroom,
+    getClassroomSnapshot,
+    getClassroomSnapshot,
+  );
+  useEffect(() => {
+    restoreClassroomSession();
+  }, []);
   const [moduleRegistryRevision, setModuleRegistryRevision] = useState<number>(0);
   const [studentDetailModalAsset, setStudentDetailModalAsset] =
     useState<AssetDefinition | null>(null);
@@ -7442,6 +7473,76 @@ export default function App() {
         notificationCount={recentLogs.length}
         recentLogs={recentLogs}
       />
+
+      {/* Bảng tiến độ lớp trực tiếp (14/12/2026): thanh mỏng dưới TopNavBar
+          — 2 nút phân biệt HS/GV + chỉ báo khi đã vào lớp; không che mô
+          phỏng, không chú thích Bước. Chưa vào lớp: chỉ 2 nút nhỏ này. */}
+      <div
+        className={`flex items-center justify-end gap-1.5 px-2 py-1 shrink-0 ${
+          isDarkMode ? 'bg-[#0B121E]' : 'bg-[#D5E0ED]'
+        }`}
+      >
+        {classroomSnapshot.session &&
+          classroomSnapshot.connection !== 'idle' && (
+            <span
+              role="status"
+              className={`inline-flex items-center gap-1 text-[11px] font-extrabold ${
+                isDarkMode ? 'text-slate-200' : 'text-[#123059]'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`w-2 h-2 rounded-full ${
+                  classroomSnapshot.connection === 'connected'
+                    ? 'bg-emerald-400'
+                    : classroomSnapshot.connection === 'offline'
+                      ? 'bg-red-400'
+                      : classroomSnapshot.connection === 'expired'
+                        ? 'bg-slate-400'
+                        : 'bg-amber-300'
+                }`}
+              />
+              {t('classroom.inClass', {
+                code: classroomSnapshot.session.classCode,
+              })}
+            </span>
+          )}
+        <button
+          type="button"
+          data-hand-clickable="classroom-open-join"
+          onClick={() => setShowClassroomJoin(true)}
+          className="px-2 py-0.5 rounded-[6px] bg-[#1E6BFF] hover:bg-[#1552C7] border border-white/35 text-white text-[11px] font-extrabold cursor-pointer transition-colors"
+        >
+          {t('classroom.openJoin')}
+        </button>
+        <button
+          type="button"
+          data-hand-clickable="classroom-open-board"
+          onClick={() => setShowTeacherBoard(true)}
+          className="px-2 py-0.5 rounded-[6px] bg-[#0F766E] hover:bg-[#115E59] border border-white/35 text-white text-[11px] font-extrabold cursor-pointer transition-colors"
+        >
+          {t('classroom.openBoard')}
+        </button>
+      </div>
+      {showClassroomJoin && (
+        <div className="fixed right-2 top-24 z-50">
+          <Suspense fallback={null}>
+            <ClassroomJoinPanel
+              open={showClassroomJoin}
+              onClose={() => setShowClassroomJoin(false)}
+              isDarkMode={isDarkMode}
+            />
+          </Suspense>
+        </div>
+      )}
+      {showTeacherBoard && (
+        <Suspense fallback={null}>
+          <TeacherBoardPanel
+            open={showTeacherBoard}
+            onClose={() => setShowTeacherBoard(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Vòng (b): trạng thái nạp catalogAssets lần sơn đầu — skeleton khi đang tải, banner + nút thử lại khi lỗi; cảnh demo 6 vật vẫn render đồng bộ. */}
       {!catalogAssetsReady && (catalogAssetsError ? (

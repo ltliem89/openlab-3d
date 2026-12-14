@@ -81,6 +81,10 @@ import {
   listAttempts,
   type GradeAccumulatorState,
 } from '../packaging/gradeAccumulator';
+// Bảng tiến độ lớp trực tiếp (14/12/2026): publish tiến độ thật vào bus
+// (module thuần, không kéo dataset); điểm thật từ autoGrader theo lần thử.
+import { publishProgress, resetProgress } from '../classroom/progressBus';
+import { gradeAttemptFromAccumulator } from '../packaging/autoGrader';
 import {
   useLanguage,
   translate,
@@ -3670,6 +3674,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
   const [gradeAcc, setGradeAcc] = useState<GradeAccumulatorState>(() =>
     createGradeAccumulator(),
   );
+  // Gương ref cho refreshGuidePilot (deps hẹp) đọc điểm/lần thử mới nhất
+  // khi publish tiến độ lớp; cập nhật mỗi render như eventLogsRef.
+  const gradeAccRef = useRef<GradeAccumulatorState>(gradeAcc);
+  gradeAccRef.current = gradeAcc;
   const [customCalibrationPoint, setCustomCalibrationPoint] = useState<{
     label: string;
     worldM: [number, number, number];
@@ -14247,6 +14255,39 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     };
   });
 
+  // Bảng tiến độ lớp (14/12/2026): publish từ nguồn thật tại điểm đánh
+  // giá guard duy nhất (refreshGuidePilot, nhịp 500 ms + đồng bộ scene;
+  // bus dedupe nên không spam). stepIndex của engine đã 1-based (bước đầu
+  // = 1), xong bài publish stepIndex = totalSteps + state 'done'. Điểm +
+  // số lần thử từ gradeAccumulator/autoGrader của lần thử hiện tại; chưa
+  // có lần thử nào thì score null (không bịa 0). 'stuck' CHỈ khi ngưỡng
+  // kẹt sẵn có của guidePilot chạm (showHint: fail >= 3 lần thao tác sai
+  // liên tiếp HOẶC guard fail liên tục >= 30 s) và guard hiện tại vẫn
+  // chặn — stuckReason là reasonVi thật của guard, không đoán theo im lặng
+  // (HS không thao tác mà guard chưa từng fail thì vẫn 'working').
+  const publishClassroomProgress = (
+    workflowId: string,
+    stepIndex: number,
+    totalSteps: number,
+    state: 'working' | 'stuck' | 'done',
+    stuckReason?: string,
+  ) => {
+    const wf = experimentWorkflowEngine.getWorkflow(workflowId);
+    const acc = gradeAccRef.current;
+    const attempt = acc.current[workflowId];
+    publishProgress({
+      workflowId,
+      workflowTitle:
+        (langRef.current === 'en' ? wf?.titleEn : wf?.titleVi) || workflowId,
+      stepIndex,
+      totalSteps,
+      score: attempt ? gradeAttemptFromAccumulator(attempt).score : null,
+      attempts: acc.attemptCounters[workflowId] ?? 0,
+      state,
+      stuckReason,
+    });
+  };
+
   const refreshGuidePilot = useCallback((countAttempt: boolean) => {
     const instancesNow = instancesRef.current;
     const engine = experimentWorkflowEngine;
@@ -14287,6 +14328,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         st.lastCardJson = '';
         setGuideNextAction(null);
       }
+      // Bảng tiến độ lớp: không còn bài đang chạy (dỡ trigger/đổi bài)
+      // -> xóa tiến độ cũ, client ngừng gửi status tới khi mở bài mới.
+      resetProgress();
       return;
     }
     if (!engine.getActiveWorkflow()) engine.startWorkflow(entry.workflowId);
@@ -14346,6 +14390,12 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         st.lastCardJson = json;
         setGuideNextAction(completed);
       }
+      publishClassroomProgress(
+        entry.workflowId,
+        progress.totalSteps,
+        progress.totalSteps,
+        'done',
+      );
       return;
     }
 
@@ -14354,6 +14404,17 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     // Theo dõi kẹt (logic thuần ở guidePilot.ts, có test riêng).
     recordGuideEvaluation(st, evalResult.isPassed, countAttempt, nowMs);
     const showHint = shouldShowGuideHint(st, nowMs);
+    // Bảng tiến độ lớp: stuck chỉ khi ngưỡng kẹt sẵn có chạm + guard vẫn
+    // chặn (lý do = reasonVi thật của guard); còn lại working.
+    publishClassroomProgress(
+      entry.workflowId,
+      stepIndex,
+      progress.totalSteps,
+      showHint && !evalResult.isPassed ? 'stuck' : 'working',
+      showHint && !evalResult.isPassed
+        ? evalResult.hintVi ?? evalResult.reasonVi
+        : undefined,
+    );
 
     // Ghi LabEventLog — chỉ khi reasonVi đổi so với lần log trước.
     const logKey = guideLogKey(stepIndex, evalResult.isPassed, evalResult.reasonVi);

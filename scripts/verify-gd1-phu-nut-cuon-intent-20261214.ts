@@ -121,7 +121,10 @@ console.log('--- §1: Phủ data-hand-clickable sidebar/tray/HUD (trước → s
     (t) => t.includes('data-hand-clickable') && forbidden.some((f) => t.includes(f)),
   );
   check(bad.length === 0, 'HUD: không tag nút reset/dismiss/xóa/đóng/ghi hình', bad.join('|'));
-  // Toàn src: 237 → 360 key phân biệt (357 làn C + 3 camera-personal-* làn B2).
+  // Toàn src: 237 → 375 key phân biệt (357 làn C + 3 camera-personal-* làn B2
+  // + 15 classroom-* bảng tiến độ lớp 14/12/2026: open-join/open-board/
+  // join/leave/close + create/rejoin/copy-code/copy-key/toggle-key/
+  // close-panel/export-csv/close-session(+confirm/cancel)).
   const walk = (dir: string): string[] =>
     fs
       .readdirSync(dir, { withFileTypes: true })
@@ -137,8 +140,8 @@ console.log('--- §1: Phủ data-hand-clickable sidebar/tray/HUD (trước → s
     }
   }
   check(
-    keys.size === 360,
-    'Toàn src: 237 → 360 key phân biệt (+120 GĐ1 làn C + 3 camera-personal-* làn B2, re-baseline tích hợp 14/12/2026)',
+    keys.size === 375,
+    'Toàn src: 237 → 375 key phân biệt (+120 GĐ1 làn C + 3 camera-personal-* làn B2 + 15 classroom-* bảng tiến độ lớp, re-baseline 14/12/2026)',
     `keys=${keys.size}`,
   );
   check(
