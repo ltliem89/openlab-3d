@@ -884,7 +884,25 @@ export const DeviceControlInspector: React.FC<DeviceControlInspectorProps> = ({
                     <span className="text-[10.5px] text-slate-300">Trạng thái công tắc:</span>
                     <button data-hand-clickable="device-part-toggle"
                       type="button"
-                      onClick={() => handlePartChange(part.stateKey, !currentVal)}
+                      onClick={() => {
+                        // Iron Man Ngày 3: van boolean không ghi thẳng
+                        // isValveOpen (hiện dòng chảy mà không chuyển
+                        // nước) — phát ý định để App chạy transition
+                        // thống nhất chuyển thể tích bảo toàn, cùng
+                        // đường tay/quick-action.
+                        if (
+                          part.partId === 'stopcock_valve' ||
+                          part.partId === 'dispenser_valve_tap'
+                        ) {
+                          window.dispatchEvent(
+                            new CustomEvent('openlab:valve-toggle', {
+                              detail: { instanceId: selectedInstance.instanceId },
+                            }),
+                          );
+                          return;
+                        }
+                        handlePartChange(part.stateKey, !currentVal);
+                      }}
                       className={`px-3 py-1 rounded-md text-xs font-black transition-colors cursor-pointer ${
                         currentVal
                           ? 'bg-emerald-500 text-slate-950 shadow-xs'

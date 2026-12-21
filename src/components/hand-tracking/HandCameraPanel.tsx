@@ -95,6 +95,14 @@ import {
   viewportSlowFactor,
 } from '../../hand-tracking/handMath';
 import { handPerfStats, updateHandPerfStats } from '../../three-runtime/perfStats';
+// Iron Man 21/12 (Ngày 1): mốc phiên camera + đợt mất tay cho log
+// baseline tại máy (chỉ số tổng hợp, không landmark/frame).
+import {
+  recordHandBaselinePointSample,
+  recordHandBaselineSeen,
+  startHandBaselineSession,
+  stopHandBaselineSession,
+} from '../../hand-tracking/handBaseline';
 import { formatHandDiag } from '../../hand-tracking/handSafetyNet';
 import type { HandDiagSnapshot } from '../../hand-tracking/handSafetyNet';
 // Vòng 67 §2.4: tracker exploded view + sự kiện mức tách cho viewport.
@@ -145,9 +153,53 @@ import type {
   TwoHandGrabMode,
 } from '../../hand-tracking/handMath';
 
+import {
+  classifyHandPointPose,
+  HAND_KNOB_ENABLED,
+  HAND_KNOB_RELEASE_RATIO,
+  HAND_POINT_ENABLED,
+  handPointPoseFromLandmarks,
+  wristRollFromLandmarks,
+} from '../../hand-tracking/handKnobPoint';
+import type {
+  HandKnobSample,
+  HandPointPoseVerdict,
+} from '../../hand-tracking/handKnobPoint';
+import {
+  arbitrateTwoPinch,
+  HAND_LIGHT_GATE_ENABLED,
+  magnifierConfirmApplied,
+  magnifierRequestFactor,
+  magnifierReturnTarget,
+  primaryLockSlotDecision,
+  shouldRunMagnifier,
+  HAND_MAGNIFIER_ENABLED,
+  HAND_PAGE_FLIP_ENABLED,
+  HAND_PRIMARY_LOCK_ENABLED,
+  LightGateTracker,
+  lightWarningI18nKey,
+  PageFlipSession,
+  PrimaryHandLock,
+  TwoPinchMagnifierSession,
+} from '../../hand-tracking/handMagnifierPageLock';
+import type { HandCandidate } from '../../hand-tracking/handMagnifierPageLock';
+
 export type HandEvent =
-  | { type: 'move'; point: BenchPoint }
-  | { type: 'grab'; point: BenchPoint; rawPoint?: BenchPoint }
+  | {
+      type: 'move';
+      point: BenchPoint;
+      /** Iron Man Ngày 4: mẫu góc lăn cổ tay tay dẫn/chính (vặn núm). */
+      knob?: HandKnobSample;
+      /** Iron Man Ngày 4: verdict pose chỉ tay khi tay rảnh. */
+      pointPose?: HandPointPoseVerdict | null;
+    }
+  | {
+      type: 'grab';
+      point: BenchPoint;
+      rawPoint?: BenchPoint;
+      /** Iron Man Ngày 4: mẫu góc lăn lúc chụm (mốc θ₀ vặn núm). */
+      knob?: HandKnobSample;
+    }
   | { type: 'release'; point: BenchPoint; velocity: HandVelocity }
   | { type: 'place'; point: BenchPoint }
   | { type: 'tracking-lost'; point: BenchPoint }
@@ -218,6 +270,13 @@ export interface HandZoomDetail {
   /** Điểm giữa 2 tay (tọa độ bàn, m) — tâm zoom khi chưa chọn vật nào. */
   midX: number;
   midZ: number;
+  /**
+   * Viewport ghi lại factor ĐÃ ÁP thật vào chính object này (dispatch
+   * đồng bộ): sau kẹp 0,9–1,1/khung + kẹp khoảng cách camera; 1 khi
+   * bị bỏ qua (vừa orbit chuột). Kính lúp dùng để nhãn ×n khớp mức
+   * phóng thật và trả về 1× không lố qua điểm gốc (P1 21/12).
+   */
+  appliedFactor?: number;
 }
 
 /** Chi tiết sự kiện 'openlab:hand-rotate' (Vòng 30b, G8): delta yaw mỗi khung đang xoay VẬT. */
@@ -643,6 +702,19 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
   useEffect(() => {
     langRef.current = lang;
   }, [lang]);
+  // Iron Man Ngày 4: đang vặn núm (reducer/App báo qua CustomEvent)
+  // thì nới ngưỡng buông chụm của tay dẫn (r > 0,55) — xoay cổ tay
+  // làm tỉ lệ chụm đổi theo góc nhìn, ngưỡng thường tự buông giữa
+  // phiên vặn (rà tĩnh Ngày 4 rủi ro 2).
+  const knobActiveRef = useRef(false);
+  useEffect(() => {
+    const onKnobState = (e: Event) => {
+      const d = (e as CustomEvent<{ active?: boolean }>).detail;
+      knobActiveRef.current = d?.active === true;
+    };
+    window.addEventListener('openlab:hand-knob-state', onKnobState);
+    return () => window.removeEventListener('openlab:hand-knob-state', onKnobState);
+  }, []);
   // Vòng 21: đồng bộ khi component khác đổi prefs (ví dụ viewport bấm H).
   useEffect(
     () => subscribeAnnotationPrefs((p) => setMinimized(p.cameraMinimized)),
@@ -782,6 +854,24 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     // Vòng 67: tracker exploded view + mức tách đã dispatch gần nhất.
     explode: createExplodeTracker(),
     explodeDispatchedT: 0,
+    // Iron Man Ngày 6: kính lúp 2 chụm (phiên + hệ số đang áp +
+    // hệ số khung trước để dolly theo tỉ lệ; buông thì trả dần 1×).
+    magnifier: new TwoPinchMagnifierSession(),
+    magnifierActive: false,
+    magnifierScale: 1,
+    magnifierMid: null as { x: number; z: number } | null,
+    // Iron Man Ngày 6: lật trang trong vùng bảng (chế độ con trỏ).
+    pageFlip: new PageFlipSession(),
+    pageFlipArmed: false,
+    pageFlipFired: false,
+    // Iron Man Ngày 6: khóa tay chính (chỉ khi đã có hồ sơ tay).
+    primaryLock: new PrimaryHandLock(),
+    primaryLockProfileKey: '',
+    // Iron Man Ngày 6: cổng ánh sáng độc lập, chỉ cảnh báo.
+    lightGate: new LightGateTracker(),
+    lightLastSampleMs: 0,
+    lightWarnKey: '',
+    lightWarnAtMs: 0,
   });
 
   useEffect(() => {
@@ -791,6 +881,8 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     // Vòng 50 (P6): mốc bật camera + reset cờ toast cổng đóng mỗi phiên.
     // Vòng 51: reset luôn cờ hint xoay khung nhìn (1 lần/phiên camera).
     st.cameraStartedAtMs = performance.now();
+    // Iron Man 21/12 (Ngày 1): bắt đầu cộng thời gian phiên baseline.
+    startHandBaselineSession(st.cameraStartedAtMs);
     st.gateEnabled = false;
     st.sawTwoHands = false;
     st.gateToastShown = false;
@@ -809,6 +901,21 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     st.zoomAnchorSpan = 0;
     st.zoomAnchorFactor = 1;
     st.zoomPrevState = 'idle';
+    // Iron Man Ngày 6: phiên camera mới → kính lúp/lật trang/khóa
+    // tay/cổng sáng về đầu (đổi người = phiên mới hoặc đo lại hồ sơ).
+    st.magnifier.end();
+    st.magnifierActive = false;
+    st.magnifierScale = 1;
+    st.magnifierMid = null;
+    st.pageFlip.release();
+    st.pageFlipArmed = false;
+    st.pageFlipFired = false;
+    st.primaryLock = new PrimaryHandLock();
+    st.primaryLockProfileKey = '';
+    st.lightGate.reset();
+    st.lightLastSampleMs = 0;
+    st.lightWarnKey = '';
+    st.lightWarnAtMs = 0;
     setProfileLine(translate(langRef.current, 'layout.handProfileCollecting'));
     // Vòng 56 (bước 0 — HUD chẩn đoán): reset bộ đếm + P_max + lý do chặn
     // mỗi phiên camera để phiên sau đo lại từ đầu.
@@ -1192,6 +1299,72 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
             // đủ (kể cả khung mất tay), rảnh bền mới giảm tần suất.
             controller.setActivityHint(st.holding);
             const nowMs = performance.now();
+            // Iron Man Ngày 6: cổng ánh sáng đo ĐỘC LẬP với hiệu
+            // chuẩn cá nhân (bỏ qua hiệu chuẩn vẫn đo), mỗi ~500 ms
+            // từ canvas 32×24: chỉ giữ 2 số tổng hợp sáng/tương phản
+            // + proxy thấy-tay, không lưu ảnh/landmark. CHỈ cảnh báo
+            // 1 gợi ý sửa sáng (nhắc lại tối đa mỗi 15 s khi còn xấu),
+            // không bao giờ chặn bài hay cử chỉ.
+            if (
+              HAND_LIGHT_GATE_ENABLED &&
+              nowMs - st.lightLastSampleMs >= 500 &&
+              videoRef.current &&
+              videoRef.current.videoWidth > 0
+            ) {
+              st.lightLastSampleMs = nowMs;
+              try {
+                if (!brightnessCanvasRef.current) {
+                  brightnessCanvasRef.current = document.createElement('canvas');
+                  brightnessCanvasRef.current.width = 32;
+                  brightnessCanvasRef.current.height = 24;
+                }
+                const bctx = brightnessCanvasRef.current.getContext('2d', {
+                  willReadFrequently: true,
+                });
+                if (bctx) {
+                  bctx.drawImage(videoRef.current, 0, 0, 32, 24);
+                  const data = bctx.getImageData(0, 0, 32, 24).data;
+                  const n = data.length / 4;
+                  let sum = 0;
+                  let sumSq = 0;
+                  for (let i = 0; i < data.length; i += 4) {
+                    const lum =
+                      (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
+                    sum += lum;
+                    sumSq += lum * lum;
+                  }
+                  const meanLuma = sum / n;
+                  const contrast = Math.sqrt(Math.max(0, sumSq / n - meanLuma * meanLuma));
+                  const assessment = st.lightGate.update({
+                    meanLuma,
+                    contrast,
+                    // Proxy: controller không cấp confidence từng tay;
+                    // thấy tay = 0,75, chưa thấy = 0,6 (mốc pass) để
+                    // verdict do sáng/tương phản quyết, không phạt
+                    // oan lúc học sinh chưa đưa tay vào khung.
+                    detectionConfidence: frame && frame.hands.length > 0 ? 0.75 : 0.6,
+                  });
+                  const warnKey = lightWarningI18nKey(assessment);
+                  if (
+                    warnKey &&
+                    (warnKey !== st.lightWarnKey || nowMs - st.lightWarnAtMs >= 15000)
+                  ) {
+                    st.lightWarnKey = warnKey;
+                    st.lightWarnAtMs = nowMs;
+                    const msg = translate(langRef.current, warnKey);
+                    if (msg !== st.lastStatus) {
+                      st.lastStatus = msg;
+                      setStatus(msg);
+                    }
+                  } else if (!warnKey) {
+                    st.lightWarnKey = '';
+                  }
+                }
+              } catch {
+                // Đo sáng lỗi (canvas/video chưa sẵn) thì bỏ qua khung
+                // này — cổng sáng không được làm hỏng đường tay.
+              }
+            }
             if (!frame) {
               st.slotA.lastFrameMs = nowMs;
               // Vòng 53: mất tay trong chế độ con trỏ → đếm tới 2 s rồi về
@@ -1350,6 +1523,8 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               if (handSeenRef.current) {
                 handSeenRef.current = false;
                 setHandSeen(false);
+                // Iron Man 21/12 (Ngày 1): một đợt mất tay bắt đầu.
+                recordHandBaselineSeen(false, nowMs);
               }
               // Vòng 46 (ra khỏi khung): đã từng thấy tay trong phiên mà
               // mất dấu > 500 ms (tránh nhấp nháy do rớt 1 khung hình)
@@ -1413,6 +1588,8 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
             if (!handSeenRef.current) {
               handSeenRef.current = true;
               setHandSeen(true);
+              // Iron Man 21/12 (Ngày 1): tay quay lại khung.
+              recordHandBaselineSeen(true, nowMs);
             }
             // Vòng 46: ghi mốc thấy tay + đã từng thấy tay trong phiên (để
             // phân biệt "tay ra khỏi khung" với "chưa thấy tay bao giờ" ở
@@ -1436,14 +1613,76 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
             if (st.primarySide === null && bySide.size > 0) {
               st.primarySide = bySide.keys().next().value as HandSide;
             }
-            const handA =
+            let handA =
               st.primarySide !== null
                 ? bySide.get(st.primarySide) ?? null
                 : frame.hands[0] ?? null;
-            const handB =
+            let handB =
               st.primarySide !== null
                 ? [...bySide.values()].find((h) => h.handedness !== st.primarySide) ?? null
                 : frame.hands[1] ?? null;
+            // Iron Man Ngày 6: khóa tay chính chống tay bạn lọt khung
+            // (rà tĩnh rủi ro 2). Chỉ bật khi đã có hồ sơ tay valid
+            // (cỡ nghỉ phía tay chính) — chưa hồ sơ giữ gán nhãn cũ.
+            // Ứng viên xét TOÀN BỘ tay trong khung (kể cả trùng nhãn
+            // mà bySide bỏ qua) và khóa được hỏi MỌI khung có hồ sơ
+            // valid (P1 kiểm định 21/12): tay bạn phía đối diện ở
+            // lại một mình khi tay chính rời khung cũng bị veto,
+            // không hành động qua slot B. Đang cầm vật khóa vẫn
+            // chạy nhưng chỉ tay dẫn được giữ (không rơi vật oan),
+            // slot còn lại bị khóa. Đổi người: đo lại hồ sơ tay
+            // (profileKey đổi → recalibrate tường minh).
+            if (
+              HAND_PRIMARY_LOCK_ENABLED &&
+              st.primarySide !== null &&
+              st.handProfile?.valid &&
+              videoRef.current &&
+              videoRef.current.videoWidth > 0
+            ) {
+              const palmRef =
+                st.primarySide === 'Right'
+                  ? st.handProfile.sRefRight
+                  : st.handProfile.sRefLeft;
+              if (palmRef > 0) {
+                const profileKey = `${st.primarySide}:${Math.round(palmRef)}`;
+                if (profileKey !== st.primaryLockProfileKey) {
+                  st.primaryLockProfileKey = profileKey;
+                  st.primaryLock.recalibrate({
+                    handedness: st.primarySide,
+                    palmSizeRef: palmRef,
+                  });
+                }
+                const vw = videoRef.current.videoWidth;
+                const vh = videoRef.current.videoHeight;
+                const candidates: HandCandidate[] = frame.hands.map((h, i) => ({
+                  trackId: `${h.handedness}:${i}`,
+                  handedness: h.handedness,
+                  palmSize: handSizePx(h.landmarks, vw, vh),
+                  // Tọa độ chuẩn hóa ×1000 (không phải mm mặt bàn):
+                  // ngưỡng nhảy 120 của khóa = 12% bề ngang khung.
+                  centerMm: {
+                    x: (h.landmarks[9]?.x ?? 0) * 1000,
+                    y: (h.landmarks[9]?.y ?? 0) * 1000,
+                  },
+                  // Controller không cấp confidence từng tay: proxy
+                  // 0,75 cho tay đã phát hiện (cổng min 0,5 của khóa
+                  // không phạt oan; phân định dựa cỡ + vị trí).
+                  confidence: 0.75,
+                }));
+                const sel = st.primaryLock.select(nowMs, candidates);
+                const decision = primaryLockSlotDecision({
+                  selectedTrackId: sel.trackId,
+                  holding: st.holding,
+                  guideSlot: st.guideSlot,
+                });
+                if (decision.useSelectedForA && sel.trackId !== null) {
+                  const idx = Number(sel.trackId.split(':')[1]);
+                  handA = frame.hands[idx] ?? handA;
+                }
+                if (!decision.keepA) handA = null;
+                if (!decision.keepB) handB = null;
+              }
+            }
             const lmA = handA?.landmarks ?? null;
             const lmB = handB?.landmarks ?? null;
             const lm9A = lmA?.[9] ?? null;
@@ -1484,6 +1723,9 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 : null;
             const pointA = resA?.point ?? null;
             const pointB = resB?.point ?? null;
+            // Iron Man Ngày 2: mẫu jitter từ điểm tay chính ĐÃ LỌC mỗi
+            // khung suy luận (chỉ tổng hợp hiệu bậc hai, không tọa độ).
+            if (resA) recordHandBaselinePointSample(resA.point, nowMs);
             const poseA: FingerPose = resA?.pose ?? 'other';
             const poseB: FingerPose = resB?.pose ?? 'other';
             const ratioA = resA?.ratio ?? NaN;
@@ -1919,6 +2161,43 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                     ) as HTMLElement | null,
                   };
                 }
+                // Iron Man Ngày 6: lật trang kéo ngang — CHỈ khi chụm
+                // bắt đầu trong vùng bảng ([data-hand-scrollable]);
+                // ngoài vùng bảng không arm, không lật. Kéo ngang
+                // >60 mm trội dọc ≥1,5× lật đúng 1 trang/lần chụm
+                // (trái = trang sau, phải = trang trước) và hủy click
+                // neo; kéo dọc trội thuộc cuộn panel hiện hữu ở dưới.
+                if (HAND_PAGE_FLIP_ENABLED) {
+                  const pxPerMm6 = window.innerHeight / 400;
+                  if (cursorPinching && scrollableEl && !st.pageFlipArmed) {
+                    st.pageFlip.begin({ x: raw.x / pxPerMm6, y: raw.y / pxPerMm6 });
+                    st.pageFlipArmed = true;
+                    st.pageFlipFired = false;
+                  } else if (cursorPinching && st.pageFlipArmed) {
+                    const ev6 = st.pageFlip.update({
+                      x: raw.x / pxPerMm6,
+                      y: raw.y / pxPerMm6,
+                    });
+                    if ((ev6 === 'next' || ev6 === 'prev') && !st.pageFlipFired) {
+                      st.pageFlipFired = true;
+                      const scrollEl6 = cursorScrollAnchorRef.current?.scrollEl;
+                      if (scrollEl6) {
+                        scrollEl6.scrollBy({
+                          top: (ev6 === 'next' ? 1 : -1) * scrollEl6.clientHeight * 0.9,
+                          behavior: 'smooth',
+                        });
+                      }
+                      // Đã lật trang thì không click nút neo lúc buông.
+                      if (cursorScrollAnchorRef.current) {
+                        cursorScrollAnchorRef.current.clickable = null;
+                      }
+                    }
+                  } else if (!cursorPinching && st.pageFlipArmed) {
+                    st.pageFlip.release();
+                    st.pageFlipArmed = false;
+                    st.pageFlipFired = false;
+                  }
+                }
                 const scrollOut = cursorScrollRef.current.update({
                   pinching: cursorPinching,
                   x: raw.x,
@@ -2224,11 +2503,120 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
             // khung đầu tiên (không mất 1 khung).
             const bothPinching =
               (lmA ? isGrabPinch(lmA, calibRef.current.pinchOn) : false) && (lmB ? isGrabPinch(lmB, calibRef.current.pinchOn) : false);
+            // Iron Man Ngày 6: kính lúp 2 chụm + trọng tài giãn-vs-
+            // xoay (rà tĩnh rủi ro 1) — chạy TRƯỚC twist: giãn thắng
+            // ≥1,5× + tăng ≥22% giữ 200 ms thì khóa kính lúp (dolly
+            // camera qua 'openlab:hand-zoom', vật thật không đổi cỡ,
+            // nhãn duy nhất "kính lúp ×n") và chặn twist; xoay thắng
+            // nhường twist nguyên vẹn; hòa rõ thì không đoán, chặn
+            // cả hai. Zoom khung tay mở loại trừ pose nên không đâm.
+            // Buông/mất dấu/khép tay: dolly trả dần về 1× (×0,9/khung,
+            // không teleport), vật đang cầm không bị đụng.
+            let suppressTwist = false;
+            if (HAND_MAGNIFIER_ENABLED) {
+              // Đang cầm vật: kính lúp không chạy, 2 chụm thuộc twist
+              // xoay vật hiện hữu (P1 kiểm định 21/12).
+              if (
+                shouldRunMagnifier({
+                  bothPinching,
+                  twoHandsOn: st.twoHandsOn,
+                  viewportIdle: st.viewport.current === 'idle',
+                  holding: st.holding,
+                }) &&
+                pointA &&
+                pointB
+              ) {
+                const aMm = { x: pointA.x * 1000, y: pointA.z * 1000 };
+                const bMm = { x: pointB.x * 1000, y: pointB.z * 1000 };
+                if (!st.magnifierActive) {
+                  st.magnifierActive = st.magnifier.begin(aMm, bMm);
+                }
+                if (st.magnifierActive) {
+                  const frame6 = st.magnifier.update(nowMs, aMm, bMm, true);
+                  const arb = arbitrateTwoPinch(frame6);
+                  suppressTwist = arb.suppressTwist;
+                  // Khép tay dưới ngưỡng mở khóa: kết thúc phiên,
+                  // khối trả-dần-1× ở dưới dolly ngược êm.
+                  if (!arb.magnifierActive && frame6.scale === 1 && st.magnifierScale > 1) {
+                    st.magnifier.end();
+                    st.magnifierActive = false;
+                  }
+                  st.magnifierMid = {
+                    x: (pointA.x + pointB.x) / 2,
+                    z: (pointA.z + pointB.z) / 2,
+                  };
+                  if (arb.magnifierActive && frame6.scale !== st.magnifierScale) {
+                    // Chỉ ghi nhận hệ số viewport ĐÃ ÁP thật (báo lại
+                    // qua detail.appliedFactor): camera sát vật bị kẹp
+                    // thì nhãn ×n và chuỗi trả về tính từ số thật,
+                    // không zoom lố qua điểm gốc (P1 21/12).
+                    const factor = magnifierRequestFactor(
+                      st.magnifierScale,
+                      frame6.scale,
+                    );
+                    if (factor !== 1) {
+                      const detail: HandZoomDetail = {
+                        factor,
+                        midX: st.magnifierMid.x,
+                        midZ: st.magnifierMid.z,
+                      };
+                      window.dispatchEvent(
+                        new CustomEvent<HandZoomDetail>('openlab:hand-zoom', {
+                          detail,
+                        }),
+                      );
+                      st.magnifierScale = magnifierConfirmApplied(
+                        st.magnifierScale,
+                        factor,
+                        detail.appliedFactor,
+                      );
+                    }
+                    const msg = translate(langRef.current, 'layout.handMagnifier', {
+                      p0: st.magnifierScale.toFixed(1).replace('.', ','),
+                    });
+                    if (msg !== st.lastStatus) {
+                      st.lastStatus = msg;
+                      setStatus(msg);
+                    }
+                  }
+                }
+              } else if (st.magnifierActive) {
+                st.magnifier.end();
+                st.magnifierActive = false;
+              }
+              if (!st.magnifierActive && st.magnifierScale > 1 && st.magnifierMid) {
+                // Trả dần về 1× theo hệ số ĐÃ ÁP; viewport báo không
+                // áp được (chạm kẹp xa / vừa orbit chuột) thì bỏ
+                // chuỗi trả, giữ nguyên khung — không dolly ngược
+                // lố qua vị trí trước kính lúp (P1 21/12).
+                const target = magnifierReturnTarget(st.magnifierScale);
+                const factor = magnifierRequestFactor(st.magnifierScale, target);
+                const detail: HandZoomDetail = {
+                  factor,
+                  midX: st.magnifierMid.x,
+                  midZ: st.magnifierMid.z,
+                };
+                window.dispatchEvent(
+                  new CustomEvent<HandZoomDetail>('openlab:hand-zoom', { detail }),
+                );
+                const before = st.magnifierScale;
+                st.magnifierScale = magnifierConfirmApplied(
+                  st.magnifierScale,
+                  factor,
+                  detail.appliedFactor,
+                );
+                if (st.magnifierScale <= 1 || st.magnifierScale >= before) {
+                  st.magnifierScale = 1;
+                  st.magnifierMid = null;
+                }
+              }
+            }
             const handMissing = lm9A === null || lm9B === null;
             const psi = lm9A && lm9B ? rotateAngleFromHands(lm9A, lm9B) : NaN;
             const wasRotating = st.rotating;
             const ru = st.rotate.update({
-              bothPinching: bothPinching && st.twoHandsOn && st.viewport.current === 'idle',
+              bothPinching:
+                bothPinching && !suppressTwist && st.twoHandsOn && st.viewport.current === 'idle',
               psiRad: psi,
               nowMs,
               handMissing,
@@ -2640,7 +3028,16 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                   : pointA ?? { x: 0, z: 0, heightM: 0 },
               rawPoint: resA?.rawPoint,
               nowMs,
-              calibration: calibRef.current,
+              calibration:
+                knobActiveRef.current && st.guideSlot === 'A'
+                  ? {
+                      ...calibRef.current,
+                      pinchOff: Math.max(
+                        calibRef.current.pinchOff,
+                        HAND_KNOB_RELEASE_RATIO,
+                      ),
+                    }
+                  : calibRef.current,
               suppressRelease:
                 precisionOut.suppressRelease && st.guideSlot === 'A',
             });
@@ -2655,7 +3052,16 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                   : pointB ?? { x: 0, z: 0, heightM: 0 },
               rawPoint: resB?.rawPoint,
               nowMs,
-              calibration: calibRef.current,
+              calibration:
+                knobActiveRef.current && st.guideSlot === 'B'
+                  ? {
+                      ...calibRef.current,
+                      pinchOff: Math.max(
+                        calibRef.current.pinchOff,
+                        HAND_KNOB_RELEASE_RATIO,
+                      ),
+                    }
+                  : calibRef.current,
               suppressRelease:
                 precisionOut.suppressRelease && st.guideSlot === 'B',
             });
@@ -2666,6 +3072,25 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
             // 'tracking-lost' của tay dẫn chỉ phát khi cầm 1 tay — cầm 2
             // tay/neo giữ thì tracker giữ quyền rơi; 'place' của tay dẫn
             // luôn phát (G4: nắm tay lúc đang cầm = đặt xuống nhẹ).
+            // Iron Man Ngày 4: mẫu góc lăn + verdict chỉ tay trích
+            // từ landmark thô của từng slot (dấu khóa ở handKnobPoint).
+            const knobSampleFor = (slot: 'A' | 'B'): HandKnobSample | undefined => {
+              if (!HAND_KNOB_ENABLED) return undefined;
+              const lm = slot === 'A' ? lmA : lmB;
+              const side = slot === 'A' ? st.primarySide : sideB;
+              if (!lm?.[0] || !lm?.[9] || !side) return undefined;
+              const { rollDeg, span } = wristRollFromLandmarks(lm[0], lm[9]);
+              return Number.isFinite(rollDeg) ? { rollDeg, side, span } : undefined;
+            };
+            const pointVerdictFor = (
+              slot: 'A' | 'B',
+            ): HandPointPoseVerdict | null => {
+              if (!HAND_POINT_ENABLED || st.holding) return null;
+              const lm = slot === 'A' ? lmA : lmB;
+              if (!lm) return null;
+              const pose = handPointPoseFromLandmarks(lm);
+              return pose ? classifyHandPointPose(pose) : null;
+            };
             const deliver = (slot: 'A' | 'B', em: HandIntentEmission) => {
               // Vòng 30b (GĐ5b, G8): 2 tay cùng chụm = xoay, không phải cầm
               // mới — máy trạng thái tay vẫn phát 'grab' sau 150 ms giữ
@@ -2730,7 +3155,12 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 });
                 endHold();
               } else if (em.type === 'grab') {
-                emitHandEvent({ type: 'grab', point: em.point, rawPoint: em.rawPoint });
+                emitHandEvent({
+                  type: 'grab',
+                  point: em.point,
+                  rawPoint: em.rawPoint,
+                  knob: knobSampleFor(slot),
+                });
               } else if (em.type === 'place') {
                 emitHandEvent({ type: 'place', point: em.point });
                 endHold();
@@ -2802,7 +3232,13 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 nowMs,
                 // GĐ1 14/12/2026 (mục 6): suppress có điều kiện trong
                 // clutch/mất dấu ngắn (trần 15 s/mất dấu dài ở controller).
-                suppress: precisionOut.suppressRelease,
+                // Iron Man Ngày 4: đang vặn núm mà tỉ lệ chụm chưa
+                // vượt ngưỡng buông nới 0,55 thì chưa phải mở tay thật.
+                suppress:
+                  precisionOut.suppressRelease ||
+                  (knobActiveRef.current &&
+                    (st.guideSlot === 'A' ? ratioA : ratioB) <=
+                      HAND_KNOB_RELEASE_RATIO),
               });
               if (failsafeDrop) {
                 const p =
@@ -2862,7 +3298,19 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
             const movePoint = st.holding ? guidePoint : pointA ?? pointB;
             if (movePoint) {
               st.velocity.add(movePoint, nowMs);
-              emitHandEvent({ type: 'move', point: movePoint });
+              const moveSlot: 'A' | 'B' = st.holding
+                ? st.guideSlot === 'B'
+                  ? 'B'
+                  : 'A'
+                : pointA
+                  ? 'A'
+                  : 'B';
+              emitHandEvent({
+                type: 'move',
+                point: movePoint,
+                knob: knobSampleFor(moveSlot),
+                pointPose: pointVerdictFor(moveSlot),
+              });
             }
             const isHolding = st.holding;
             if (isHolding !== st.lastGrabbing) {
@@ -3029,6 +3477,9 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
 
     return () => {
       cancelled = true;
+      // Iron Man 21/12 (Ngày 1): chốt thời gian phiên baseline khi tắt
+      // camera (số tổng hợp giữ lại để xuất sau khi tắt).
+      stopHandBaselineSession(performance.now());
       // Vòng 50 (P6): tắt camera/unmount → reset cờ cổng để phiên sau đo lại.
       // Vòng 51: reset luôn cờ hint xoay khung nhìn.
       stateRef.current.gateEnabled = false;

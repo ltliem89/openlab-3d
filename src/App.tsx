@@ -179,6 +179,14 @@ import {
 } from './packaging/cameraConsent';
 import type { HandEvent } from './components/hand-tracking/HandCameraPanel';
 import { getLiveGravityMps2 } from './hand-tracking/handMath';
+// Iron Man 21/12 (Ngày 1): log đo baseline tay tại máy — chỉ đếm tổng
+// hợp từ sự kiện/effect thật của reducer, không đổi hành vi cử chỉ.
+import {
+  recordHandBaselineDwellPress,
+  recordHandBaselineGrab,
+  recordHandBaselineRelease,
+  recordHandBaselineTap,
+} from './hand-tracking/handBaseline';
 // Vòng 32 (KT-01): shell tay chỉ hỏi verdict + áp effect; quyết định nằm
 // trong module thuần handSession.ts (reducer + hàm patch tách trường).
 // Chỉ giữ lại 2 thứ shell còn dùng trực tiếp: pullDistanceFromAnchor +
@@ -211,6 +219,32 @@ import type {
   HandSessionState,
 } from './hand-tracking/handSession';
 import type { HandButtonAnchor, HandSliderAnchor } from './hand-tracking/handButtons';
+// Iron Man Ngày 3 (21/12/2026): neo cọc dây/van + cờ rollback +
+// transition van thống nhất (khóa chuẩn isValveOpen, bảo toàn ml).
+import { HAND_VALVE_ENABLED, HAND_WIRING_ENABLED } from './hand-tracking/handWiring';
+// Iron Man Ngày 4 (21/12/2026): vặn núm cổ tay + chỉ tay (cờ rollback
+// ở handKnobPoint.ts — tắt cờ thì ctx không bật, tay chạy đường cũ).
+import { HAND_KNOB_ENABLED, HAND_POINT_ENABLED } from './hand-tracking/handKnobPoint';
+import type { HandPointAnchor } from './hand-tracking/handKnobPoint';
+// Iron Man Ngày 5 (21/12/2026): nghiêng rót/khuấy tay + guard thể
+// tích chung (thiếu state = Chưa đo, không bịa mực nước).
+import {
+  HAND_POUR_ENABLED,
+  HAND_STIR_ENABLED,
+  isLiquidVesselArchetype,
+  knownLiquidMl,
+  mouthOverReceiverM,
+  planLiquidTransfer,
+  verifyContinuousPourCommit,
+} from './hand-tracking/handPourStir';
+import type { HandTerminalAnchor, HandValveAnchor } from './hand-tracking/handWiring';
+import {
+  migrateValveState,
+  planSeparatoryFunnelTransfer,
+  planValveTransfer,
+  resolveValveOpen,
+} from './domain/valveTransition';
+import { removeWiresAtTerminal } from './three-runtime/wireUnplug';
 import type { DeviceControlProfile } from './device-control/DeviceControlProfile';
 // Vòng 30a (GĐ5a): verdict gắn lại tay — kiểu verdict viewport dispatch
 // (check chạy trong LabViewport3D, App chỉ đọc verdict qua ref).
@@ -277,6 +311,8 @@ import {
   getTerminalWorldPosition,
   LAMP_IGNITION_THRESHOLD_VOLTAGE_V,
   solveWiredCircuit,
+  wireColorFor,
+  getCircuitTerminalSpec,
 } from './three-runtime/AssemblySystem';
 import { ChemicalSolutionSolver } from './scientific-solvers/ChemicalSolutionSolver';
 // Vòng 7 (E): lan truyền GUM gián tiếp ρ = m/V cho toast kết quả mật độ.
@@ -404,6 +440,12 @@ export default function App() {
   // module bất đồng bộ + ref tới handleUpdateInstanceState (khai báo
   // sau applyHandSessionEffects, mẫu handlePhysicalDockInteractionRef).
   const [handSliderAnchors, setHandSliderAnchors] = useState<HandSliderAnchor[]>([]);
+  // Iron Man Ngày 3: neo cọc dây/van (viewport tính, cờ rollback ở
+  // handWiring.ts — tắt cờ thì ctx không cấp neo, tay chạy đường cũ).
+  const [handTerminalAnchors, setHandTerminalAnchors] = useState<HandTerminalAnchor[]>([]);
+  const [handValveAnchors, setHandValveAnchors] = useState<HandValveAnchor[]>([]);
+  const handleValveToggleRef = useRef<((instanceId: string) => void) | null>(null);
+  const handleUpdateCircuitWiresRef = useRef<((wires: CircuitWire[]) => void) | null>(null);
   const handSliderProfileModuleRef = useRef<{
     getDeviceControlProfile: (id: string) => DeviceControlProfile | null;
   } | null>(null);
@@ -1048,6 +1090,14 @@ export default function App() {
     // crash, không tự sinh dây); dây là một phần bài làm nên phải lưu cùng scene.
     const loadedScene: LabScene = {
       ...proj.scene,
+      // Iron Man Ngày 3: save cũ còn khóa van isStopcockOpen →
+      // migrate sang khóa chuẩn isValveOpen (một nguồn sự thật).
+      instances: proj.scene.instances.map((inst) => ({
+        ...inst,
+        instanceState: migrateValveState(
+          inst.instanceState as Record<string, unknown>,
+        ) as typeof inst.instanceState,
+      })),
       circuitWires: Array.isArray(proj.scene.circuitWires)
         ? proj.scene.circuitWires
         : [],
@@ -2364,10 +2414,16 @@ export default function App() {
 
         // 2. Graduated Cylinder / Beaker: base liquid volume + sum of ALL submerged specimens' volumes
         if (arch === 'graduated-cylinder' || arch === 'beaker-250') {
-          const baseMl =
-            inst.instanceState.baseLiquidLevelMl ??
-            inst.instanceState.liquidLevelMl ??
-            (arch === 'graduated-cylinder' ? 50 : 40);
+          // P0 kiểm định rót/khuấy 21/12: thiếu state = Chưa đo,
+          // reconcile KHÔNG ghi 0 ml bịa đè lên (guard sẽ đọc như
+          // số thật). Chỉ cập nhật cờ nhiệt, giữ nguyên mực null.
+          const knownBaseMl = knownLiquidMl(inst.instanceState);
+          if (knownBaseMl === null) {
+            return arch === 'beaker-250'
+              ? { ...inst, instanceState: { ...inst.instanceState, isHeating: inst.instanceState.isHeating } }
+              : inst;
+          }
+          const baseMl = knownBaseMl;
           let displacedVolCm3 = 0;
           for (const sub of rawInstances) {
             if (
@@ -2420,7 +2476,11 @@ export default function App() {
         // 3. Overflow Can (Bình tràn Eureka chuẩn 210.0 ml):
         // Mực nước + thể tích vật chìm vượt quá 210.0 ml sẽ chảy tràn qua vòi; nước trong bình không bao giờ dâng vượt 210.0 ml.
         if (arch === 'overflow-can') {
-          const curWaterMl = inst.instanceState.baseLiquidLevelMl ?? 210;
+          // P0 21/12: bình tràn thiếu state giữ nguyên Chưa đo,
+          // không ghi mực 210 ml đầy bịa vào state.
+          const knownOverflowMl = knownLiquidMl(inst.instanceState);
+          if (knownOverflowMl === null) return inst;
+          const curWaterMl = knownOverflowMl;
           let submergedVolCm3 = 0;
           for (const sub of rawInstances) {
             if (
@@ -2938,6 +2998,60 @@ export default function App() {
     [requestHandRedockVerdict],
   );
 
+  // Iron Man Ngày 4: neo nhãn chỉ tay dựng từ neo sẵn có (nút/slider/
+  // cọc/van) — tên thiết bị + tên bộ phận, đúng 1 nhãn hiện một lúc.
+  const handPointAnchors = useMemo<HandPointAnchor[]>(() => {
+    if (!HAND_POINT_ENABLED) return [];
+    const partLabel = (vi: string, en: string) => (lang === 'vi' ? vi : en);
+    const deviceName = (instanceId: string) => {
+      const found = sceneInstancesRef.current.find((x) => x.instanceId === instanceId);
+      return found?.customLabel || (found ? assetsMap.get(found.assetId)?.name[lang] : undefined) || '';
+    };
+    const buttonPart: Record<string, [string, string]> = {
+      tare: ['Nút trừ bì', 'Tare button'],
+      'balance-power': ['Nút nguồn cân', 'Balance power'],
+      'psu-power': ['Công tắc nguồn', 'Power switch'],
+      'psu-voltage': ['Núm điện áp', 'Voltage knob'],
+      'lamp-beam-mode': ['Núm chùm tia', 'Beam knob'],
+      'burner-flame': ['Núm lửa đèn cồn', 'Burner flame'],
+      'photogate-release': ['Chốt thả bi', 'Ball release'],
+      'photogate-reset': ['Nút đặt lại cổng', 'Gate reset'],
+    };
+    const out: HandPointAnchor[] = [];
+    for (const a of handButtonAnchors) {
+      const part = buttonPart[a.buttonId] ?? ['Nút điều khiển', 'Control button'];
+      out.push({
+        id: `btn:${a.instanceId}:${a.buttonId}`,
+        label: `${deviceName(a.instanceId)} — ${partLabel(part[0], part[1])}`,
+        x: a.x, heightM: a.heightM, z: a.z,
+      });
+    }
+    for (const a of handSliderAnchors) {
+      out.push({
+        id: `sld:${a.instanceId}:${a.sliderId}`,
+        label: `${deviceName(a.instanceId)} — ${partLabel('Tay cầm biến trở', 'Rheostat slider')}`,
+        x: a.x, heightM: a.heightM, z: a.z,
+      });
+    }
+    for (const a of handTerminalAnchors) {
+      out.push({
+        id: `term:${a.instanceId}:${a.terminalId}`,
+        label: `${deviceName(a.instanceId)} — ${a.labelShortVi}`,
+        x: a.x, heightM: a.heightM, z: a.z,
+      });
+    }
+    for (const a of handValveAnchors) {
+      out.push({
+        id: `valve:${a.instanceId}:${a.valveId}`,
+        label: `${deviceName(a.instanceId)} — ${partLabel('Khóa van', 'Valve tap')}`,
+        x: a.x, heightM: a.heightM, z: a.z,
+      });
+    }
+    return out;
+    // sceneInstancesRef/assetsMap đọc tại thời điểm neo đổi — neo đổi
+    // theo scene nên tên thiết bị tươi theo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handButtonAnchors, handSliderAnchors, handTerminalAnchors, handValveAnchors, lang]);
   // Vòng 32: dựng ctx cho reducer — instances từ mirror ref (tươi nhất sau
   // mọi render), mọi thứ còn lại là lookup thuần. Ctx mới mỗi lần gọi.
   const buildCtx = useCallback((): HandSessionContext => {
@@ -2953,6 +3067,12 @@ export default function App() {
       selectedInstanceId,
       buttonAnchors: handButtonAnchors, // Vòng 61 (tap-3D): neo nút 3D (viewport tính).
       sliderAnchors: handSliderAnchors, // GĐ1 P1-1: neo tay cầm slider (viewport tính).
+      terminalAnchors: HAND_WIRING_ENABLED ? handTerminalAnchors : [],
+      valveAnchors: HAND_VALVE_ENABLED ? handValveAnchors : [],
+      knobEnabled: HAND_KNOB_ENABLED,
+      pourEnabled: HAND_POUR_ENABLED,
+      stirEnabled: HAND_STIR_ENABLED,
+      pointAnchors: handPointAnchors,
       translateFn: (key: string, params?: Record<string, string | number>) =>
         translate(lang, key, params),
       // Tên hiển thị (customLabel → tên vi → assetId) — cùng mẫu toast của dock handler; đọc instances từ mirror ref (tươi nhất).
@@ -2963,7 +3083,7 @@ export default function App() {
         return found.customLabel || assetsMap.get(found.assetId)?.name.vi || found.assetId;
       },
     };
-  }, [requiredExperimentAssetIdsSet, assetsMap, resolveCatalogFootprint, selectedInstanceId, lang, handButtonAnchors, handSliderAnchors]);
+  }, [requiredExperimentAssetIdsSet, assetsMap, resolveCatalogFootprint, selectedInstanceId, lang, handButtonAnchors, handSliderAnchors, handTerminalAnchors, handValveAnchors, handPointAnchors]);
 
   // GĐ1 P1-1 14/12/2026: chốt giá trị slider tay qua ĐÚNG đường chuột
   // inspector (DeviceControlInspector.handlePartChange): nextState =
@@ -3116,6 +3236,200 @@ export default function App() {
               }),
             );
             break;
+          case 'dispatch-wire-connect': {
+            // Iron Man Ngày 3: tạo dây qua ĐÚNG đường chuột — cùng
+            // scene.circuitWires, chống trùng hai chiều, màu theo cực
+            // cọc, cảnh báo sai jack DMM như warnWrongJackIfAny.
+            const wires = circuitWiresRef.current;
+            const duplicate = wires.some(
+              (w) =>
+                (w.from.instanceId === fx.from.instanceId &&
+                  w.from.terminalId === fx.from.terminalId &&
+                  w.to.instanceId === fx.to.instanceId &&
+                  w.to.terminalId === fx.to.terminalId) ||
+                (w.to.instanceId === fx.from.instanceId &&
+                  w.to.terminalId === fx.from.terminalId &&
+                  w.from.instanceId === fx.to.instanceId &&
+                  w.from.terminalId === fx.to.terminalId),
+            );
+            if (!duplicate && fx.from.instanceId !== fx.to.instanceId) {
+              const polarityOf = (ref: { instanceId: string; terminalId: string }) => {
+                const inst = sceneInstancesRef.current.find((i) => i.instanceId === ref.instanceId);
+                const arch = inst
+                  ? assetsMap.get(inst.assetId)?.geometry.proceduralArchetype
+                  : undefined;
+                return arch ? getCircuitTerminalSpec(arch, ref.terminalId)?.polarity : null;
+              };
+              const wire: CircuitWire = {
+                id: crypto.randomUUID(),
+                from: fx.from,
+                to: fx.to,
+                color: wireColorFor(polarityOf(fx.from), polarityOf(fx.to)),
+              };
+              labSoundEngine.play('dock-hover-snap', 1.0);
+              handleUpdateCircuitWiresRef.current?.([...wires, wire]);
+              for (const ref of [fx.from, fx.to]) {
+                const meter = sceneInstancesRef.current.find((i) => i.instanceId === ref.instanceId);
+                const arch = meter
+                  ? assetsMap.get(meter.assetId)?.geometry.proceduralArchetype
+                  : undefined;
+                if (arch !== 'digital-multimeter' || !meter) continue;
+                const mode = meter.instanceState.multimeterMode;
+                const isCurrentRange = mode === 'A' || mode === 'DCA';
+                if (
+                  (isCurrentRange && ref.terminalId === 'v') ||
+                  (!isCurrentRange && ref.terminalId === '10a')
+                ) {
+                  notify(translate(lang, 'vp.w.wrongJackHint'), 'warning');
+                }
+              }
+            }
+            break;
+          }
+          case 'dispatch-wire-unplug':
+            handleUpdateCircuitWiresRef.current?.(
+              removeWiresAtTerminal(circuitWiresRef.current, fx.instanceId, fx.terminalId),
+            );
+            break;
+          case 'dispatch-wire-drag-state':
+            window.dispatchEvent(
+              new CustomEvent('openlab:hand-wire-drag-state', {
+                detail: { active: fx.active, source: fx.source, hover: fx.hover },
+              }),
+            );
+            break;
+          case 'dispatch-valve-toggle':
+            handleValveToggleRef.current?.(fx.instanceId);
+            break;
+          case 'dispatch-valve-dwell':
+            window.dispatchEvent(
+              new CustomEvent('openlab:hand-valve-dwell', {
+                detail: { valveId: fx.valveId, instanceId: fx.instanceId, progress: fx.progress },
+              }),
+            );
+            break;
+          case 'dispatch-knob-step':
+            // Iron Man Ngày 4: viewport chốt nấc qua đường cycle chuột.
+            window.dispatchEvent(
+              new CustomEvent('openlab:hand-knob-step', {
+                detail: {
+                  buttonId: fx.buttonId,
+                  instanceId: fx.instanceId,
+                  direction: fx.direction,
+                },
+              }),
+            );
+            break;
+          case 'dispatch-knob-state':
+            // Viewport vẽ vòng/nhãn clutch + panel nới ngưỡng buông.
+            window.dispatchEvent(
+              new CustomEvent('openlab:hand-knob-state', {
+                detail: {
+                  active: fx.active,
+                  buttonId: fx.buttonId,
+                  instanceId: fx.instanceId,
+                  clutchNeeded: fx.clutchNeeded,
+                },
+              }),
+            );
+            break;
+          case 'dispatch-hand-pour': {
+            // Ngày 5: chốt rót tay qua planLiquidTransfer bảo toàn
+            // với state tươi; thiếu state = không rót (Chưa đo).
+            const src = sceneInstancesRef.current.find(
+              (i) => i.instanceId === fx.sourceId,
+            );
+            const dst = fx.targetId
+              ? sceneInstancesRef.current.find((i) => i.instanceId === fx.targetId)
+              : null;
+            if (!src) break;
+            const dstAsset = dst ? assetsMap.get(dst.assetId) : null;
+            const dstCap =
+              dstAsset?.geometry.proceduralArchetype === 'overflow-can'
+                ? 210
+                : dstAsset?.scientificProperties.capacity?.value ?? 100;
+            const plan = planLiquidTransfer({
+              sourceMl: knownLiquidMl(src.instanceState),
+              targetMl: dst ? knownLiquidMl(dst.instanceState) : null,
+              targetCapacityMl: dstCap,
+              requestedMl: fx.requestedMl,
+              mouthOverTarget: dst !== null,
+            });
+            if (plan.pouredMl + plan.spilledMl <= 0) break;
+            // P1-4 21/12: tràn tay phải nhìn thấy — viewport vẽ
+            // dòng + vũng tại mỏ rót (1 kênh hiển thị, không nhãn mới).
+            if (plan.spilledMl > 0) {
+              window.dispatchEvent(
+                new CustomEvent('openlab:hand-pour-spill', {
+                  detail: {
+                    lipXM: fx.lipXM,
+                    lipZM: fx.lipZM,
+                    lipYM: fx.lipYM,
+                    tiltDeg: fx.tiltDeg,
+                    spilledMl: plan.spilledMl,
+                  },
+                }),
+              );
+            }
+            setScene((prev) => {
+              const updated = prev.instances.map((inst) => {
+                if (inst.instanceId === fx.sourceId) {
+                  return {
+                    ...inst,
+                    instanceState: {
+                      ...inst.instanceState,
+                      baseLiquidLevelMl: Number(plan.nextSourceMl.toFixed(2)),
+                      liquidLevelMl: Number(plan.nextSourceMl.toFixed(2)),
+                    },
+                  };
+                }
+                if (dst && inst.instanceId === dst.instanceId && plan.nextTargetMl !== null) {
+                  return {
+                    ...inst,
+                    instanceState: {
+                      ...inst.instanceState,
+                      baseLiquidLevelMl: Number(plan.nextTargetMl.toFixed(2)),
+                      liquidLevelMl: Number(plan.nextTargetMl.toFixed(2)),
+                    },
+                  };
+                }
+                return inst;
+              });
+              return {
+                ...prev,
+                sceneRevision: prev.sceneRevision + 1,
+                instances: reconcileCumulativeLabMeasurements(updated),
+              };
+            });
+            break;
+          }
+          case 'dispatch-hand-stir':
+            // Ngày 5 R6: khuấy que ghi trường riêng handStirSweeps,
+            // không trộn stirTimeS máy khuấy từ.
+            setScene((prev) => ({
+              ...prev,
+              sceneRevision: prev.sceneRevision + 1,
+              instances: prev.instances.map((inst) =>
+                inst.instanceId === fx.containerId
+                  ? {
+                      ...inst,
+                      instanceState: {
+                        ...inst.instanceState,
+                        handStirSweeps:
+                          (inst.instanceState.handStirSweeps ?? 0) + 1,
+                      },
+                    }
+                  : inst,
+              ),
+            }));
+            break;
+          case 'dispatch-point-label':
+            window.dispatchEvent(
+              new CustomEvent('openlab:hand-point-label', {
+                detail: { label: fx.label },
+              }),
+            );
+            break;
           case 'undock':
             handlePhysicalDockInteractionRef.current?.(
               fx.instanceId,
@@ -3148,7 +3462,7 @@ export default function App() {
         }
       }
     },
-    [commitHandPosition, commitHandYaw, commitHandIncidentAngle, commitHandSlot, handleSelectSceneInstance, notify, applyHandSliderValue],
+    [commitHandPosition, commitHandYaw, commitHandIncidentAngle, commitHandSlot, handleSelectSceneInstance, notify, applyHandSliderValue, assetsMap, lang, reconcileCumulativeLabMeasurements],
   );
 
   // Vòng 32: vỏ rAF cho vòng rơi — thay dropStep closure. MỘT vòng lặp duy nhất
@@ -3199,8 +3513,47 @@ export default function App() {
       ) {
         ctx.pullRedockVerdict = queryPullRedockIfNeeded(e);
       }
+      const wasHolding = handSessionRef.current.grab !== null;
       const { state, effects } = applyHandEvent(handSessionRef.current, e, ctx);
       handSessionRef.current = state;
+      // Iron Man 21/12 (Ngày 1): đếm baseline từ kết quả thật của
+      // reducer (cầm trúng/hụt, tap trúng/hụt, buông/dock). Chỉ ghi số
+      // tổng hợp, không chặn/không đổi effect nào.
+      const nowMs = performance.now();
+      if (e.type === 'grab' && !wasHolding && !state.buttonDwell && !state.sliderDrag && !state.wireDrag && !state.valveDwell && !state.knobTwist) {
+        // Chụm trên nút/slider mở phiên dwell/kéo — không phải lượt thử
+        // cầm vật, không đếm hụt oan vào baseline cầm.
+        recordHandBaselineGrab(state.grab !== null, nowMs);
+      } else if (e.type === 'tap') {
+        recordHandBaselineTap(
+          effects.some(
+            (ef) =>
+              ef.kind === 'dispatch-button-press' ||
+              ef.kind === 'select-instance' ||
+              ef.kind === 'dispatch-neural-modal',
+          ),
+        );
+      } else if (
+        (e.type === 'release' || e.type === 'place' || e.type === 'tracking-lost') &&
+        wasHolding
+      ) {
+        recordHandBaselineRelease(
+          e.type,
+          effects.some((ef) => ef.kind === 'dock'),
+          nowMs,
+        );
+      }
+      if (
+        e.type !== 'tap' &&
+        effects.some(
+          (ef) =>
+            ef.kind === 'dispatch-button-press' || ef.kind === 'dispatch-knob-step',
+        )
+      ) {
+        // Bấm nút bằng dwell/vặn núm phát effect trên khung move
+        // (hoặc release đúng mốc đầy vòng), không qua tap.
+        recordHandBaselineDwellPress();
+      }
       applyHandSessionEffects(effects);
       // Có drop session mới mà vòng rAF chưa chạy thì lên lịch vòng lặp
       // duy nhất tick tất cả drop (xem tickHandDrop).
@@ -3542,28 +3895,33 @@ export default function App() {
       const targetArch = targetAsset?.geometry.proceduralArchetype;
 
       // Calculate liquid transfer amount if slot === 'pour-liquid'
-      const sourceAvailMl =
-        draggedInst.instanceState.baseLiquidLevelMl ??
-        draggedInst.instanceState.liquidLevelMl ??
-        40;
+      // Ngày 5 R1: thiếu state = Chưa đo (null) → không rót, không
+      // bịa 40 ml nguồn / nửa dung tích đích.
+      const sourceAvailMl = knownLiquidMl(draggedInst.instanceState);
       const targetCapMl =
         targetArch === 'overflow-can'
           ? 210
           : targetAsset?.scientificProperties.capacity?.value ?? 100;
-      const targetCurBaseMl =
-        targetInst?.instanceState.baseLiquidLevelMl ??
-        targetInst?.instanceState.liquidLevelMl ??
-        targetCapMl * 0.5;
+      const targetCurBaseMl = targetInst
+        ? knownLiquidMl(targetInst.instanceState)
+        : null;
       const defaultPourAmt =
-        targetArch === 'overflow-can' && targetCurBaseMl < 210
+        targetArch === 'overflow-can' &&
+        targetCurBaseMl !== null &&
+        targetCurBaseMl < 210
           ? Math.min(50, 210 - targetCurBaseMl)
           : 20;
       const pourAmountMl =
-        slot === 'pour-liquid'
-          ? Math.max(
-              0,
-              Math.min(defaultPourAmt, sourceAvailMl, targetCapMl - targetCurBaseMl),
-            )
+        slot === 'pour-liquid' &&
+        sourceAvailMl !== null &&
+        targetCurBaseMl !== null
+          ? planLiquidTransfer({
+              sourceMl: sourceAvailMl,
+              targetMl: targetCurBaseMl,
+              targetCapacityMl: targetCapMl,
+              requestedMl: defaultPourAmt,
+              mouthOverTarget: true,
+            }).pouredMl
           : 0;
 
       // Calculate automatic water dispensing when docking a vessel with the Water Dispenser ('dispenser-outlet')
@@ -3588,16 +3946,18 @@ export default function App() {
         vesselPeerArch === 'overflow-can'
           ? 210
           : vesselPeerAsset?.scientificProperties.capacity?.value ?? 100;
-      const vesselPeerCurBaseMl =
-        vesselPeer?.instanceState.baseLiquidLevelMl ??
-        vesselPeer?.instanceState.liquidLevelMl ??
-        vesselPeerCapMl * 0.5;
-      const dispenserAvailMl =
-        dispenserPeer?.instanceState.liquidLevelMl ?? 850;
+      const vesselPeerCurBaseMl = vesselPeer
+        ? knownLiquidMl(vesselPeer.instanceState)
+        : null;
+      const dispenserAvailMl = dispenserPeer
+        ? (knownLiquidMl(dispenserPeer.instanceState) ?? 0)
+        : 0;
       const desiredAutoDispenseMl =
-        vesselPeerArch === 'overflow-can' && vesselPeerCurBaseMl < 210
-          ? Math.max(0, 210 - vesselPeerCurBaseMl)
-          : Math.max(0, Math.min(25, vesselPeerCapMl - vesselPeerCurBaseMl));
+        vesselPeerCurBaseMl === null
+          ? 0
+          : vesselPeerArch === 'overflow-can' && vesselPeerCurBaseMl < 210
+            ? Math.max(0, 210 - vesselPeerCurBaseMl)
+            : Math.max(0, Math.min(25, vesselPeerCapMl - vesselPeerCurBaseMl));
       const autoDispenseMl =
         slot === 'dispenser-outlet'
           ? Math.max(0, Math.min(desiredAutoDispenseMl, dispenserAvailMl))
@@ -3814,9 +4174,10 @@ export default function App() {
             };
           }
           if (inst.instanceId === vesselPeer.instanceId) {
-            const nextVesselMl = Number(
-              (vesselPeerCurBaseMl + autoDispenseMl).toFixed(1),
-            );
+            const nextVesselMl =
+              vesselPeerCurBaseMl === null
+                ? inst.instanceState.baseLiquidLevelMl
+                : Number((vesselPeerCurBaseMl + autoDispenseMl).toFixed(1));
             const dispRotY = dispenserPeer.transform.rotationRad[1] ?? 0;
             const dispPos = isDraggingDispenser
               ? effectiveFinalPosM
@@ -3871,12 +4232,9 @@ export default function App() {
         }
 
         if (inst.instanceId === draggedInstanceId) {
-          const curBaseMl =
-            inst.instanceState.baseLiquidLevelMl ??
-            inst.instanceState.liquidLevelMl ??
-            40;
+          const curBaseMl = knownLiquidMl(inst.instanceState);
           const nextLiquidMl =
-            slot === 'pour-liquid'
+            slot === 'pour-liquid' && curBaseMl !== null
               ? Math.max(0, curBaseMl - pourAmountMl)
               : inst.instanceState.liquidLevelMl;
           return {
@@ -3915,7 +4273,7 @@ export default function App() {
 
         // Pouring target vessel receives water (updates its baseLiquidLevelMl)
         if (slot === 'pour-liquid' && inst.instanceId === targetInstanceId) {
-          const nextMl = Number((targetCurBaseMl + pourAmountMl).toFixed(1));
+          const nextMl = Number(((targetCurBaseMl ?? 0) + pourAmountMl).toFixed(1));
           return {
             ...inst,
             ...(targetWasOnShelf && targetBenchOrigin
@@ -3946,7 +4304,7 @@ export default function App() {
           draggedArch !== 'thermometer' &&
           draggedInst.instanceState.attachedToInstanceId !== targetInstanceId
         ) {
-          const canCurLevelMl = inst.instanceState.liquidLevelMl ?? 210;
+          const canCurLevelMl = knownLiquidMl(inst.instanceState) ?? 0;
           const actualSpillMl = Math.max(
             0,
             Number((canCurLevelMl + specimenVolumeCm3 - 210).toFixed(1)),
@@ -3982,15 +4340,12 @@ export default function App() {
           draggedInst.instanceState.attachedToInstanceId !== targetInstanceId
         ) {
           const ovfPos = targetBenchOrigin ?? targetInst.transform.positionM;
-          const canCurLevelMl = targetInst.instanceState.liquidLevelMl ?? 210;
+          const canCurLevelMl = knownLiquidMl(targetInst.instanceState) ?? 0;
           const actualSpillMl = Math.max(
             0,
             Number((canCurLevelMl + specimenVolumeCm3 - 210).toFixed(1)),
           );
-          const curBeakerBase =
-            inst.instanceState.baseLiquidLevelMl ??
-            inst.instanceState.liquidLevelMl ??
-            40;
+          const curBeakerBase = knownLiquidMl(inst.instanceState) ?? 0;
           const nextBeakerMl = Number(
             (curBeakerBase + actualSpillMl).toFixed(1),
           );
@@ -4269,7 +4624,7 @@ export default function App() {
         );
       } else if (slot === 'dispenser-outlet' && dispenserPeer && vesselPeer) {
         const newVesselMl = Number(
-          (vesselPeerCurBaseMl + autoDispenseMl).toFixed(1),
+          ((vesselPeerCurBaseMl ?? 0) + autoDispenseMl).toFixed(1),
         );
         if (vesselPeerArch === 'graduated-cylinder') {
           setInitialVolumeCm3(newVesselMl);
@@ -4314,7 +4669,7 @@ export default function App() {
           );
           const newTargetMl =
             updatedTarget?.instanceState.liquidLevelMl ??
-            targetCurBaseMl + pourAmountMl;
+            (targetCurBaseMl ?? 0) + pourAmountMl;
           if (targetArch === 'graduated-cylinder') {
             setInitialVolumeCm3(Number(newTargetMl.toFixed(1)));
           }
@@ -5626,7 +5981,7 @@ export default function App() {
             ? 50
             : arch === 'overflow-can'
               ? 210
-              : Math.min(cap, (inst.instanceState.liquidLevelMl ?? 40) + 25);
+              : Math.min(cap, (knownLiquidMl(inst.instanceState) ?? 0) + 25);
         setScene((prev) => {
           const draft = prev.instances.map((item) =>
             item.instanceId === inst.instanceId
@@ -6343,78 +6698,10 @@ export default function App() {
       }
 
       if (action === 'funnel-extract' && inst) {
-        const curMl = inst.instanceState.liquidLevelMl ?? 125;
-        const extracted = Math.min(30, Math.max(0, curMl - 20));
-        const nextMl = Number((curMl - extracted).toFixed(1));
-        setScene((prev) => ({
-          ...prev,
-          sceneRevision: prev.sceneRevision + 1,
-          instances: prev.instances.map((item) => {
-            if (item.instanceId === inst.instanceId) {
-              return {
-                ...item,
-                instanceState: {
-                  ...item.instanceState,
-                  liquidLevelMl: nextMl,
-                  baseLiquidLevelMl: nextMl,
-                  isValveOpen: extracted > 0,
-                },
-              };
-            }
-            if (beaker && item.instanceId === beaker.instanceId && extracted > 0) {
-              const bMl = (item.instanceState.liquidLevelMl ?? 40) + extracted;
-              const nextBeakerPos: [number, number, number] =
-                item.instanceState.attachmentSlot === 'balance-pan'
-                  ? item.transform.positionM
-                  : [
-                      Number(inst.transform.positionM[0].toFixed(3)),
-                      0,
-                      Number(inst.transform.positionM[2].toFixed(3)),
-                    ];
-              return {
-                ...item,
-                transform: {
-                  ...item.transform,
-                  positionM: nextBeakerPos,
-                },
-                instanceState: {
-                  ...item.instanceState,
-                  liquidLevelMl: bMl,
-                  baseLiquidLevelMl: bMl,
-                },
-              };
-            }
-            return item;
-          }),
-        }));
-        if (extracted > 0) {
-          const funnelId = inst.instanceId;
-          window.setTimeout(() => {
-            setScene((prev) => ({
-              ...prev,
-              instances: prev.instances.map((item) =>
-                item.instanceId === funnelId
-                  ? {
-                      ...item,
-                      instanceState: {
-                        ...item.instanceState,
-                        isValveOpen: false,
-                      },
-                    }
-                  : item,
-              ),
-            }));
-          }, 1250);
-        }
-        labSoundEngine.play('funnel-valve', {
-          fillRatio: Math.min(1, nextMl / 150),
-        });
-        notify(
-          extracted > 0
-            ? `Đã mở khóa Phễu chiết tách ${extracted.toFixed(0)} ml lớp chất lỏng dưới sang Cốc thủy tinh.`
-            : 'Đã chiết hết lớp chất lỏng phía dưới trong Phễu chiết.',
-          'success',
-        );
+        // Iron Man Ngày 3: quick-action, inspector và tay cùng một
+        // transition van (handleValveToggle) — khóa chuẩn isValveOpen,
+        // chuyển thể tích bảo toàn có guard, không đường riêng.
+        handleValveToggleRef.current?.(inst.instanceId);
         return;
       }
 
@@ -6541,6 +6828,215 @@ export default function App() {
     ],
   );
 
+
+  // Iron Man Ngày 3 (21/12/2026) — transition van boolean THỐNG NHẤT:
+  // tay (dwell/tap), inspector switch và quick-action funnel-extract
+  // đều vào đây. Mở van = chuyển thể tích thật qua planValveTransfer
+  // (bảo toàn ml, đích đầy/nguồn cạn thì guard chặn, không hiện dòng
+  // chảy bịa); đóng van = ngừng. Khóa chuẩn duy nhất isValveOpen cho
+  // profile/inspector/evaluateOutputs/3D/App. Van tự đóng sau khi
+  // chuyển xong như hành vi cũ (1,25 s phễu / 1,1 s bình cấp nước) —
+  // trạng thái mở chỉ tồn tại khi đang có dòng chảy thật.
+  const handleValveToggle = useCallback(
+    (instanceId: string) => {
+      const inst = scene.instances.find((i) => i.instanceId === instanceId);
+      if (!inst) return;
+      const arch = assetsMap.get(inst.assetId)?.geometry.proceduralArchetype;
+      const state = inst.instanceState as Record<string, unknown>;
+      const closeValve = () => {
+        setScene((prev) => ({
+          ...prev,
+          instances: prev.instances.map((item) =>
+            item.instanceId === instanceId
+              ? { ...item, instanceState: { ...item.instanceState, isValveOpen: false } }
+              : item,
+          ),
+        }));
+      };
+      if (resolveValveOpen(state)) {
+        closeValve();
+        return;
+      }
+      if (arch === 'separatory-funnel') {
+        const beaker = scene.instances.find(
+          (i) =>
+            i.visible &&
+            assetsMap.get(i.assetId)?.geometry.proceduralArchetype === 'beaker-250',
+        );
+        if (!beaker) {
+          notify('Đặt cốc thủy tinh dưới phễu chiết trước khi mở khóa xả.', 'warning');
+          return;
+        }
+        // P1-1 (kiểm định 21/12): guard giữ đúng lớp dầu theo profile
+        // (60 ml dưới + 60 ml dầu trên, một nguồn sự thật trong
+        // valveTransition) — không còn reserve 20 ml / nguồn bịa
+        // 125 ml xả cả lớp dầu. Cốc thiếu số đo thì không mở van.
+        const beakerMl =
+          beaker.instanceState.baseLiquidLevelMl ??
+          beaker.instanceState.liquidLevelMl;
+        if (beakerMl === undefined) {
+          notify('Cốc hứng chưa có số đo thể tích — chưa mở khóa chiết.', 'warning');
+          return;
+        }
+        const beakerCapMl =
+          assetsMap.get(beaker.assetId)?.scientificProperties.capacity?.value ?? 250;
+        const plan = planSeparatoryFunnelTransfer({
+          state: state,
+          targetMl: beakerMl,
+          targetCapacityMl: beakerCapMl,
+          requestedMl: 30,
+        });
+        if (!plan.valveOpen) {
+          notify(
+            plan.blockedReason === 'target-full'
+              ? 'Cốc hứng đã đầy — không mở khóa chiết thêm.'
+              : plan.blockedReason === 'invalid-input'
+                ? 'Phễu chiết chưa có số đo hai lớp chất lỏng — chưa mở khóa.'
+                : 'Đã chiết hết lớp chất lỏng phía dưới, lớp dầu được giữ lại trong Phễu chiết.',
+            'warning',
+          );
+          return;
+        }
+        setScene((prev) => ({
+          ...prev,
+          sceneRevision: prev.sceneRevision + 1,
+          instances: prev.instances.map((item) => {
+            if (item.instanceId === instanceId) {
+              return {
+                ...item,
+                instanceState: {
+                  ...item.instanceState,
+                  liquidLevelMl: plan.nextSourceMl,
+                  baseLiquidLevelMl: plan.nextSourceMl,
+                  lowerLiquidRemainingMl: plan.nextLowerMl,
+                  upperLayerVolumeMl: plan.upperMl,
+                  isValveOpen: true,
+                },
+              };
+            }
+            if (item.instanceId === beaker.instanceId) {
+              const nextBeakerPos: [number, number, number] =
+                item.instanceState.attachmentSlot === 'balance-pan'
+                  ? item.transform.positionM
+                  : [
+                      Number(inst.transform.positionM[0].toFixed(3)),
+                      0,
+                      Number(inst.transform.positionM[2].toFixed(3)),
+                    ];
+              return {
+                ...item,
+                transform: { ...item.transform, positionM: nextBeakerPos },
+                instanceState: {
+                  ...item.instanceState,
+                  liquidLevelMl: plan.nextTargetMl,
+                  baseLiquidLevelMl: plan.nextTargetMl,
+                },
+              };
+            }
+            return item;
+          }),
+        }));
+        window.setTimeout(closeValve, 1250);
+        labSoundEngine.play('funnel-valve', {
+          fillRatio: Math.min(1, plan.nextSourceMl / 150),
+        });
+        notify(
+          `Đã mở khóa Phễu chiết tách ${plan.transferredMl.toFixed(0)} ml lớp chất lỏng dưới sang Cốc thủy tinh.`,
+          'success',
+        );
+        return;
+      }
+      if (arch === 'water-dispenser') {
+        // Vật hứng: cốc đang dock dưới vòi của đúng bình này; không có
+        // vật hứng thì không mở van xả xuống bàn (không bịa dòng chảy).
+        const vessel = scene.instances.find(
+          (i) =>
+            i.visible &&
+            i.instanceState.attachedToInstanceId === instanceId &&
+            i.instanceState.attachmentSlot === 'dispenser-outlet',
+        );
+        if (!vessel) {
+          notify('Đặt cốc/bình dưới vòi Bình cấp nước trước khi mở van xả.', 'warning');
+          return;
+        }
+        const sourceMl = knownLiquidMl(inst.instanceState) ?? 0;
+        const vesselMl =
+          vessel.instanceState.baseLiquidLevelMl ??
+          vessel.instanceState.liquidLevelMl ??
+          0;
+        const vesselCapMl =
+          assetsMap.get(vessel.assetId)?.scientificProperties.capacity?.value ?? 250;
+        const plan = planValveTransfer({
+          sourceMl,
+          targetMl: vesselMl,
+          targetCapacityMl: vesselCapMl,
+          requestedMl: 50,
+        });
+        if (!plan.valveOpen) {
+          notify(
+            plan.blockedReason === 'target-full'
+              ? 'Vật hứng đã đầy — không mở van xả thêm.'
+              : 'Bình cấp nước đã cạn! Hãy nhấn "Đổ đầy 1L" để tiếp thêm nước cất.',
+            'warning',
+          );
+          return;
+        }
+        setScene((prev) => ({
+          ...prev,
+          sceneRevision: prev.sceneRevision + 1,
+          instances: reconcileCumulativeLabMeasurements(
+            prev.instances.map((item) => {
+              if (item.instanceId === instanceId) {
+                return {
+                  ...item,
+                  instanceState: {
+                    ...item.instanceState,
+                    liquidLevelMl: plan.nextSourceMl,
+                    baseLiquidLevelMl: plan.nextSourceMl,
+                    isValveOpen: true,
+                  },
+                };
+              }
+              if (item.instanceId === vessel.instanceId) {
+                return {
+                  ...item,
+                  instanceState: {
+                    ...item.instanceState,
+                    liquidLevelMl: plan.nextTargetMl,
+                    baseLiquidLevelMl: plan.nextTargetMl,
+                  },
+                };
+              }
+              return item;
+            }),
+          ),
+        }));
+        window.setTimeout(closeValve, 1100);
+        labSoundEngine.play('water-pour', {
+          fillRatio: Math.min(1, plan.nextTargetMl / Math.max(10, vesselCapMl)),
+          intensity: 1,
+        });
+        notify(
+          `Đã mở van xả +${plan.transferredMl.toFixed(1)} ml nước vào vật hứng (mực nước: ${plan.nextTargetMl.toFixed(1)} ml).`,
+          'success',
+        );
+      }
+    },
+    [scene.instances, assetsMap, notify, reconcileCumulativeLabMeasurements],
+  );
+  handleValveToggleRef.current = handleValveToggle;
+
+  // Inspector switch van phát CustomEvent để đi qua cùng transition
+  // (DeviceControlInspector không ghi thẳng isValveOpen nữa).
+  useEffect(() => {
+    const onValveToggle = (e: Event) => {
+      const d = (e as CustomEvent<{ instanceId?: string }>).detail;
+      if (typeof d?.instanceId === 'string') handleValveToggle(d.instanceId);
+    };
+    window.addEventListener('openlab:valve-toggle', onValveToggle);
+    return () => window.removeEventListener('openlab:valve-toggle', onValveToggle);
+  }, [handleValveToggle]);
+
   // Volumetric Water Dispenser Valve Handler (Mở van lấy nước chính xác theo số ml nhập vào)
   const handleDispenseWaterVolume = useCallback(
     (
@@ -6583,10 +7079,7 @@ export default function App() {
         targetArch === 'overflow-can'
           ? 210
           : targetAsset?.scientificProperties.capacity?.value ?? 100;
-      const curBaseMl =
-        targetInst.instanceState.baseLiquidLevelMl ??
-        targetInst.instanceState.liquidLevelMl ??
-        maxCap * 0.5;
+      const curBaseMl = knownLiquidMl(targetInst.instanceState);
 
       const dispenserInst = scene.instances.find(
         (i) =>
@@ -6594,29 +7087,46 @@ export default function App() {
           assetsMap.get(i.assetId)?.geometry.proceduralArchetype ===
             'water-dispenser',
       );
-      const availDispenserMl =
-        dispenserInst?.instanceState.liquidLevelMl ?? 850;
+      const availDispenserMl = dispenserInst
+        ? (knownLiquidMl(dispenserInst.instanceState) ?? 0)
+        : 0;
 
-      const desiredBaseMl =
-        mode === 'set'
-          ? Math.max(0, Math.min(maxCap, volumeMl))
-          : Math.max(0, Math.min(maxCap, curBaseMl + volumeMl));
-      const deltaAddedMl = Math.max(0, desiredBaseMl - curBaseMl);
-
-      if (mode === 'add' && availDispenserMl <= 0.5) {
+      // P1-2 (kiểm định 21/12): mode 'add' đi qua cùng transition bảo
+      // toàn planValveTransfer — chỉ khi chuyển > 0 ml mới bật cờ
+      // isValveOpen/tiếng rót; đích đầy hoặc nguồn cạn thì guard chặn,
+      // không hiện dòng chảy "+0,0 ml". Mode 'set' là chỉnh chuẩn của
+      // giáo viên: không chạm bình cấp, không hiện dòng chảy van.
+      if (mode === 'add' && !dispenserInst) {
+        notify('Chưa có Bình cấp nước trên bàn — không mở van xả.', 'warning');
+        return;
+      }
+      if (mode === 'add' && curBaseMl === null) {
+        // Ngày 5 R1: mực đích chưa đo thì không xả van bịa số.
+        notify('Mực nước vật hứng chưa đo — không mở van xả.', 'warning');
+        return;
+      }
+      const plan =
+        mode === 'add'
+          ? planValveTransfer({
+              sourceMl: availDispenserMl,
+              targetMl: curBaseMl ?? 0,
+              targetCapacityMl: maxCap,
+              requestedMl: volumeMl,
+            })
+          : null;
+      if (plan && !plan.valveOpen) {
         notify(
-          'Bình cấp nước đã cạn! Hãy nhấn "Đổ đầy 1L" để tiếp thêm nước cất.',
+          plan.blockedReason === 'target-full'
+            ? 'Vật hứng đã đầy — không mở van xả thêm.'
+            : 'Bình cấp nước đã cạn! Hãy nhấn "Đổ đầy 1L" để tiếp thêm nước cất.',
           'warning',
         );
         return;
       }
-
-      const actualAddedMl =
-        mode === 'add' ? Math.min(deltaAddedMl, availDispenserMl) : 0;
-      const finalBaseMl =
-        mode === 'add'
-          ? Number((curBaseMl + actualAddedMl).toFixed(1))
-          : Number(desiredBaseMl.toFixed(1));
+      const actualAddedMl = plan ? plan.transferredMl : 0;
+      const finalBaseMl = plan
+        ? plan.nextTargetMl
+        : Number(Math.max(0, Math.min(maxCap, volumeMl)).toFixed(1));
 
       if (targetArch === 'graduated-cylinder') {
         setInitialVolumeCm3(finalBaseMl);
@@ -6624,18 +7134,14 @@ export default function App() {
 
       setScene((prev) => {
         const draft = prev.instances.map((inst) => {
-          if (dispenserInst && inst.instanceId === dispenserInst.instanceId) {
-            const nextDispMl = Math.max(
-              0,
-              Number((availDispenserMl - actualAddedMl).toFixed(1)),
-            );
+          if (plan && dispenserInst && inst.instanceId === dispenserInst.instanceId) {
             return {
               ...inst,
               instanceState: {
                 ...inst.instanceState,
-                baseLiquidLevelMl: nextDispMl,
-                liquidLevelMl: nextDispMl,
-                isValveOpen: true,
+                baseLiquidLevelMl: plan.nextSourceMl,
+                liquidLevelMl: plan.nextSourceMl,
+                isValveOpen: plan.valveOpen,
               },
             };
           }
@@ -6691,8 +7197,9 @@ export default function App() {
         };
       });
 
-      // Tự động đóng van 3D sau khi xả xong (1.1 giây)
-      if (dispenserInst) {
+      // Tự động đóng van 3D sau khi xả xong (1.1 giây) — chỉ khi có
+      // dòng chảy thật (plan chuyển > 0 ml).
+      if (plan && dispenserInst) {
         window.setTimeout(() => {
           setScene((prev) => ({
             ...prev,
@@ -6711,10 +7218,12 @@ export default function App() {
         }, 1100);
       }
 
-      labSoundEngine.play('water-pour', {
-        fillRatio: Math.min(1, finalBaseMl / Math.max(10, maxCap)),
-        intensity: 1,
-      });
+      if (plan) {
+        labSoundEngine.play('water-pour', {
+          fillRatio: Math.min(1, finalBaseMl / Math.max(10, maxCap)),
+          intensity: 1,
+        });
+      }
 
       notify(
         mode === 'add'
@@ -6751,10 +7260,25 @@ export default function App() {
       const dstAsset = dstInst ? assetsMap.get(dstInst.assetId) : null;
       const dstArch = dstAsset?.geometry.proceduralArchetype;
 
-      const cleanSrcMl = Number(Math.max(0, nextSourceMl).toFixed(1));
+      // Ngày 5 R4: không tin số caller — kiểm bảo toàn với state
+      // hiện tại, thiếu state/sai bảo toàn/vượt dung tích = từ chối.
+      const dstCapMl =
+        dstArch === 'overflow-can'
+          ? 210
+          : dstAsset?.scientificProperties.capacity?.value ?? 100;
+      const verified = verifyContinuousPourCommit({
+        currentSourceMl: srcInst ? knownLiquidMl(srcInst.instanceState) : null,
+        currentTargetMl: dstInst ? knownLiquidMl(dstInst.instanceState) : null,
+        targetCapacityMl: dstCapMl,
+        nextSourceMl,
+        nextTargetMl,
+        pouredMl,
+      });
+      if (!verified) return;
+      const cleanSrcMl = Number(verified.nextSourceMl.toFixed(1));
       const cleanDstMl =
-        nextTargetMl !== null
-          ? Number(Math.max(0, nextTargetMl).toFixed(1))
+        verified.nextTargetMl !== null
+          ? Number(verified.nextTargetMl.toFixed(1))
           : null;
 
       if (dstArch === 'graduated-cylinder' && cleanDstMl !== null) {
@@ -6820,6 +7344,100 @@ export default function App() {
     [scene.instances, assetsMap, reconcileCumulativeLabMeasurements, notify],
   );
   handleQuickLabActionRef.current = handleQuickLabAction;
+
+  // Iron Man Ngày 5 parity phím (sửa P1-3 kiểm định 21/12):
+  // R = rót 20 ml từ vật chứa đang chọn CHỈ khi mỏ rót (mép vật
+  // hướng về đích) trên miệng đích như tay/gizmo; ngoài miệng đích
+  // thì tràn thật trừ nguồn + hiện vũng, đích đầy cũng tràn — ba
+  // đường một hành vi. K = lượt khuấy phím ghi trường riêng
+  // keyboardStirSweeps (guard WF-10 không đọc, không bịa lượt tay)
+  // và chỉ khi vật chứa có mực đã biết > 0.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'r' && key !== 'k') return;
+      const sel = scene.instances.find((i) => i.instanceId === selectedInstanceId);
+      if (!sel) return;
+      const selAsset = assetsMap.get(sel.assetId);
+      const selArch = selAsset?.geometry.proceduralArchetype;
+      if (!isLiquidVesselArchetype(selArch)) return;
+      if (key === 'k') {
+        const levelMl = knownLiquidMl(sel.instanceState);
+        if (levelMl === null || levelMl <= 0) return;
+        setScene((prev) => ({
+          ...prev,
+          sceneRevision: prev.sceneRevision + 1,
+          instances: prev.instances.map((inst) =>
+            inst.instanceId === sel.instanceId
+              ? { ...inst, instanceState: { ...inst.instanceState, keyboardStirSweeps: (inst.instanceState.keyboardStirSweeps ?? 0) + 1 } }
+              : inst,
+          ),
+        }));
+        return;
+      }
+      const dst = scene.instances
+        .filter((i) => i.instanceId !== sel.instanceId && i.visible && i.instanceState.attachmentSlot !== 'shelf' && isLiquidVesselArchetype(assetsMap.get(i.assetId)?.geometry.proceduralArchetype))
+        .sort((a, b) => Math.hypot(a.transform.positionM[0] - sel.transform.positionM[0], a.transform.positionM[2] - sel.transform.positionM[2]) - Math.hypot(b.transform.positionM[0] - sel.transform.positionM[0], b.transform.positionM[2] - sel.transform.positionM[2]))[0];
+      const selW = selAsset?.geometry.boundingBoxM.width ?? 0.08;
+      const selH = selAsset?.geometry.boundingBoxM.height ?? 0.14;
+      let mouthOver = false;
+      let lipXM = sel.transform.positionM[0] + selW * 0.46;
+      let lipZM = sel.transform.positionM[2];
+      if (dst) {
+        const dx = dst.transform.positionM[0] - sel.transform.positionM[0];
+        const dz = dst.transform.positionM[2] - sel.transform.positionM[2];
+        const dist = Math.hypot(dx, dz) || 1;
+        lipXM = sel.transform.positionM[0] + (dx / dist) * selW * 0.46;
+        lipZM = sel.transform.positionM[2] + (dz / dist) * selW * 0.46;
+        const dstAsset0 = assetsMap.get(dst.assetId);
+        mouthOver = mouthOverReceiverM({
+          lipXM,
+          lipZM,
+          receiverXM: dst.transform.positionM[0],
+          receiverZM: dst.transform.positionM[2],
+          receiverMouthRadiusM: Math.min(
+            dstAsset0?.geometry.boundingBoxM.width ?? 0.08,
+            dstAsset0?.geometry.boundingBoxM.depth ?? 0.08,
+          ) * 0.4,
+        });
+      }
+      const dstAsset = dst ? assetsMap.get(dst.assetId) : null;
+      const dstCap = dstAsset?.geometry.proceduralArchetype === 'overflow-can' ? 210 : dstAsset?.scientificProperties.capacity?.value ?? 100;
+      const plan = planLiquidTransfer({
+        sourceMl: knownLiquidMl(sel.instanceState),
+        targetMl: dst ? knownLiquidMl(dst.instanceState) : null,
+        targetCapacityMl: dstCap,
+        requestedMl: 20,
+        mouthOverTarget: mouthOver,
+      });
+      if (plan.pouredMl + plan.spilledMl <= 0) return;
+      if (plan.spilledMl > 0) {
+        window.dispatchEvent(
+          new CustomEvent('openlab:hand-pour-spill', {
+            detail: {
+              lipXM,
+              lipZM,
+              lipYM: sel.transform.positionM[1] + selH * 0.92,
+              tiltDeg: 45,
+              spilledMl: plan.spilledMl,
+            },
+          }),
+        );
+      }
+      setScene((prev) => {
+        const updated = prev.instances.map((inst) => {
+          if (inst.instanceId === sel.instanceId) return { ...inst, instanceState: { ...inst.instanceState, baseLiquidLevelMl: Number(plan.nextSourceMl.toFixed(2)), liquidLevelMl: Number(plan.nextSourceMl.toFixed(2)) } };
+          if (mouthOver && dst && inst.instanceId === dst.instanceId && plan.nextTargetMl !== null) return { ...inst, instanceState: { ...inst.instanceState, baseLiquidLevelMl: Number(plan.nextTargetMl.toFixed(2)), liquidLevelMl: Number(plan.nextTargetMl.toFixed(2)) } };
+          return inst;
+        });
+        return { ...prev, sceneRevision: prev.sceneRevision + 1, instances: reconcileCumulativeLabMeasurements(updated) };
+      });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [scene.instances, selectedInstanceId, assetsMap, reconcileCumulativeLabMeasurements]);
 
   // Vòng 61 (tap-3D): châm lửa đi đường đèn — App nghe sự kiện nút tay của
   // chính mình. Lý do không gọi trực tiếp trong applyHandSessionEffects
@@ -6919,6 +7537,7 @@ export default function App() {
       instances: reconcileCumulativeLabMeasurements(prev.instances),
     }));
   }, [reconcileCumulativeLabMeasurements]);
+  handleUpdateCircuitWiresRef.current = handleUpdateCircuitWires;
 
   const handleToggleInstanceVisibility = useCallback((instanceId: string) => {
     setScene((prev) => ({
@@ -7819,6 +8438,8 @@ export default function App() {
                       onUpdateInstanceState={handleUpdateInstanceState}
                       onHandButtonAnchors={setHandButtonAnchors}
                       onHandSliderAnchors={setHandSliderAnchors}
+                      onHandTerminalAnchors={setHandTerminalAnchors}
+                      onHandValveAnchors={setHandValveAnchors}
                       handWorkflowAssetIds={requiredExperimentAssetIdsSet}
                       circuitWires={scene.circuitWires ?? []}
                       onUpdateCircuitWires={handleUpdateCircuitWires}
@@ -8072,6 +8693,8 @@ export default function App() {
               onUpdateInstanceState={handleUpdateInstanceState}
               onHandButtonAnchors={setHandButtonAnchors}
               onHandSliderAnchors={setHandSliderAnchors}
+                      onHandTerminalAnchors={setHandTerminalAnchors}
+                      onHandValveAnchors={setHandValveAnchors}
               handWorkflowAssetIds={requiredExperimentAssetIdsSet}
               circuitWires={scene.circuitWires ?? []}
               onUpdateCircuitWires={handleUpdateCircuitWires}

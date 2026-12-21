@@ -1,4 +1,5 @@
 import { DeviceControlProfile } from './DeviceControlProfile';
+import { SEPARATORY_FUNNEL_LAYERS_ML } from '../domain/valveTransition';
 
 /**
  * BỘ ĐẶC TẢ ĐIỀU KHIỂN CHI TIẾT 36 THIẾT BỊ OPENLAB 3D (ĐẦY ĐỦ 100%)
@@ -242,8 +243,16 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
     safetyRules: ['GHĐ: 100 ml. ĐCNN: 1 ml. Đọc tại điểm võng sâu nhất của mặt khum nước.'],
     testCases: [{ id: 'TC-CYL-01', name: 'Displacement test', expected: 'V1 = 50 ml, thả vật 24 ml -> V2 = 74 ml' }],
     evaluateOutputs: (state) => {
-      const v1 = state.liquidLevelMl ?? 50;
+      // P0 21/12: thiếu state = Chưa đo, không bịa 50 ml.
+      const v1 = state.baseLiquidLevelMl ?? state.liquidLevelMl ?? null;
       const vSolid = state.submergedSolidVolumeMl ?? 0;
+      if (v1 === null) {
+        return {
+          totalReadingMl: 'Chưa đo',
+          displacedVolumeMl: Number(vSolid.toFixed(1)),
+          fsmState: 'UNKNOWN',
+        };
+      }
       const total = v1 + vSolid;
       return {
         totalReadingMl: Number(total.toFixed(1)),
@@ -317,7 +326,8 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
     safetyRules: ['Cốc chịu nhiệt tối đa 500°C. Đun nóng bắt buộc phải có lưới thép amiăng.'],
     testCases: [{ id: 'TC-BKR-01', name: 'Volume mass check', expected: '150 ml nước = 150.0 g' }],
     evaluateOutputs: (state) => {
-      const v = state.liquidLevelMl ?? 150;
+      // P0 21/12: thiếu state = Chưa đo, không bịa 150 ml.
+      const v = state.baseLiquidLevelMl ?? state.liquidLevelMl ?? null;
       // Vòng 74 (§1.1, sửa C-2): đọc nhiệt độ solver live trong
       // instanceState.temperatureC — không còn trường riêng
       // trường nhiệt độ riêng do slider ghi giả.
@@ -327,8 +337,8 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
       else if (t >= 60) thermal = 'Nóng ấm (Bốc hơi nhẹ)';
       else if (t < 20) thermal = 'Lạnh';
       return {
-        liquidVolumeMl: v,
-        waterMassG: Number((v * 1.0).toFixed(1)),
+        liquidVolumeMl: v === null ? 'Chưa đo' : v,
+        waterMassG: v === null ? 'Chưa đo' : Number((v * 1.0).toFixed(1)),
         currentTempC: Number((state.temperatureC ?? 25).toFixed(1)),
         thermalStateVi: thermal,
       };
@@ -2133,15 +2143,20 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
     group: 'G04/G05',
     curriculumLessonVi: 'KHTN 6 · Bài 12: Tách chất bằng phương pháp chiết và lọc',
     technicalStandardVi: 'Thông tư 38/2021/TT-BGDĐT · Borosilicate 3.3 · Quả lê 250 ml · Khóa PTFE chống rò rỉ',
+    // Iron Man Ngày 3 (21/12/2026): MỘT khóa chuẩn isValveOpen cho
+    // profile + inspector + evaluateOutputs + 3D + App (trước đây
+    // profile ghi isStopcockOpen không ai đọc — inspector ON không
+    // xả giọt nào mà outputs báo xả hết). Save cũ migrate ở App
+    // (domain/valveTransition.migrateValveState).
     initialState: {
-      lowerLiquidRemainingMl: 60.0,
-      upperLayerVolumeMl: 60.0,
-      isStopcockOpen: false,
+      lowerLiquidRemainingMl: SEPARATORY_FUNNEL_LAYERS_ML.lowerMl,
+      upperLayerVolumeMl: SEPARATORY_FUNNEL_LAYERS_ML.upperMl,
+      isValveOpen: false,
     },
     stateSchema: {
       lowerLiquidRemainingMl: 'number',
       upperLayerVolumeMl: 'number',
-      isStopcockOpen: 'boolean',
+      isValveOpen: 'boolean',
     },
     transitions: [],
     parts: [
@@ -2151,7 +2166,7 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
         nameVi: 'Khóa vặn xả chiết PTFE',
         role: 'Mở khóa để xả lớp chất lỏng nặng hơn phía dưới',
         controlType: 'switch',
-        stateKey: 'isStopcockOpen',
+        stateKey: 'isValveOpen',
         defaultValue: false,
         helpId: 'help-sep-valve',
         help: {
@@ -2178,12 +2193,19 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
     ],
     safetyRules: ['Khi chiết phải mở nắp trên đỉnh phễu chiết để thông khí quyển.'],
     testCases: [{ id: 'TC-SEP-01', name: 'Separation test', expected: 'Mở khóa xả hết 60 ml nước, dầu ăn giữ nguyên' }],
+    // Ngày 3: outputs đọc đúng thể tích thật còn lại (transition App
+    // ghi lowerLiquidRemainingMl khi chuyển), không suy "mở = về 0".
     evaluateOutputs: (state) => {
-      const open = state.isStopcockOpen ?? false;
-      const lower = open ? 0 : state.lowerLiquidRemainingMl ?? 60;
+      const open = state.isValveOpen ?? false;
+      const lower =
+        state.lowerLiquidRemainingMl ?? SEPARATORY_FUNNEL_LAYERS_ML.lowerMl;
       return {
         lowerLayerRemainingMl: lower,
-        separationStatusVi: open ? '🟢 Đang xả lớp nước đáy (Tách chiết thành công)' : '🟡 Phân lớp hoàn chỉnh: Dầu ở trên, Nước ở dưới',
+        separationStatusVi: open
+          ? '🟢 Đang xả lớp nước đáy qua khóa chiết'
+          : lower > 0
+            ? '🟡 Phân lớp hoàn chỉnh: Dầu ở trên, Nước ở dưới'
+            : '🟢 Đã xả hết lớp nước đáy, lớp dầu được giữ lại',
       };
     },
   },
@@ -2790,7 +2812,15 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
       { id: 'TC-HYD-01', name: 'Equi-height proof', expected: 'Tại V=75ml, h1=h2=h3=85.0mm đồng phẳng' },
     ],
     evaluateOutputs: (state) => {
-      const ml = state.liquidLevelMl ?? 75;
+      const ml = state.baseLiquidLevelMl ?? state.liquidLevelMl ?? null;
+      if (ml === null) {
+        return {
+          heightH1Mm: 'Chưa đo',
+          heightH2Mm: 'Chưa đo',
+          heightH3Mm: 'Chưa đo',
+          fsmState: 'UNKNOWN',
+        };
+      }
       const h = Number(((ml / 150) * 140).toFixed(1));
       return {
         heightH1Mm: h,

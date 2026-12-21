@@ -1376,6 +1376,15 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
             return { isPassed: false, reasonVi: 'Chưa đong đủ 90 ml nước cất ở bước 2', reasonKey: 'guard.wf10.s3b', reasonParams: {}, hintVi: 'Quay lại bước 2: đong nước tới 90 ml' };
           }
           const str = instances.find((i) => i.assetId === 'OL3D-EQP-STR-0001');
+          // Ngày 5 R6: hai đường khuấy ghi hai trường riêng — máy
+          // khuấy từ stirTimeS ≥ 10 s HOẶC khuấy que tay
+          // handStirSweeps ≥ 20 lượt ≥180° (10 vòng trọn, ngưỡng đề
+          // xuất chờ đo lớp thật) trên cốc chứa dung dịch.
+          const handSweeps = Math.max(
+            0,
+            ...instances.map((i) => i.instanceState.handStirSweeps ?? 0),
+          );
+          if (handSweeps >= 20) return { isPassed: true, reasonVi: `Đã khuấy que ${handSweeps} lượt nửa vòng (đo được); C% = 10,0/(10,0+90,0) × 100% = 10,0% (tính từ khối lượng đã cân và thể tích đã đong — việc tan hoàn toàn chưa có cảm biến xác nhận)`, reasonKey: 'guard.wf10.s3e', reasonParams: { p0: handSweeps } };
           if (!str) return { isPassed: false, reasonVi: 'Chưa đặt máy khuấy từ lên bàn', reasonKey: 'guard.wf10.s3c', reasonParams: {}, hintVi: 'Đặt máy khuấy từ lên bàn, đặt cốc lên máy rồi bật khuấy' };
           const t = str.instanceState.stirTimeS;
           if (typeof t !== 'number' || t < 10) return { isPassed: false, reasonVi: `Mới khuấy được ${formatViNumberTrimmed(typeof t === 'number' ? t : 0, 1)} s, chưa đủ 10 s`, reasonKey: 'guard.wf10.s3d', reasonParams: { p0: typeof t === 'number' ? t : 0 }, hintVi: 'Bật máy khuấy từ (tốc độ > 0) và để cốc trên máy khuấy ít nhất 10 giây' };

@@ -369,8 +369,17 @@ export const STRINGS_VI = {
     // mỗi lần thử" khi xòe 2 tay phóng to trong lúc đang cầm vật — đúng chữ
     // chuẩn hội đồng (không gộp câu xem bên trong vật của cử chỉ exploded V67).
     handHoldingNoZoom: 'Đang cầm vật nên chưa phóng to được — buông vật ra rồi xòe 2 tay để phóng to',
+    // Iron Man Ngày 6: kính lúp 2 chụm + cổng ánh sáng (chỉ cảnh báo).
+    handMagnifier: 'Kính lúp ×{p0} — khép 2 tay lại hoặc buông để thoát',
+    handLightTooDark: 'Hơi tối — bật thêm đèn hoặc quay mặt về nguồn sáng để tay rõ hơn',
+    handLightTooBright: 'Sáng chói — tránh để đèn/cửa sổ chiếu thẳng vào camera',
+    handLightLowContrast: 'Ngược sáng — đổi chỗ để ánh sáng chiếu vào tay, không chiếu sau lưng',
+    handLightLowConfidence: 'Camera chưa thấy tay rõ — kiểm tra ánh sáng và đưa tay vào khung',
     // Vòng 61 (tap-3D): chụm vào không khí gần nút mà không trúng — báo 1 lần.
     handTapMiss: 'Chưa tới nút — đưa tay lại gần nút hơn rồi chụm',
+    // Iron Man Ngày 3: buông dây giữa hai cọc sát nhau — không đoán.
+    handKnobClutch: 'Buông ra rồi chụm lại để vặn tiếp',
+    handWireAmbiguous: 'Hai cọc quá sát nhau — đưa tay gần đúng cọc muốn nối rồi buông',
     // Vòng 73 (kệ #19): double-tap lấy đồ xuống bàn + kệ đầy.
     shelfDropDone: 'Đã lấy ‘{name}’ xuống bàn',
     shelfDropCrowded: 'Bàn chật — dọn chỗ trống rồi gõ 2 lần lại',
@@ -790,6 +799,21 @@ export const STRINGS_VI = {
       'Xoay khung nhìn 2 tay — chẩn đoán\nP: {p} (max lần này {pmax}) · Trạng thái: {state}\nThanh P: {pbar} (|P|/0,30)\nCổng 2 tay: {gate} · median: {median} ms · chậm ×{slowfactor}\nHồ sơ tay P₀: {p0} · valid: {valid}\nKhóa: {lock} · Chặn: {block}\nIntent: {intent} · Confirm: {confirm} · Dừng hẳn >60ms: {kill} · Khung chậm >50ms: {slow}',
     // Vòng 62 (§2.2): bộ đếm chuột can thiệp cho M8 (HUD ?perf=1).
     mouse: 'Chuột: {count} lần can thiệp ({workflow})',
+    // Iron Man 21/12 (Ngày 1): log baseline tay tại máy (HUD ?perf=1).
+    baselineTitle: 'Baseline tay: camera {minutes} phút · thấy tay {present} phút',
+    baselineGrab: 'Cầm: {success}/{attempts} ({rate}) · lần đầu {firstRate} ({first}/{approaches} đợt)',
+    baselineTap: 'Tap thật: {success}/{attempts} ({rate}) · bấm dwell riêng {dwell}',
+    baselineRelease: 'Buông: {releases} · dock {docked} · không dock {undocked} · nhanh {quick} · mất dấu {lost}',
+    baselineFalse: 'Kích hoạt nhầm: đánh dấu {marked} ({markedPerMin}/phút) · nghi nhầm {suspected} ({suspectedPerMin}/phút)',
+    baselineLost: 'Mất tay: {episodes} đợt ({perMin}/phút) · tổng {seconds} s',
+    baselineLatency: 'Trễ panel→vật: p50 {p50} ms · p95 {p95} ms · max {max} ms ({samples} mẫu)',
+    baselineJitter: 'Jitter giữ yên (điểm đã lọc): RMS {rms} mm ({samples} mẫu giữ yên)',
+    baselineMarkFalse: 'Đánh dấu kích hoạt nhầm',
+    baselineReset: 'Đặt lại baseline',
+    baselineCopy: 'Sao chép JSON',
+    baselineCopied: 'Đã sao chép',
+    baselineDownloadJson: 'Tải JSON',
+    baselineDownloadCsv: 'Tải CSV',
   },
   scene: {
     line: '{name} — {zone}, x = {x} cm, z = {z} cm, cao {y} cm{locked}',
@@ -1597,6 +1621,7 @@ export const STRINGS_VI = {
       pourTooLow: '⚠️ Bình rót đang thấp hơn miệng {name} (~{cm} cm) — Hãy thả ra và kéo mũi tên hướng lên (▲) để nâng cao trước khi rót!',
       spilling: '💧 Đang nghiêng đổ nước ra ngoài bàn ({deg}°) — Đã tràn: {spilled} ml | Còn lại: {left} ml [Bảo toàn thể tích: 100%]',
       vesselEmpty: 'Bình đã hết nước (0 ml) — Thả chuột để bình tự động trở về thẳng đứng',
+      liquidUnknown: '{name}: mực nước chưa đo — không rót khi chưa có số đo',
       tiltAngle: '↻ Góc nghiêng: {deg}° (Nước dâng sát miệng ở ~{pour}°) — Nghiêng thêm để nước chảy ra',
       tapFill: 'Đặt vào khay hứng vòi Bình cấp nước (Mở van lấy +{add} ml → {total} / {cap} ml)',
       tapFull: 'Đặt dưới vòi Bình cấp nước ({name} đã đầy {cap} ml)',

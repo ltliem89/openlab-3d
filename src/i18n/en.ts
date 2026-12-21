@@ -363,8 +363,17 @@ export const STRINGS_EN = {
     // one-time-per-attempt hint when spreading both hands to zoom while
     // holding an object — exact council wording (no exploded-view clause).
     handHoldingNoZoom: 'You are holding an object so you cannot zoom yet — release it, then spread both hands to zoom',
+    // Iron Man Day 6: two-pinch magnifier + light gate (warning only).
+    handMagnifier: 'Magnifier ×{p0} — bring both hands together or release to exit',
+    handLightTooDark: 'A bit dark — add light or face a light source so your hand is clearer',
+    handLightTooBright: 'Too bright — keep lamps/windows from shining straight into the camera',
+    handLightLowContrast: 'Backlit — move so light falls on your hand, not behind you',
+    handLightLowConfidence: 'Camera cannot see your hand clearly — check the light and bring your hand into frame',
     // Vòng 61 (tap-3D): pinched the air near a button without hitting it — notify once.
     handTapMiss: 'Not quite on the button — move your hand closer to the button, then pinch',
+    // Iron Man Day 3: wire dropped between two close terminals — no guessing.
+    handKnobClutch: 'Release and pinch again to keep twisting',
+    handWireAmbiguous: 'Two terminals are too close — move your hand nearer the exact terminal, then release',
     // Round 73 (shelf #19): double-tap fetch to bench + shelf full.
     shelfDropDone: 'Took ‘{name}’ down to the bench',
     shelfDropCrowded: 'The bench is crowded — clear some space, then double-tap again',
@@ -784,6 +793,21 @@ export const STRINGS_EN = {
       'Two-hand view rotation — diagnostics\nP: {p} (max this time {pmax}) · State: {state}\nP bar: {pbar} (|P|/0.30)\nTwo-hand gate: {gate} · median: {median} ms · slow ×{slowfactor}\nHand profile P₀: {p0} · valid: {valid}\nLock: {lock} · Blocked: {block}\nIntent: {intent} · Confirm: {confirm} · Full stop >60ms: {kill} · Slow frames >50ms: {slow}',
     // Vòng 62 (§2.2): mouse-intervention counter for M8 (HUD ?perf=1).
     mouse: 'Mouse: {count} interventions ({workflow})',
+    // Iron Man 21/12 (Day 1): on-device hand baseline log (HUD ?perf=1).
+    baselineTitle: 'Hand baseline: camera {minutes} min · hand seen {present} min',
+    baselineGrab: 'Grab: {success}/{attempts} ({rate}) · first try {firstRate} ({first}/{approaches} approaches)',
+    baselineTap: 'Real tap: {success}/{attempts} ({rate}) · dwell presses (separate) {dwell}',
+    baselineRelease: 'Release: {releases} · docked {docked} · undocked {undocked} · quick {quick} · tracking-lost {lost}',
+    baselineFalse: 'False activation: marked {marked} ({markedPerMin}/min) · suspected {suspected} ({suspectedPerMin}/min)',
+    baselineLost: 'Hand lost: {episodes} episodes ({perMin}/min) · total {seconds} s',
+    baselineLatency: 'Panel→object latency: p50 {p50} ms · p95 {p95} ms · max {max} ms ({samples} samples)',
+    baselineJitter: 'Still-hand jitter (filtered point): RMS {rms} mm ({samples} still samples)',
+    baselineMarkFalse: 'Mark false activation',
+    baselineReset: 'Reset baseline',
+    baselineCopy: 'Copy JSON',
+    baselineCopied: 'Copied',
+    baselineDownloadJson: 'Download JSON',
+    baselineDownloadCsv: 'Download CSV',
   },
   scene: {
     line: '{name} — {zone}, x = {x} cm, z = {z} cm, height {y} cm{locked}',
@@ -1593,6 +1617,7 @@ export const STRINGS_EN = {
       pourTooLow: '⚠️ The pouring vessel is lower than the rim of {name} (~{cm} cm) — release and drag the up arrow (▲) to raise it before pouring!',
       spilling: '💧 Tilting water out onto the bench ({deg}°) — spilled: {spilled} ml | left: {left} ml [volume conserved: 100%]',
       vesselEmpty: 'The vessel is empty (0 ml) — release the mouse so it returns upright automatically',
+      liquidUnknown: '{name}: liquid level not measured yet — no pouring without a reading',
       tiltAngle: '↻ Tilt angle: {deg}° (water reaches the rim at ~{pour}°) — tilt further for water to flow out',
       tapFill: 'Place in the tray under the water supply tap (open the valve to take +{add} ml → {total} / {cap} ml)',
       tapFull: 'Place under the water supply tap ({name} is already full at {cap} ml)',
