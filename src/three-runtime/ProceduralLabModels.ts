@@ -9,6 +9,9 @@ import { ChemicalSolutionSolver } from '../scientific-solvers/ChemicalSolutionSo
 // Vòng 5 (B): giá trị mặc định cho tham số g của buildProceduralEquipmentGroup.
 import { STANDARD_GRAVITY_MPS2 } from './LabEnvironmentEngine';
 import { getProceduralBuilder } from './proceduralBuilderRegistry';
+// Tồn dư P1 kiểm định lại rót/khuấy 21/12: thiếu state mực = không vẽ
+// mặt thoáng bịa (nửa bình/210/850/75), nhất quán badge "—/Chưa đo".
+import { displayLiquidMl } from '../hand-tracking/handPourStir';
 
 /**
  * OPENLAB 3D — PROCEDURAL MULTI-PART PBR EQUIPMENT GENERATOR
@@ -8754,17 +8757,30 @@ export function applyInstanceStateToObject3D(
         arch === 'overflow-can'
           ? 210
           : asset.scientificProperties.capacity?.value ?? 100;
-      const defaultMl =
-        arch === 'overflow-can'
-          ? 210
-          : arch === 'water-dispenser'
-            ? 850
-            : maxCap * 0.5;
-      const rawLevelMl = instance.instanceState.liquidLevelMl ?? defaultMl;
+      // Thiếu state = Chưa đo: ẩn mặt thoáng, không vẽ nửa bình/210/
+      // 850 bịa. Phễu chiết không có liquidLevelMl — mực thật là tổng
+      // hai lớp lower+upper khi state lớp có mặt.
+      const funnelLayersMl =
+        arch === 'separatory-funnel' &&
+        (typeof instance.instanceState.lowerLiquidRemainingMl === 'number' ||
+          typeof instance.instanceState.upperLayerVolumeMl === 'number')
+          ? (Number.isFinite(instance.instanceState.lowerLiquidRemainingMl)
+              ? Math.max(0, instance.instanceState.lowerLiquidRemainingMl as number)
+              : 0) +
+            (Number.isFinite(instance.instanceState.upperLayerVolumeMl)
+              ? Math.max(0, instance.instanceState.upperLayerVolumeMl as number)
+              : 0)
+          : null;
+      const rawLevelMl =
+        displayLiquidMl(instance.instanceState) ?? funnelLayersMl;
       const clampedLevelMl =
-        arch === 'overflow-can' ? Math.min(210, rawLevelMl) : rawLevelMl;
+        rawLevelMl === null
+          ? null
+          : arch === 'overflow-can'
+            ? Math.min(210, rawLevelMl)
+            : rawLevelMl;
 
-      if (clampedLevelMl <= 0.2) {
+      if (clampedLevelMl === null || clampedLevelMl <= 0.2) {
         liquidGroup.visible = false;
       } else {
         liquidGroup.visible = true;
@@ -8815,8 +8831,11 @@ export function applyInstanceStateToObject3D(
     }
 
     if (arch === 'water-dispenser') {
-      const curVolMl = instance.instanceState.liquidLevelMl ?? 850;
-      const displayed = curVolMl.toFixed(1);
+      const curVolMl = instance.instanceState.liquidLevelMl;
+      const displayed =
+        typeof curVolMl === 'number' && Number.isFinite(curVolMl)
+          ? curVolMl.toFixed(1)
+          : '---';
       const lcdNode = instanceRoot.getObjectByName('scale_display') as THREE.Mesh | undefined;
       if (lcdNode && lcdNode.material instanceof THREE.MeshBasicMaterial) {
         if (lcdNode.userData.lastText !== displayed) {
@@ -9391,11 +9410,14 @@ export function applyInstanceStateToObject3D(
 
   // 14. Communicating vessels 3-branch: level columns
   if (arch === 'communicating-vessels-3way') {
-    const ml = instance.instanceState.liquidLevelMl ?? 75;
-    const scaleY = THREE.MathUtils.clamp(ml / 150, 0.1, 1.8);
+    // Thiếu state = Chưa đo: ẩn cột nước, không vẽ mực 75 ml bịa.
+    const ml = displayLiquidMl(instance.instanceState);
     const liqGrp = instanceRoot.getObjectByName('liquid_surface');
     if (liqGrp) {
-      liqGrp.scale.set(1, scaleY, 1);
+      liqGrp.visible = ml !== null && ml > 0.2;
+      if (ml !== null) {
+        liqGrp.scale.set(1, THREE.MathUtils.clamp(ml / 150, 0.1, 1.8), 1);
+      }
     }
   }
 

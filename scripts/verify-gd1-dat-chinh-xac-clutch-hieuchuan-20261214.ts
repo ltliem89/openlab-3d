@@ -216,7 +216,7 @@ console.log('--- §2 Clutch: vào mép dưới, đóng băng, cầm tiếp khôn
   const intent = new HandIntentMachine();
   const pt = P(0, 0.1, 0.1);
   intent.update({ hasHand: true, pose: 'other', pinchRatio: 0.2, grabPinch: true, point: pt, nowMs: 1000 });
-  const grab = intent.update({ hasHand: true, pose: 'other', pinchRatio: 0.2, grabPinch: true, point: pt, nowMs: 1200 });
+  const grab = intent.update({ hasHand: true, pose: 'other', pinchRatio: 0.2, grabPinch: true, point: pt, nowMs: 1250 }); // giữ cầm 220 ms (21/12)
   check('chuẩn bị: intent grab', grab.emits.some((e) => e.type === 'grab'));
   let emits = 0;
   for (let t = 1300; t <= 3000; t += 100) {
@@ -314,9 +314,9 @@ console.log('--- §4 Hiệu chuẩn cá nhân: suy ngưỡng, trần cứng, ses
     brightnessSamples: [0.5, 0.52],
     jitterNorm: 0.003,
   }, '2026-12-14T00:00:00.000Z')!;
-  check('tay thường: pinchOn 0,30 / off 0,45 / force 0,32 / giữ 150ms',
+  check('tay thường: pinchOn 0,30 / off 0,45 / force 0,32 / giữ 220ms',
     close(normal.pinchOn, 0.3, 0.011) && close(normal.pinchOff, 0.45, 0.011) &&
-      close(normal.forceRelease, normal.pinchOn + 0.02) && normal.holdMs === 150,
+      close(normal.forceRelease, normal.pinchOn + 0.02) && normal.holdMs === 220,
     JSON.stringify(normal));
   const weak = deriveHandPersonalCalibration({
     openRatios: [0.75], pinchMinRatios: [0.25, 0.26, 0.24],
@@ -329,8 +329,8 @@ console.log('--- §4 Hiệu chuẩn cá nhân: suy ngưỡng, trần cứng, ses
     openRatios: [0.85], pinchMinRatios: [0.02, 0.03, 0.02],
     handSizeRatios: [0.22], brightnessSamples: [0.15], jitterNorm: 0.01,
   }, '2026-12-14T00:00:00.000Z')!;
-  check('chụm rất sâu + sáng yếu + jitter: pinchOn sàn 0,22, giữ > 150ms trong trần 250',
-    close(strong.pinchOn, 0.22) && strong.holdMs > 150 && strong.holdMs <= 250,
+  check('chụm rất sâu + sáng yếu + jitter: pinchOn sàn 0,22, giữ > 220ms trong trần 250',
+    close(strong.pinchOn, 0.22) && strong.holdMs > 220 && strong.holdMs <= 250,
     JSON.stringify(strong));
   check('thiếu mẫu chụm → null (không bịa ngưỡng)',
     deriveHandPersonalCalibration({
@@ -411,16 +411,22 @@ console.log('--- §4 Hiệu chuẩn cá nhân: suy ngưỡng, trần cứng, ses
     if (o.emits.some((e) => e.type === 'release')) released = true;
   }
   check('force-release cá nhân 0,40: ratio 0,41 bền → buông', released);
-  // Tap trần 150: giữ 120 ms buông → tap; giữ 200 ms buông → không tap/grab.
+  // Tap theo giữ hiệu chuẩn (21/12): cửa sổ [80, holdMs) — giữ 120/200 ms
+  // buông → tap; giữ 260 ms (quá hold 250, khung buông mới thấy) → không.
   const tapIntent = new HandIntentMachine();
   tapIntent.update({ hasHand: true, pose: 'other', pinchRatio: 0.2, grabPinch: true, point: pt, nowMs: 1000, calibration: calib });
   const tap = tapIntent.update({ hasHand: true, pose: 'other', pinchRatio: 0.8, grabPinch: false, point: pt, nowMs: 1120, calibration: calib });
   check('tap 120ms (giữ hiệu chuẩn 250) → tap', tap.emits.some((e) => e.type === 'tap'));
   const deadIntent = new HandIntentMachine();
   deadIntent.update({ hasHand: true, pose: 'other', pinchRatio: 0.2, grabPinch: true, point: pt, nowMs: 1000, calibration: calib });
-  const dead = deadIntent.update({ hasHand: true, pose: 'other', pinchRatio: 0.8, grabPinch: false, point: pt, nowMs: 1200, calibration: calib });
-  check('chụm 200ms (quá trần tap 150, chưa đủ giữ 250) → không tap/grab',
-    dead.emits.length === 0);
+  const tap200 = deadIntent.update({ hasHand: true, pose: 'other', pinchRatio: 0.8, grabPinch: false, point: pt, nowMs: 1200, calibration: calib });
+  check('chụm 200ms (trong cửa sổ tap [80,250)) → tap',
+    tap200.emits.some((e) => e.type === 'tap'));
+  const deadIntent2 = new HandIntentMachine();
+  deadIntent2.update({ hasHand: true, pose: 'other', pinchRatio: 0.2, grabPinch: true, point: pt, nowMs: 1000, calibration: calib });
+  const dead = deadIntent2.update({ hasHand: true, pose: 'other', pinchRatio: 0.8, grabPinch: false, point: pt, nowMs: 1260, calibration: calib });
+  check('chụm 260ms (quá giữ hiệu chuẩn 250) → không tap',
+    !dead.emits.some((e) => e.type === 'tap'));
   // isGrabPinch với landmark ratio 0,35.
   const lm: Landmark[] = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5, z: 0 }));
   lm[0] = { x: 0.5, y: 0.7, z: 0 };

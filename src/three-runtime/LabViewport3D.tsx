@@ -36,6 +36,17 @@ import { registerPhotogateBuilders } from './photogateModels';
 registerPhotogateBuilders();
 import { htmlEquipmentModuleRegistry } from './HtmlEquipmentModuleRegistry';
 import { updateHandPerfStats, updatePerfRenderStats } from './perfStats';
+// Iron Man 21/12 (Ngày 1): mẫu trễ panel→vật cho log baseline (p95).
+import { recordHandBaselineLatency } from '../hand-tracking/handBaseline';
+// Iron Man Ngày 2 (21/12): dự đoán bù trễ CHỈ cho điểm hiển thị tay ảo
+// (displayPoint riêng) — guard/cầm-buông/rơi/snap/vật cầm giữ điểm đã
+// lọc gốc. Rollback: localStorage 'openlab:hand-smoothing' = 'off'.
+import {
+  HandDisplayPredictor,
+  handSmoothingEnabled,
+  HAND_SMOOTHING_GRABBING_MAX_OFFSET_M,
+  HAND_SMOOTHING_MAX_OFFSET_M,
+} from '../hand-tracking/handDisplaySmoothing';
 // Vòng 9 (1): clamp bàn theo MÉP bbox — nguồn duy nhất cho giới hạn bàn.
 import {
   clampToBench,
@@ -118,7 +129,16 @@ import {
   HAND_BUTTON_SYNAPSE_EDGES,
   buildHandButtonAnchors,
   buildHandSliderAnchors,
+  buildHandTerminalAnchors,
+  buildHandValveAnchors,
 } from '../hand-tracking/handButtonAnchors';
+import type {
+  HandTerminalAnchor,
+  HandValveAnchor,
+  HandWireHover,
+} from '../hand-tracking/handWiring';
+// Ngày 5: mực nước đã biết (thiếu = Chưa đo) + miệng-trên-miệng.
+import { knownLiquidMl, mouthOverReceiverM } from '../hand-tracking/handPourStir';
 // GĐ1 14/12/2026 (làn C): lớp ý định thí điểm WF-08/01/12 — module
 // thuần, viewport nuôi pilot 10 Hz + vẽ highlight/ghost (chỉ hỗ trợ,
 // không hành động; ghost không đổi quỹ đạo rơi).
@@ -729,9 +749,9 @@ function computeLiveEquipmentReadout(
     };
   }
   if (arch === 'water-dispenser') {
-    const ml = inst.instanceState.liquidLevelMl ?? 850;
+    const ml = knownLiquidMl(inst.instanceState);
     return {
-      readoutBadge: `${formatLocalizedNumber(ml, 0, lang)} / 1000 ml`,
+      readoutBadge: ml === null ? '— / 1000 ml' : `${formatLocalizedNumber(ml, 0, lang)} / 1000 ml`,
       isDigitalScale: true,
       interactionHint: translate(lang, 'vp.r.dispenserHint'),
     };
@@ -747,28 +767,36 @@ function computeLiveEquipmentReadout(
       arch === 'overflow-can'
         ? 210
         : asset.scientificProperties.capacity?.value ?? 100;
+    // P0 kiểm định rót/khuấy 21/12: thiếu state hiện "—" (Chưa
+    // đo), không hiện nửa dung tích/210 ml bịa như số đo thật;
+    // đọc cả baseLiquidLevelMl khi liquidLevelMl chưa ghi.
     const ml =
       inst.instanceState.liquidLevelMl ??
-      (arch === 'overflow-can' ? 210 : cap * 0.5);
+      inst.instanceState.baseLiquidLevelMl ??
+      null;
     const overflowMl = inst.instanceState.overflowingVolumeMl ?? 0;
     // Vòng 6 (C): badge "± U95" chỉ cho ống đong 100 ml (TT38: ĐCNN 1 ml,
     // sai số 0,5 ml) — cốc/bình tràn/bình tam giác/phễu giữ nguyên.
     const cylUnc =
-      arch === 'graduated-cylinder'
+      arch === 'graduated-cylinder' && ml !== null
         ? pilotUncertainty(asset.assetId, ml)
         : null;
     return {
       readoutBadge:
-        arch === 'overflow-can'
-          ? overflowMl > 0.05
-            ? translate(lang, 'vp.r.overflowBadge', { cap: formatLocalizedNumber(210, 1, lang), v: formatLocalizedNumber(overflowMl, 1, lang) })
-            : `${formatLocalizedNumber(Math.min(210, ml), 1, lang)} / ${formatLocalizedNumber(210, 1, lang)} ml`
-          : cylUnc
-            ? formatMeasurementWithUncertainty(
-                { value: ml, unit: 'ml', uncertainty: cylUnc.rawU95, status: 'verified' },
-                cylUnc.leastCount,
-              )
-            : `${formatLocalizedNumber(ml, 1, lang)} ml`,
+        ml === null
+          ? arch === 'overflow-can'
+            ? `— / ${formatLocalizedNumber(210, 1, lang)} ml`
+            : '— ml'
+          : arch === 'overflow-can'
+            ? overflowMl > 0.05
+              ? translate(lang, 'vp.r.overflowBadge', { cap: formatLocalizedNumber(210, 1, lang), v: formatLocalizedNumber(overflowMl, 1, lang) })
+              : `${formatLocalizedNumber(Math.min(210, ml), 1, lang)} / ${formatLocalizedNumber(210, 1, lang)} ml`
+            : cylUnc
+              ? formatMeasurementWithUncertainty(
+                  { value: ml, unit: 'ml', uncertainty: cylUnc.rawU95, status: 'verified' },
+                  cylUnc.leastCount,
+                )
+              : `${formatLocalizedNumber(ml, 1, lang)} ml`,
       isDigitalScale: arch === 'overflow-can' && overflowMl > 0.05,
       interactionHint:
         arch === 'separatory-funnel'
@@ -806,9 +834,15 @@ function computeLiveEquipmentReadout(
     };
   }
   if (arch === 'communicating-vessels-3way') {
-    const ml = inst.instanceState.liquidLevelMl ?? 75;
+    const ml =
+      inst.instanceState.liquidLevelMl ??
+      inst.instanceState.baseLiquidLevelMl ??
+      null;
     return {
-      readoutBadge: `${formatLocalizedNumber(ml, 0, lang)} ml (h₁ = h₂ = h₃)`,
+      readoutBadge:
+        ml === null
+          ? '— ml (h₁ = h₂ = h₃)'
+          : `${formatLocalizedNumber(ml, 0, lang)} ml (h₁ = h₂ = h₃)`,
       isDigitalScale: true,
       interactionHint: translate(lang, 'vp.r.vesselsHint'),
     };
@@ -1131,6 +1165,10 @@ interface LabViewport3DProps {
   onHandButtonAnchors?: (anchors: HandButtonAnchor[]) => void;
   /** GĐ1 P1-1 14/12/2026: neo tay cầm slider (cùng nhịp sync neo nút). */
   onHandSliderAnchors?: (anchors: HandSliderAnchor[]) => void;
+  /** Iron Man Ngày 3: neo cọc nối dây (bảng terminal + circuitWires). */
+  onHandTerminalAnchors?: (anchors: HandTerminalAnchor[]) => void;
+  /** Iron Man Ngày 3: neo van boolean (mesh khóa/vòi thật). */
+  onHandValveAnchors?: (anchors: HandValveAnchor[]) => void;
   /** Vòng 60 (highlight ứng cử): tập assetId workflow của bài đang mở —
    *  App truyền cùng tập ctx.workflowAssetIds của reducer tay để vòng ứng
    *  cử dùng đúng luật tieBreak của findNearestHandTarget (ĐK-3). */
@@ -2607,6 +2645,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
   onUpdateInstanceState,
   onHandButtonAnchors,
   onHandSliderAnchors,
+  onHandTerminalAnchors,
+  onHandValveAnchors,
   handWorkflowAssetIds,
   circuitWires = [],
   onUpdateCircuitWires,
@@ -2665,6 +2705,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
   // (tay đang cầm vật — có thể là tay 2 khi thứ tự cầm đảo nhau).
   const handCursorRef = useRef<{
     point: BenchPoint | null;
+    /** Ngày 2: điểm HIỂN THỊ tay ảo (đã lọc + dự đoán bù trễ có trần).
+     *  Chỉ poseHandAvatar đọc trường này; mọi đường logic đọc `point`. */
+    displayPoint: BenchPoint | null;
     grabbing: boolean;
     /** Vòng 46: tay đang chụm (kể cả chụm trượt) — tô cam nhạt, khác cam đặc khi cầm được. */
     pinching: boolean;
@@ -2673,6 +2716,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     spreadScale: number;
     lastSeenMs: number;
     point2: BenchPoint | null;
+    /** Ngày 2: điểm hiển thị tay ảo 2 (như displayPoint). */
+    displayPoint2: BenchPoint | null;
     grabbing2: boolean;
     /** Vòng 46: tay 2 đang chụm (như pinching của tay 1). */
     pinching2: boolean;
@@ -2691,12 +2736,14 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     clutchActive: boolean;
   }>({
     point: null,
+    displayPoint: null,
     grabbing: false,
     pinching: false,
     landmarks: null,
     spreadScale: 1,
     lastSeenMs: 0,
     point2: null,
+    displayPoint2: null,
     grabbing2: false,
     pinching2: false,
     landmarks2: null,
@@ -2709,6 +2756,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     fineMode: false,
     clutchActive: false,
   });
+  // Ngày 2: bộ dự đoán điểm hiển thị từng tay (chỉ tay ảo, xem import).
+  const handDisplayPredictorRef = useRef(new HandDisplayPredictor());
+  const handDisplayPredictor2Ref = useRef(new HandDisplayPredictor());
   // GĐ4 (thắng 7): tia neural đang mờ vì tay cầm vật hay không (edge-triggered
   // để không chạm material mỗi khung — xem handleHandCursor).
   const handBeamDimRef = useRef(false);
@@ -2893,6 +2943,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     initialTargetMl: number;
     pouredTotalMl: number;
     spilledTotalMl: number;
+    /** P1-1 21/12: nguồn chưa đo mực — nghiêng không rót/tràn giả. */
+    sourceUnknown: boolean;
+    /** P1-2 21/12: sổ mực từng đích trong phiên (đổi đích quay lại
+     *  không đọc state cũ chưa kịp cập nhật). */
+    targetLedgerMl: Record<string, number>;
     lastTapElevateMs: number;
     lastObjectTapMs: number;
     lastTappedInstanceId: string | null;
@@ -2914,6 +2969,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     initialTargetMl: 0,
     pouredTotalMl: 0,
     spilledTotalMl: 0,
+    sourceUnknown: false,
+    targetLedgerMl: {},
     lastTapElevateMs: 0,
     lastObjectTapMs: 0,
     lastTappedInstanceId: null,
@@ -3037,10 +3094,34 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
   const onHandSliderAnchorsRef = useRef(onHandSliderAnchors);
   onHandSliderAnchorsRef.current = onHandSliderAnchors;
   const handSliderAnchorsRef = useRef<HandSliderAnchor[]>([]);
+  // Iron Man Ngày 3: neo cọc/van + trạng thái kéo dây/dwell van trực quan.
+  const onHandTerminalAnchorsRef = useRef(onHandTerminalAnchors);
+  onHandTerminalAnchorsRef.current = onHandTerminalAnchors;
+  const handTerminalAnchorsRef = useRef<HandTerminalAnchor[]>([]);
+  const onHandValveAnchorsRef = useRef(onHandValveAnchors);
+  onHandValveAnchorsRef.current = onHandValveAnchors;
+  const handValveAnchorsRef = useRef<HandValveAnchor[]>([]);
+  const handWireDragRef = useRef<{
+    source: { instanceId: string; terminalId: string; labelShortVi: string };
+    hover: HandWireHover | null;
+  } | null>(null);
+  const handValveDwellRef = useRef<{
+    valveId: string;
+    instanceId: string;
+    progress: number;
+  } | null>(null);
+  const gd1WireRingRef = useRef<THREE.Mesh | null>(null);
   const handDwellRef = useRef<{
     buttonId: string;
     instanceId: string;
     progress: number;
+  } | null>(null);
+  // Iron Man Ngày 4: đang vặn núm cổ tay (vòng đầy quanh núm + nhãn
+  // clutch khi hết tầm cổ tay).
+  const handKnobRef = useRef<{
+    buttonId: string;
+    instanceId: string;
+    clutchNeeded: boolean;
   } | null>(null);
   const handSliderDragRef = useRef<{
     sliderId: string;
@@ -3169,11 +3250,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         targetArch === 'overflow-can'
           ? 210
           : targetAsset?.scientificProperties.capacity?.value ?? 100;
-      const curMl =
-        targetInst.instanceState.baseLiquidLevelMl ??
-        targetInst.instanceState.liquidLevelMl ??
-        maxCap * 0.5;
-      const dispCurMl = dispenserInst.instanceState.liquidLevelMl ?? 850;
+      // Ngày 5 R1: thiếu state = Chưa đo, không bịa nửa dung tích.
+      const curMl = knownLiquidMl(targetInst.instanceState);
+      if (curMl === null) return;
+      const dispCurMl = knownLiquidMl(dispenserInst.instanceState) ?? 0;
       const desiredMl =
         mode === 'set'
           ? Math.max(0, Math.min(maxCap, volumeMl))
@@ -3221,14 +3301,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         dstAsset?.geometry.proceduralArchetype === 'overflow-can'
           ? 210
           : dstAsset?.scientificProperties.capacity?.value ?? 100;
-      const srcCurMl =
-        srcInst.instanceState.baseLiquidLevelMl ??
-        srcInst.instanceState.liquidLevelMl ??
-        40;
-      const dstCurMl =
-        dstInst.instanceState.baseLiquidLevelMl ??
-        dstInst.instanceState.liquidLevelMl ??
-        dstCap * 0.5;
+      const srcCurMl = knownLiquidMl(srcInst.instanceState);
+      const dstCurMl = knownLiquidMl(dstInst.instanceState);
+      if (srcCurMl === null || dstCurMl === null) return;
       const maxBatch = targetArchetype === 'overflow-can' ? 50 : 20;
       const pourAmt = Math.max(0, Math.min(maxBatch, srcCurMl, dstCap - dstCurMl));
       // Nếu bình nguồn hết nước hoặc bình nhận đã đầy thì không nghiêng rót nước
@@ -5384,6 +5459,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       return m;
     };
     gd1SliderRingRef.current = mkGd1Ring(0x34d399, 0.95);
+    // Iron Man Ngày 3: vòng đích dây (xanh hợp lệ/đỏ cấm/vàng hòa).
+    gd1WireRingRef.current = mkGd1Ring(0x34d399, 0.95);
     gd1IntentRingRef.current = mkGd1Ring(0xc4b5fd, 0.9);
     gd1FineRingRef.current = mkGd1Ring(0x0284c7, 0.95);
     {
@@ -6750,16 +6827,24 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     Boolean(oMod?.moduleControls.canHoldLiquid);
                   if (!isReceiver) continue;
 
+                  // Ngày 5 R3: chỉ miệng rót trên miệng đích (bán
+                  // kính miệng + biên), bỏ tiêu chí tâm hai bình —
+                  // nghiêng quay lưng không còn rót trúng.
                   const distFromLip = Math.hypot(
                     _lipWorldPos.x - otherObj.position.x,
                     _lipWorldPos.z - otherObj.position.z,
                   );
-                  const distFromCenter = Math.hypot(
-                    tcObj.position.x - otherObj.position.x,
-                    tcObj.position.z - otherObj.position.z,
-                  );
-                  const effDist = Math.min(distFromLip, distFromCenter);
-                  if (effDist < 0.165) {
+                  const effDist = distFromLip;
+                  if (
+                    mouthOverReceiverM({
+                      lipXM: _lipWorldPos.x,
+                      lipZM: _lipWorldPos.z,
+                      receiverXM: otherObj.position.x,
+                      receiverZM: otherObj.position.z,
+                      receiverMouthRadiusM:
+                        (otherAsset.geometry.boundingBoxM.width ?? 0.08) / 2,
+                    })
+                  ) {
                     const oHeight =
                       otherAsset.geometry.boundingBoxM.height ?? 0.14;
                     const rimWorldY = otherObj.position.y + oHeight * 0.92;
@@ -6789,13 +6874,25 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                   tcDrag.liveSourceMl - maxRetainedMl,
                 );
 
-                if (
+                if (tcDrag.sourceUnknown) {
+                  // P1-1 21/12: nguồn chưa đo mực — không báo
+                  // "bình rỗng" bịa, không rót/tràn giả.
+                  if (pouringStreamRef.current) {
+                    pouringStreamRef.current.visible = false;
+                  }
+                  setActiveDockHint(
+                    translate(langRef.current, 'vp.d.liquidUnknown', { name: tcAsset.name[langRef.current] }),
+                  );
+                } else if (
                   (hydro.isReachingLip || absTilt > pourThresholdRad) &&
                   tcDrag.liveSourceMl > 0.1
                 ) {
                   const excessRad = Math.max(0.02, absTilt - pourThresholdRad);
+                  // Ngày 5 R5: lưu lượng từ ~0 tại ngưỡng, tăng theo
+                  // góc vượt (48 ml/s/rad ≈ 40 ml/s tại +47°), không
+                  // sàn 16 ml/s.
                   const flowRateMlPerSec = Math.max(
-                    16 + excessRad * 48,
+                    excessRad * 48,
                     hydrostaticExcessMl * 3.8,
                   );
 
@@ -6810,14 +6907,45 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           : bestReceiver.asset.scientificProperties.capacity
                               ?.value ?? 100;
 
+                      // P1-1 21/12: đích chưa đo mực = không rót,
+                      // không tràn giả, nhãn Chưa đo (trước đây bịa
+                      // đích đầy rồi commit bị App từ chối toàn bộ).
+                      const knownDstMl =
+                        tcDrag.targetLedgerMl[bestReceiver.inst.instanceId] ??
+                        knownLiquidMl(bestReceiver.inst.instanceState);
+                      if (knownDstMl === null) {
+                        if (pouringStreamRef.current) {
+                          pouringStreamRef.current.visible = false;
+                        }
+                        setActiveDockHint(
+                          translate(langRef.current, 'vp.d.liquidUnknown', { name: bestReceiver.asset.name[langRef.current] }),
+                        );
+                      } else {
                       if (tcDrag.activeTargetId !== bestReceiver.inst.instanceId) {
+                        // P1-2 21/12: đổi bình nhận giữa phiên thì
+                        // commit đoạn đã rót vào bình cũ ngay (nước
+                        // đã nhìn thấy chảy vào không biến mất),
+                        // rồi mở đoạn mới từ sổ mực của đích mới.
+                        if (
+                          tcDrag.activeTargetId &&
+                          tcDrag.pouredTotalMl > 0.05 &&
+                          onContinuousPourRef.current &&
+                          tcDrag.instanceId
+                        ) {
+                          onContinuousPourRef.current(
+                            tcDrag.instanceId,
+                            tcDrag.activeTargetId,
+                            tcDrag.liveSourceMl,
+                            tcDrag.liveTargetMl,
+                            tcDrag.pouredTotalMl,
+                          );
+                          tcDrag.pouredTotalMl = 0;
+                          tcDrag.spilledTotalMl = 0;
+                          tcDrag.initialSourceMl = tcDrag.liveSourceMl;
+                        }
                         tcDrag.activeTargetId = bestReceiver.inst.instanceId;
-                        const initDstMl =
-                          bestReceiver.inst.instanceState.baseLiquidLevelMl ??
-                          bestReceiver.inst.instanceState.liquidLevelMl ??
-                          dstCap * 0.5;
-                        tcDrag.initialTargetMl = initDstMl;
-                        tcDrag.liveTargetMl = initDstMl;
+                        tcDrag.initialTargetMl = knownDstMl;
+                        tcDrag.liveTargetMl = knownDstMl;
                       }
 
                       const availRoom = Math.max(0, dstCap - tcDrag.liveTargetMl);
@@ -6836,6 +6964,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           dstCap,
                           tcDrag.liveTargetMl + dPour,
                         );
+                        tcDrag.targetLedgerMl[bestReceiver.inst.instanceId] =
+                          tcDrag.liveTargetMl;
                         tcDrag.pouredTotalMl += dPour;
 
                         // Update 3D hydrostatic liquid surface of source vessel in real time
@@ -6896,9 +7026,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             _lipWorldPos.z,
                           );
                           const targetPos = new THREE.Vector3(
-                            bestReceiver.obj.position.x,
+                            _lipWorldPos.x,
                             dstSurfaceWorldY,
-                            bestReceiver.obj.position.z,
+                            _lipWorldPos.z,
                           );
                           const isDrip = flowRateMlPerSec < 16;
                           renderGravitationalFluidStream({
@@ -6928,17 +7058,61 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           translate(langRef.current, 'vp.d.pouring', { name: bestReceiver.asset.name[langRef.current], poured: formatLocalizedNumber(tcDrag.pouredTotalMl, 1, langRef.current), src: formatLocalizedNumber(tcDrag.liveSourceMl, 0, langRef.current), dst: formatLocalizedNumber(tcDrag.liveTargetMl, 0, langRef.current), cap: formatLocalizedNumber(dstCap, 0, langRef.current) }),
                         );
                       } else {
+                        // Ngày 5 R2: đích đầy mà vẫn nghiêng qua
+                        // ngưỡng = tràn thật trừ nguồn, không giữ hộ.
+                        const dSpillFull = Math.min(
+                          tcDrag.liveSourceMl,
+                          flowRateMlPerSec * dt,
+                        );
+                        tcDrag.liveSourceMl = Math.max(0, tcDrag.liveSourceMl - dSpillFull);
+                        tcDrag.pouredTotalMl += dSpillFull;
+                        tcDrag.spilledTotalMl = (tcDrag.spilledTotalMl || 0) + dSpillFull;
                         if (pouringStreamRef.current) {
-                          pouringStreamRef.current.visible = false;
+                          renderGravitationalFluidStream({
+                            streamGrp: pouringStreamRef.current,
+                            spoutPos: _lipWorldPos.clone(),
+                            targetPos: new THREE.Vector3(_lipWorldPos.x + tiltDir * 0.035, BENCH_SURFACE_Y, _lipWorldPos.z),
+                            targetSurfaceY: BENCH_SURFACE_Y,
+                            now,
+                            flowRateMlPerSec,
+                            isDrippingOnly: flowRateMlPerSec < 16,
+                          });
+                        }
+                        const puddleFull = scene.getObjectByName('bench_spill_puddle') as THREE.Mesh | undefined;
+                        if (puddleFull) {
+                          puddleFull.visible = true;
+                          puddleFull.position.set(_lipWorldPos.x + tiltDir * 0.035, BENCH_SURFACE_Y + 0.0006, _lipWorldPos.z);
                         }
                         setActiveDockHint(
                           translate(langRef.current, 'vp.d.receiverFull', { name: bestReceiver.asset.name[langRef.current], cap: formatLocalizedNumber(dstCap, 0, langRef.current) }),
                         );
                       }
+                      }
                     } else {
-                      // Pouring vessel is inside the surrounding zone, but TOO LOW compared to receiving vessel's rim!
+                      // Ngày 5 R2: miệng thấp hơn vành đích mà nghiêng
+                      // qua ngưỡng = tràn xuống bàn trừ nguồn thật.
+                      const dSpillLow = Math.min(
+                        tcDrag.liveSourceMl,
+                        flowRateMlPerSec * dt,
+                      );
+                      tcDrag.liveSourceMl = Math.max(0, tcDrag.liveSourceMl - dSpillLow);
+                      tcDrag.pouredTotalMl += dSpillLow;
+                      tcDrag.spilledTotalMl = (tcDrag.spilledTotalMl || 0) + dSpillLow;
                       if (pouringStreamRef.current) {
-                        pouringStreamRef.current.visible = false;
+                        renderGravitationalFluidStream({
+                          streamGrp: pouringStreamRef.current,
+                          spoutPos: _lipWorldPos.clone(),
+                          targetPos: new THREE.Vector3(_lipWorldPos.x + tiltDir * 0.035, BENCH_SURFACE_Y, _lipWorldPos.z),
+                          targetSurfaceY: BENCH_SURFACE_Y,
+                          now,
+                          flowRateMlPerSec,
+                          isDrippingOnly: flowRateMlPerSec < 16,
+                        });
+                      }
+                      const puddleLow = scene.getObjectByName('bench_spill_puddle') as THREE.Mesh | undefined;
+                      if (puddleLow) {
+                        puddleLow.visible = true;
+                        puddleLow.position.set(_lipWorldPos.x + tiltDir * 0.035, BENCH_SURFACE_Y + 0.0006, _lipWorldPos.z);
                       }
                       const needLiftCm = Math.ceil(
                         (bestReceiver.rimWorldY - srcEffectiveSpoutWorldY) * 100,
@@ -7755,6 +7929,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             const latMs = performance.now() - hc.cursorReceivedAtMs;
             if (Number.isFinite(latMs) && latMs >= 0) {
               updateHandPerfStats({ latencyMs: Math.round(latMs) });
+              // Iron Man 21/12 (Ngày 1): tích mẫu để tính p50/p95
+              // baseline (chỉ số tổng hợp, không lưu khung/landmark).
+              recordHandBaselineLatency(latMs);
             }
           }
           // Vòng 60 (B3 vòng snap + B4 hint + B5 ứng cử): verdict snap chỉ
@@ -7968,7 +8145,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               handJointColorHex(hc.grabbing || hc.clutchActive),
             );
             if (hc.point && hc.landmarks) {
-              if (poseHandAvatar(handAvatar, hc.landmarks, hc.point, dt, hc.spreadScale)) needsMoreFrames = true;
+              // Ngày 2: tay ảo vẽ tại displayPoint (dự đoán bù trễ);
+              // hover/snap/vật cầm ở trên vẫn dùng hc.point/heldPoint gốc.
+              if (poseHandAvatar(handAvatar, hc.landmarks, hc.displayPoint ?? hc.point, dt, hc.spreadScale)) needsMoreFrames = true;
             }
           }
           // Vòng 61 (tap-3D): khung hover nút — tay rảnh lơ lửng trong vùng
@@ -8051,6 +8230,97 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               needsMoreFrames = true;
             } else if (sliderRing) {
               sliderRing.visible = false;
+            }
+            // Iron Man Ngày 3: vòng đích dây — xanh đích hợp lệ, đỏ
+            // đích cấm, vàng hòa hai cọc (vòng tại cọc gần nhất của
+            // cặp hòa); không hover thì ẩn. Dwell van dùng chung vòng
+            // dwell cam tại neo van.
+            const wireRing = gd1WireRingRef.current;
+            const wireDrag = handWireDragRef.current;
+            const wireHover = wireDrag?.hover;
+            const wireTarget =
+              wireHover?.kind === 'valid' || wireHover?.kind === 'invalid'
+                ? wireHover.anchor
+                : wireHover?.kind === 'ambiguous'
+                  ? wireHover.anchors[0]
+                  : null;
+            if (wireRing && wireDrag && wireTarget) {
+              const mat = wireRing.material as THREE.MeshBasicMaterial;
+              mat.color.setHex(
+                wireHover?.kind === 'valid'
+                  ? 0x34d399
+                  : wireHover?.kind === 'ambiguous'
+                    ? 0xf59e0b
+                    : 0xef4444,
+              );
+              wireRing.scale.set(0.02, 1, 0.02);
+              wireRing.position.set(
+                wireTarget.x,
+                BENCH_SURFACE_Y + wireTarget.heightM + 0.002,
+                wireTarget.z,
+              );
+              wireRing.visible = true;
+              needsMoreFrames = true;
+            } else if (wireRing) {
+              wireRing.visible = false;
+            }
+            const valveDwell = handValveDwellRef.current;
+            if (dwellRing && valveDwell && !dwell) {
+              const valveAnchor = handValveAnchorsRef.current.find(
+                (a) => a.valveId === valveDwell.valveId && a.instanceId === valveDwell.instanceId,
+              );
+              if (valveAnchor) {
+                const bucket = Math.round(valveDwell.progress / 0.02);
+                if (bucket !== gd1DwellBucketRef.current) {
+                  gd1DwellBucketRef.current = bucket;
+                  dwellRing.geometry.dispose();
+                  dwellRing.geometry = new THREE.RingGeometry(
+                    0.03,
+                    0.037,
+                    48,
+                    1,
+                    Math.PI / 2,
+                    Math.max(0.01, valveDwell.progress * Math.PI * 2),
+                  );
+                }
+                dwellRing.position.set(
+                  valveAnchor.x,
+                  BENCH_SURFACE_Y + valveAnchor.heightM,
+                  valveAnchor.z,
+                );
+                dwellRing.quaternion.copy(camera.quaternion);
+                dwellRing.visible = true;
+                needsMoreFrames = true;
+              }
+            }
+            const knobTwist = handKnobRef.current;
+            if (dwellRing && knobTwist && !dwell && !valveDwell) {
+              const knobAnchor = handButtonAnchorsRef.current.find(
+                (a) => a.buttonId === knobTwist.buttonId && a.instanceId === knobTwist.instanceId,
+              );
+              if (knobAnchor) {
+                const bucket = knobTwist.clutchNeeded ? 100 : 50;
+                if (bucket !== gd1DwellBucketRef.current) {
+                  gd1DwellBucketRef.current = bucket;
+                  dwellRing.geometry.dispose();
+                  dwellRing.geometry = new THREE.RingGeometry(
+                    0.03,
+                    0.037,
+                    48,
+                    1,
+                    Math.PI / 2,
+                    Math.PI * 2,
+                  );
+                }
+                dwellRing.position.set(
+                  knobAnchor.x,
+                  BENCH_SURFACE_Y + knobAnchor.heightM,
+                  knobAnchor.z,
+                );
+                dwellRing.quaternion.copy(camera.quaternion);
+                dwellRing.visible = true;
+                needsMoreFrames = true;
+              }
             }
             const intent = handIntentRef.current;
             const intentRing = gd1IntentRingRef.current;
@@ -8278,7 +8548,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             handAvatar2.material.color.setHex(handAvatarColorHex(hc.grabbing2, hc.pinching2));
             handAvatar2.jointMaterial.color.setHex(handJointColorHex(hc.grabbing2));
             if (hc.point2 && hc.landmarks2) {
-              if (poseHandAvatar(handAvatar2, hc.landmarks2, hc.point2, dt, hc.spreadScale2)) needsMoreFrames = true;
+              if (poseHandAvatar(handAvatar2, hc.landmarks2, hc.displayPoint2 ?? hc.point2, dt, hc.spreadScale2)) needsMoreFrames = true;
             }
           }
           if (handAvatar2.material.opacity > 0.01 && handAvatar2.material.opacity < 0.94) {
@@ -8464,7 +8734,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             draggedArch !== 'spring-dynamometer' &&
             draggedArch !== 'vernier-caliper' &&
             draggedArch !== 'retort-stand')) &&
-        (draggedInst.instanceState.liquidLevelMl ?? 40) > 1;
+        ((knownLiquidMl(draggedInst.instanceState) ?? 0) > 1);
 
       const isWaterReceivingVessel =
         draggedArch === 'graduated-cylinder' ||
@@ -8525,10 +8795,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               draggedArch === 'overflow-can'
                 ? 210
                 : draggedAsset.scientificProperties.capacity?.value ?? 100;
-            const curMl =
-              draggedInst.instanceState.baseLiquidLevelMl ??
-              draggedInst.instanceState.liquidLevelMl ??
-              vesselCap * 0.5;
+            const curMl = knownLiquidMl(draggedInst.instanceState) ?? vesselCap;
             const addPreviewMl =
               draggedArch === 'overflow-can' && curMl < 210
                 ? Math.max(0, 210 - curMl)
@@ -9499,10 +9766,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               selAsset.geometry.proceduralArchetype === 'overflow-can'
                 ? 210
                 : selAsset.scientificProperties.capacity?.value ?? 100;
-            const curMl =
-              selInst.instanceState.baseLiquidLevelMl ??
-              selInst.instanceState.liquidLevelMl ??
-              srcCap * 0.5;
+            const knownCurMl = knownLiquidMl(selInst.instanceState);
+            const curMl = knownCurMl ?? 0;
 
             tinkercadDragRef.current = {
               mode: handleType,
@@ -9522,6 +9787,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               initialTargetMl: 0,
               pouredTotalMl: 0,
               spilledTotalMl: 0,
+              sourceUnknown: knownCurMl === null,
+              targetLedgerMl: {},
               lastTapElevateMs: tinkercadDragRef.current.lastTapElevateMs,
               lastObjectTapMs: tinkercadDragRef.current.lastObjectTapMs,
               lastTappedInstanceId: tinkercadDragRef.current.lastTappedInstanceId,
@@ -11776,10 +12043,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             vesselArch === 'overflow-can'
               ? 210
               : vesselAsset?.scientificProperties.capacity?.value ?? 100;
-          const vesselCurMl =
-            vesselInst?.instanceState.baseLiquidLevelMl ??
-            vesselInst?.instanceState.liquidLevelMl ??
-            vesselCap * 0.5;
+          const vesselCurMl = vesselInst
+            ? (knownLiquidMl(vesselInst.instanceState) ?? vesselCap)
+            : vesselCap;
           const autoDispenseMl =
             vesselArch === 'overflow-can' && vesselCurMl < 210
               ? Math.max(0, 210 - vesselCurMl)
@@ -12382,6 +12648,43 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       }>).detail;
       const prev = handCursorRef.current;
       const hadPoint = prev.point !== null || prev.point2 !== null;
+      // Ngày 2: điểm hiển thị tay ảo = điểm đã lọc + dự đoán bù trễ.
+      // Tắt/reset khi buông (grabbing true→false), mất dấu (point null)
+      // hoặc cờ rollback tắt — điểm đáp/guard không bao giờ đọc trường
+      // này. Cờ đọc lại mỗi sự kiện để rollback không cần tải lại trang.
+      const smoothingOn = handSmoothingEnabled();
+      const cursorNowMs =
+        typeof d.frameAtMs === 'number' && Number.isFinite(d.frameAtMs)
+          ? d.frameAtMs
+          : performance.now();
+      const released1 = prev.grabbing && !(d.grabbing ?? false);
+      const released2 = prev.grabbing2 && !(d.grabbing2 ?? false);
+      if (released1) handDisplayPredictorRef.current.reset();
+      if (released2) handDisplayPredictor2Ref.current.reset();
+      // Đang cầm: trần dự đoán 10 mm để tay ảo không tách khỏi vật
+      // (P1 kiểm định trục mượt 21/12); tay rảnh giữ trần 20 mm.
+      prev.displayPoint = d.point
+        ? handDisplayPredictorRef.current.step(
+            d.point,
+            cursorNowMs,
+            smoothingOn,
+            d.grabbing
+              ? HAND_SMOOTHING_GRABBING_MAX_OFFSET_M
+              : HAND_SMOOTHING_MAX_OFFSET_M,
+          )
+        : null;
+      if (!d.point) handDisplayPredictorRef.current.reset();
+      prev.displayPoint2 = d.point2
+        ? handDisplayPredictor2Ref.current.step(
+            d.point2,
+            cursorNowMs,
+            smoothingOn,
+            d.grabbing2
+              ? HAND_SMOOTHING_GRABBING_MAX_OFFSET_M
+              : HAND_SMOOTHING_MAX_OFFSET_M,
+          )
+        : null;
+      if (!d.point2) handDisplayPredictor2Ref.current.reset();
       prev.point = d.point ?? null;
       prev.grabbing = d.grabbing ?? false;
       prev.pinching = d.pinching ?? false;
@@ -12438,6 +12741,64 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     };
     window.addEventListener('openlab:hand-grab-state', handleHandGrabState);
 
+    // P1-4 kiểm định rót/khuấy 21/12: tràn rót tay/phím phải nhìn
+    // thấy — App dispatch mỏ rót + lượng tràn, viewport vẽ dòng
+    // nước + vũng trên bàn (cùng mesh gizmo chuột), tự ẩn sau
+    // 600 ms không còn tràn. Không thêm nhãn (bất biến 3 nhãn).
+    let handSpillHideTimer: number | null = null;
+    const handleHandPourSpill = (e: Event) => {
+      const d = (e as CustomEvent<{
+        lipXM?: number;
+        lipZM?: number;
+        lipYM?: number;
+        tiltDeg?: number;
+        spilledMl?: number;
+      }>).detail;
+      if (
+        typeof d.lipXM !== 'number' ||
+        typeof d.lipZM !== 'number' ||
+        !Number.isFinite(d.lipXM) ||
+        !Number.isFinite(d.lipZM)
+      ) {
+        return;
+      }
+      const dir = (d.tiltDeg ?? 0) < 0 ? -1 : 1;
+      const spillX = d.lipXM + dir * 0.035;
+      if (pouringStreamRef.current) {
+        renderGravitationalFluidStream({
+          streamGrp: pouringStreamRef.current,
+          spoutPos: new THREE.Vector3(
+            d.lipXM,
+            Math.max(BENCH_SURFACE_Y + 0.05, d.lipYM ?? BENCH_SURFACE_Y + 0.1),
+            d.lipZM,
+          ),
+          targetPos: new THREE.Vector3(spillX, BENCH_SURFACE_Y, d.lipZM),
+          targetSurfaceY: BENCH_SURFACE_Y,
+          now: performance.now(),
+          flowRateMlPerSec: 20,
+          isDrippingOnly: false,
+        });
+      }
+      const puddle = scene.getObjectByName('bench_spill_puddle') as
+        | THREE.Mesh
+        | undefined;
+      if (puddle) {
+        puddle.visible = true;
+        puddle.position.set(spillX, BENCH_SURFACE_Y + 0.0006, d.lipZM);
+      }
+      if (handSpillHideTimer !== null) window.clearTimeout(handSpillHideTimer);
+      handSpillHideTimer = window.setTimeout(() => {
+        if (pouringStreamRef.current) pouringStreamRef.current.visible = false;
+        const p2 = scene.getObjectByName('bench_spill_puddle') as
+          | THREE.Mesh
+          | undefined;
+        if (p2) p2.visible = false;
+        requestRender();
+      }, 600);
+      requestRender();
+    };
+    window.addEventListener('openlab:hand-pour-spill', handleHandPourSpill);
+
     // GĐ3 (Iron Man): phóng to 2 tay — panel dispatch 'openlab:hand-zoom'
     // {factor, midX, midZ} mỗi khung đang zoom. Zoom là DOLLY camera (KHÔNG
     // scale vật — lộ trình §6.7): tâm zoom tại vật đang chọn (nếu có),
@@ -12449,8 +12810,14 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         factor?: number;
         midX?: number;
         midZ?: number;
+        appliedFactor?: number;
       }>).detail;
       const factor = d.factor;
+      // Báo lại factor ĐÃ ÁP thật vào detail (dispatch đồng bộ) để
+      // kính lúp tính nhãn ×n + chuỗi trả 1× từ số thật, không lố
+      // qua điểm gốc khi bị kẹp (P1 kiểm định 21/12). Mặc định 1 =
+      // không áp gì (factor hỏng / vừa orbit chuột).
+      d.appliedFactor = 1;
       if (typeof factor !== 'number' || !Number.isFinite(factor) || factor <= 0 || factor === 1) return;
       if (performance.now() - lastManualOrbitMsRef.current < 300) return;
       const f = THREE.MathUtils.clamp(factor, 0.9, 1.1);
@@ -12477,6 +12844,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         0.28,
         11.5,
       );
+      const lenBefore = Math.hypot(offset.x, offset.y, offset.z);
+      const lenAfter = Math.hypot(next.x, next.y, next.z);
+      if (lenBefore > 1e-9 && lenAfter > 1e-9) {
+        d.appliedFactor = lenBefore / lenAfter;
+      }
       cameraGoalPosRef.current = new THREE.Vector3(
         target.x + next.x,
         target.y + next.y,
@@ -12664,6 +13036,167 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       requestRender();
     };
     window.addEventListener('openlab:hand-slider-drag-state', handleHandSliderDragState);
+    // Iron Man Ngày 3: App chuyển tiếp effect kéo dây/dwell van —
+    // viewport chỉ ghi ref + 1 nhãn gợi ý (trần ≤3 nhãn).
+    const handleHandWireDragState = (e: Event) => {
+      const d = (e as CustomEvent<{
+        active?: boolean;
+        source?: { instanceId: string; terminalId: string; labelShortVi: string } | null;
+        hover?: HandWireHover | null;
+      }>).detail;
+      if (!d || d.active !== true || !d.source) {
+        handWireDragRef.current = null;
+        setActiveDockHint(null);
+      } else {
+        handWireDragRef.current = { source: d.source, hover: d.hover ?? null };
+        const hover = d.hover;
+        setActiveDockHint(
+          hover?.kind === 'valid'
+            ? `${d.source.labelShortVi} → ${hover.anchor.labelShortVi}`
+            : hover?.kind === 'ambiguous'
+              ? translate(langRef.current, 'layout.handWireAmbiguous')
+              : hover?.kind === 'invalid'
+                ? translate(
+                    langRef.current,
+                    hover.reason === 'same-instance' ? 'vp.w.selfWire' : 'vp.w.wireExists',
+                  )
+                : d.source.labelShortVi,
+        );
+      }
+      requestRender();
+    };
+    window.addEventListener('openlab:hand-wire-drag-state', handleHandWireDragState);
+    const handleHandValveDwell = (e: Event) => {
+      const d = (e as CustomEvent<{
+        valveId?: string;
+        instanceId?: string;
+        progress?: number | null;
+      }>).detail;
+      if (!d || typeof d.instanceId !== 'string' || d.progress === null || d.progress === undefined) {
+        handValveDwellRef.current = null;
+      } else {
+        handValveDwellRef.current = {
+          valveId: String(d.valveId ?? ''),
+          instanceId: d.instanceId,
+          progress: Math.max(0, Math.min(1, d.progress)),
+        };
+      }
+      requestRender();
+    };
+    window.addEventListener('openlab:hand-valve-dwell', handleHandValveDwell);
+    // Iron Man Ngày 4: nhảy nấc núm theo chiều vặn cổ tay — chốt qua
+    // đúng state chuột cycle ghi, kẹp hai đầu dải (không vòng tròn,
+    // không giá trị giữa nấc). Đang ở đầu dải thì im lặng.
+    const handleHandKnobStep = (e: Event) => {
+      const d = (e as CustomEvent<{
+        buttonId?: string;
+        instanceId?: string;
+        direction?: number;
+      }>).detail;
+      if (!d || typeof d.instanceId !== 'string') return;
+      const direction = d.direction === -1 ? -1 : 1;
+      const inst = instancesRef.current.find((i) => i.instanceId === d.instanceId);
+      const updateState = onUpdateInstanceStateRef.current;
+      if (!inst || !updateState) return;
+      if (d.buttonId === 'psu-voltage') {
+        const steps = [3, 6, 9, 12];
+        const curV =
+          typeof inst.instanceState.voltageStepV === 'number' && inst.instanceState.voltageStepV > 0
+            ? inst.instanceState.voltageStepV
+            : (inst.instanceState.supplyVoltageV ?? 12);
+        const curIdx = steps.findIndex((v) => Math.abs(v - curV) < 1.2);
+        const nextIdx = Math.min(
+          steps.length - 1,
+          Math.max(0, (curIdx >= 0 ? curIdx : steps.length - 1) + direction),
+        );
+        const nextV = steps[nextIdx] ?? curV;
+        if (nextV === curV) return;
+        labSoundEngine.play('caliper-slide', 0.85);
+        const msg = translate(langRef.current, 'vp.n2.psu6Volt', {
+          v: formatLocalizedNumber(nextV, 1, langRef.current),
+        });
+        updateState(
+          inst.instanceId,
+          { supplyVoltageV: nextV, voltageStepV: nextV, voltageSetting: nextV, isPoweredOn: true },
+          msg,
+        );
+        appendLabEventLogRef.current(LAB_EVENT_INSTRUMENT_FEEDBACK_SHOWN, msg, {
+          workflowId: experimentWorkflowEngine.getActiveWorkflow()?.workflowId,
+          feedbackKey: 'vp.n2.psu6Volt',
+        });
+      } else if (d.buttonId === 'lamp-beam-mode') {
+        const cycleOrder: Array<{
+          exp: 'laser_rays' | 'f_object';
+          bm: 'single' | 'double' | 'triple' | 'bundle' | 'divergent' | 'f_rays';
+          labelKey: string;
+        }> = [
+          { exp: 'laser_rays', bm: 'single', labelKey: 'vp.u.beamSingle' },
+          { exp: 'laser_rays', bm: 'double', labelKey: 'vp.u.beamDouble' },
+          { exp: 'laser_rays', bm: 'triple', labelKey: 'vp.u.beamTriple' },
+          { exp: 'laser_rays', bm: 'bundle', labelKey: 'vp.u.beamBundle' },
+          { exp: 'laser_rays', bm: 'divergent', labelKey: 'vp.u.beamDivergent' },
+          { exp: 'f_object', bm: 'f_rays', labelKey: 'vp.u.beamF' },
+        ];
+        const curBm = inst.instanceState.beamMode ?? 'triple';
+        const curIdx = cycleOrder.findIndex((c) => c.bm === curBm);
+        const nextIdx = Math.min(
+          cycleOrder.length - 1,
+          Math.max(0, (curIdx >= 0 ? curIdx : 2) + direction),
+        );
+        const nextMode = cycleOrder[nextIdx] ?? cycleOrder[2];
+        if (!nextMode || nextMode.bm === curBm) return;
+        labSoundEngine.play('caliper-slide', 0.95);
+        const msg = translate(langRef.current, 'vp.n2.shutter', {
+          label: translate(langRef.current, nextMode.labelKey),
+        });
+        updateState(
+          inst.instanceId,
+          { experimentMode: nextMode.exp, beamMode: nextMode.bm },
+          msg,
+        );
+        appendLabEventLogRef.current(LAB_EVENT_INSTRUMENT_FEEDBACK_SHOWN, msg, {
+          workflowId: experimentWorkflowEngine.getActiveWorkflow()?.workflowId,
+          feedbackKey: 'vp.n2.shutter',
+        });
+      } else {
+        return;
+      }
+      updateProjectedOverlays();
+      requestRender();
+    };
+    window.addEventListener('openlab:hand-knob-step', handleHandKnobStep);
+    const handleHandKnobState = (e: Event) => {
+      const d = (e as CustomEvent<{
+        active?: boolean;
+        buttonId?: string | null;
+        instanceId?: string | null;
+        clutchNeeded?: boolean;
+      }>).detail;
+      if (!d || d.active !== true || !d.buttonId || !d.instanceId) {
+        handKnobRef.current = null;
+        setActiveDockHint(null);
+      } else {
+        handKnobRef.current = {
+          buttonId: d.buttonId,
+          instanceId: d.instanceId,
+          clutchNeeded: d.clutchNeeded === true,
+        };
+        setActiveDockHint(
+          d.clutchNeeded === true
+            ? translate(langRef.current, 'layout.handKnobClutch')
+            : null,
+        );
+      }
+      requestRender();
+    };
+    window.addEventListener('openlab:hand-knob-state', handleHandKnobState);
+    // Iron Man Ngày 4: đúng 1 nhãn chỉ tay qua dock hint (trần ≤3 nhãn).
+    const handleHandPointLabel = (e: Event) => {
+      const d = (e as CustomEvent<{ label?: string | null }>).detail;
+      setActiveDockHint(d?.label ?? null);
+      requestRender();
+    };
+    window.addEventListener('openlab:hand-point-label', handleHandPointLabel);
 
     // Vòng 75: nút thả/đặt lại trong inspector (DeviceControlInspector
     // phát CustomEvent kèm trackInstanceId).
@@ -12810,6 +13343,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       window.removeEventListener('openlab:hand-redock-check', handleHandRedockCheck);
       window.removeEventListener('openlab:hand-cursor', handleHandCursor);
       window.removeEventListener('openlab:hand-grab-state', handleHandGrabState);
+      window.removeEventListener('openlab:hand-pour-spill', handleHandPourSpill);
       window.removeEventListener('openlab:hand-zoom', handleHandZoom);
       window.removeEventListener('openlab:hand-rotate-target', handleHandRotateTarget);
       window.removeEventListener('openlab:hand-rotate-blocked-sign', handleRotateBlockedSign);
@@ -12819,6 +13353,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       window.removeEventListener('openlab:hand-button-press', handleHandButtonPress);
       window.removeEventListener('openlab:hand-button-dwell', handleHandButtonDwell);
       window.removeEventListener('openlab:hand-slider-drag-state', handleHandSliderDragState);
+      window.removeEventListener('openlab:hand-wire-drag-state', handleHandWireDragState);
+      window.removeEventListener('openlab:hand-valve-dwell', handleHandValveDwell);
+      window.removeEventListener('openlab:hand-knob-step', handleHandKnobStep);
+      window.removeEventListener('openlab:hand-knob-state', handleHandKnobState);
+      window.removeEventListener('openlab:hand-point-label', handleHandPointLabel);
       window.removeEventListener('openlab:photogate-release', handlePhotogateRelease);
       window.removeEventListener('openlab:photogate-reset', handlePhotogateReset);
       window.removeEventListener('openlab:tare', handleTareV67);
@@ -12937,6 +13476,24 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       );
       handSliderAnchorsRef.current = sliderAnchors;
       onHandSliderAnchorsRef.current?.(sliderAnchors);
+      // Iron Man Ngày 3: neo cọc dây (bảng terminal + dây hiện tại)
+      // và neo van cùng nhịp sync.
+      const terminalAnchors = buildHandTerminalAnchors(
+        instances,
+        (inst) => assetsMap.get(inst.assetId)?.geometry.proceduralArchetype,
+        BENCH_SURFACE_Y,
+        circuitWiresRef.current,
+      );
+      handTerminalAnchorsRef.current = terminalAnchors;
+      onHandTerminalAnchorsRef.current?.(terminalAnchors);
+      const valveAnchors = buildHandValveAnchors(
+        instances,
+        (inst) => assetsMap.get(inst.assetId)?.geometry.proceduralArchetype,
+        (instanceId) => instanceObjectsRef.current.get(instanceId),
+        BENCH_SURFACE_Y,
+      );
+      handValveAnchorsRef.current = valveAnchors;
+      onHandValveAnchorsRef.current?.(valveAnchors);
     };
 
     async function syncSceneObjects() {
@@ -16794,8 +17351,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 assetsMap.get(i.assetId)?.geometry.proceduralArchetype ===
                   'water-dispenser',
             );
-            const dispenserRemainMl =
-              dispenserInst?.instanceState.liquidLevelMl ?? 850;
+            const dispenserRemainMl = dispenserInst
+              ? (knownLiquidMl(dispenserInst.instanceState) ?? 0)
+              : 0;
             const receivingVessels = instances.filter((i) => {
               if (!i.visible) return false;
               const arch = assetsMap.get(i.assetId)?.geometry.proceduralArchetype;
@@ -16859,7 +17417,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         vArch === 'overflow-can'
                           ? 210
                           : vAsset?.scientificProperties.capacity?.value ?? 100;
-                      const vCur = v.instanceState.liquidLevelMl ?? vCap * 0.5;
+                      const vCur = knownLiquidMl(v.instanceState) ?? 0;
                       const vSym = vAsset ? getEquipmentSymbol(vAsset) : '🧪';
                       return (
                         <option
@@ -19675,7 +20233,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                     'communicating-vessels-3way' &&
                     (() => {
                       const curMl =
-                        activeInstance.instanceState.liquidLevelMl ?? 75;
+                        activeInstance.instanceState.liquidLevelMl ??
+                        activeInstance.instanceState.baseLiquidLevelMl ??
+                        null;
                       const updateVessels = (ml: number, tilt: number = 0) => {
                         const nextMl = Math.max(20, Math.min(140, ml));
                         const hMm = Number((nextMl / 1.5).toFixed(1));
@@ -19701,18 +20261,18 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                             <span className="text-sky-300 font-extrabold">{t('vp.u.waterLevel')}</span>
                             <button data-hand-clickable="hud-vessel-adjust"
                               type="button"
-                              onClick={() => updateVessels(curMl - 25)}
+                              onClick={() => updateVessels((curMl ?? 75) - 25)}
                               className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-mono text-[10.5px] font-bold"
                               title={t('vp.t.drain25')}
                             >
                               -25 ml
                             </button>
                             <span className="font-mono text-cyan-200 font-extrabold">
-                              {curMl} ml
+                              {curMl === null ? '—' : curMl} ml
                             </span>
                             <button data-hand-clickable="hud-vessel-adjust"
                               type="button"
-                              onClick={() => updateVessels(curMl + 25)}
+                              onClick={() => updateVessels((curMl ?? 75) + 25)}
                               className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-mono text-[10.5px] font-bold"
                               title={t('vp.t.add25')}
                             >
@@ -19736,7 +20296,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                           ))}
 
                           <div className="flex items-center gap-1 px-2 py-1 rounded bg-slate-950/70 border border-cyan-400/40 text-cyan-300 text-[11px] font-mono font-bold">
-                            <span>{t('vp.u.surface', { v: formatLocalizedNumber(curMl / 1.5, 1, lang) })}</span>
+                            <span>{curMl === null ? '—' : t('vp.u.surface', { v: formatLocalizedNumber(curMl / 1.5, 1, lang) })}</span>
                           </div>
                         </>
                       );
@@ -20279,7 +20839,17 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
           {/* Magnifier Lens Simulation Box */}
           {(() => {
-            const curV = activeInstance.instanceState.liquidLevelMl ?? 50.0;
+            const curV =
+              activeInstance.instanceState.liquidLevelMl ??
+              activeInstance.instanceState.baseLiquidLevelMl ??
+              null;
+            if (curV === null) {
+              return (
+                <div className="relative w-full h-52 bg-gradient-to-b from-[#061224] via-[#0b1c38] to-[#061224] rounded-xl border border-cyan-400/40 flex items-center justify-center">
+                  <span className="font-mono text-cyan-200 font-extrabold">— ml</span>
+                </div>
+              );
+            }
             // Công thức sai số thị giác Parallax: đường kính ống đong 100ml ~ 28mm -> tan(theta) * 4.5 mL
             const parallaxErrorMl = Math.tan((magnifierTiltDeg * Math.PI) / 180) * 4.5;
             const apparentV = Math.max(0, curV + parallaxErrorMl);

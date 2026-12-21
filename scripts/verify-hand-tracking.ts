@@ -50,16 +50,17 @@ check('tay chụm: tỉ lệ = 0', computePinchRatio(hand(false)), 0);
 check('thiếu landmark -> NaN', Number.isNaN(computePinchRatio(null)), true);
 check('thiếu landmark -> NaN (mảng ngắn)', Number.isNaN(computePinchRatio([lm(0, 0)])), true);
 
-console.log('--- Pinch state machine (trễ 0.30 vào / 0.45 ra, giữ 150ms) ---');
+console.log('--- Pinch state machine (trễ 0.30 vào / 0.45 ra, giữ 220ms) ---');
 const sm = new PinchStateMachine();
 check('mở ban đầu', sm.current, 'open');
 check('chụm 0ms chưa đủ giữ -> open', sm.update(0.1, 1000), 'open');
 check('chụm 100ms chưa đủ giữ -> open', sm.update(0.1, 1100), 'open');
-check('chụm 200ms đủ giữ -> pinching', sm.update(0.1, 1200), 'pinching');
+check('chụm 210ms chưa đủ giữ 220ms -> open', sm.update(0.1, 1210), 'open');
+check('chụm 220ms đủ giữ -> pinching', sm.update(0.1, 1220), 'pinching');
 check('tỉ lệ 0.35 (vùng trễ) vẫn pinching', sm.update(0.35, 1300), 'pinching');
 check('tỉ lệ 0.5 > 0.45 -> open', sm.update(0.5, 1400), 'open');
 check('cầm lại ngay trong nguội 150ms -> open', sm.update(0.1, 1500), 'open');
-check('sau nguội + giữ đủ -> pinching', sm.update(0.1, 1700), 'pinching');
+check('sau nguội + giữ đủ 220ms -> pinching', sm.update(0.1, 1770), 'pinching');
 
 console.log('--- One Euro filter: làm mượt nhiễu ---');
 const f = new OneEuroFilter();
@@ -107,9 +108,11 @@ console.log('--- Tap vs cầm (HandIntentMachine — API tap hiện tại) ---')
 // Tap hiện tại KHÔNG còn là hàm thuần isTap(durationMs, movePx) — isTap đã
 // bị xóa (0 caller trong code sản phẩm, hội đồng Phiên 18 §ĐC-2 ghi nhận),
 // đơn vị cũ là px màn hình, không phải mm bàn. Cơ chế tap hiện tại là
-// HandIntentMachine (handMath.ts): chụm giữ trong [HAND_TAP_MIN_MS=100,
-// HAND_PINCH_HOLD_MS=150) ms rồi buông khi chưa vào dragging thì phát
-// 'tap'; chụm < 100 ms thì không phát gì (sàn tap V26 7h); chụm đủ 150 ms
+// HandIntentMachine (handMath.ts): chụm giữ trong [HAND_TAP_MIN_MS=80,
+// HAND_PINCH_HOLD_MS=220) ms rồi buông khi chưa vào dragging thì phát
+// 'tap'; chụm < 80 ms thì không phát gì (sàn tap); chụm đủ 220 ms
+// (21/12/2026 nới cửa sổ theo đo người dùng ảo: cửa sổ cũ 100–150 ms
+// chỉ đạt 50,5% tap đúng ý, cửa sổ mới 82,5% — virtual-hand-user)
 // thì phát 'grab' rồi buông luôn là 'release', không bao giờ là 'tap' (G9).
 // LƯU Ý — nhánh "dịch 20px -> không phải tap" của isTap cũ KHÔNG còn
 // tương đương trong API hiện tại: máy ý định chỉ xét cửa sổ thời gian, không
@@ -135,9 +138,9 @@ function driveTap(frames: { t: number; ratio: number }[]): string[] {
 }
 check('chụm 100ms rồi buông -> tap', driveTap([{ t: 1000, ratio: 0.1 }, { t: 1100, ratio: 0.5 }]).join(','), 'tap');
 check('chụm 50ms rồi buông -> không phát gì (sàn tap)', driveTap([{ t: 1000, ratio: 0.1 }, { t: 1050, ratio: 0.5 }]).join(','), '');
-check('chụm 149ms rồi buông -> tap', driveTap([{ t: 1000, ratio: 0.1 }, { t: 1149, ratio: 0.5 }]).join(','), 'tap');
-check('chụm 150ms -> grab, buông -> release (không tap)', driveTap([{ t: 1000, ratio: 0.1 }, { t: 1150, ratio: 0.1 }, { t: 1250, ratio: 0.5 }, { t: 1350, ratio: 0.5 }]).join(','), 'grab,release');
-check('chụm 300ms -> grab + release (không tap)', driveTap([{ t: 1000, ratio: 0.1 }, { t: 1150, ratio: 0.1 }, { t: 1300, ratio: 0.5 }, { t: 1400, ratio: 0.5 }]).join(','), 'grab,release');
+check('chụm 219ms rồi buông -> tap', driveTap([{ t: 1000, ratio: 0.1 }, { t: 1219, ratio: 0.5 }]).join(','), 'tap');
+check('chụm 220ms -> grab, buông -> release (không tap)', driveTap([{ t: 1000, ratio: 0.1 }, { t: 1220, ratio: 0.1 }, { t: 1320, ratio: 0.5 }, { t: 1420, ratio: 0.5 }]).join(','), 'grab,release');
+check('chụm 300ms -> grab + release (không tap)', driveTap([{ t: 1000, ratio: 0.1 }, { t: 1220, ratio: 0.1 }, { t: 1300, ratio: 0.5 }, { t: 1400, ratio: 0.5 }]).join(','), 'grab,release');
 
 console.log(`\n================================================================`);
 console.log(`🏁 HAND-TRACKING TESTS: ${passed} PASSED, ${failed} FAILED`);

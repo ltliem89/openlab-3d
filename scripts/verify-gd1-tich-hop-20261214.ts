@@ -170,16 +170,19 @@ console.log('--- §2: slider effect → đường chuột inspector ---');
   );
 }
 
-console.log('--- §3: van boolean cố ý chưa neo ---');
+console.log('--- §3: van boolean (GĐ1 chưa neo → Ngày 3 đã neo sau thống nhất) ---');
 {
+  // Iron Man Ngày 3 (21/12/2026): khóa chuẩn isValveOpen + transition
+  // bảo toàn xong mới neo van; check cũ "chưa neo" cập nhật theo
+  // trạng thái mới, luật không bịa state tuyến tính giữ nguyên.
   check(
-    anchorsSrc.includes('stopcock_valve/dispenser_valve_tap') &&
-      anchorsSrc.includes('isStopcockOpen') &&
-      anchorsSrc.includes('isValveOpen'),
-    'ghi rõ lý do chưa neo van: lệch stateKey phễu chiết + cờ hoạt ảnh tạm',
+    anchorsSrc.includes('buildHandValveAnchors') &&
+      anchorsSrc.includes('isValveOpen') &&
+      app.includes('handleValveToggle'),
+    'van đã neo sau thống nhất khóa chuẩn + transition bảo toàn',
   );
   check(
-    !anchorsSrc.includes("sliderId: 'stopcock") && !app.includes('stopcock_valve'),
+    !anchorsSrc.includes("sliderId: 'stopcock"),
     'không bịa neo/state tuyến tính cho van boolean',
   );
 }

@@ -35,6 +35,8 @@ import {
 import { formatLocalizedNumber, translate, type Lang } from '../i18n/LanguageContext';
 // 12/12/2026: số đọc thí điểm hiển thị mang sai số dụng cụ 0,01–0,2%.
 import { applyInstrumentError } from './instrumentError';
+// Tồn dư P1 kiểm định lại rót/khuấy 21/12: thiếu state mực = Chưa đo.
+import { displayLiquidMl } from '../hand-tracking/handPourStir';
 
 /** Hệ số phủ chuẩn cho U95 (độ tin cậy 95,45%). */
 export const MEASUREMENT_COVERAGE_FACTOR_K = 2;
@@ -254,9 +256,15 @@ export function pilotReadingValue(
     return gross - tare;
   }
   if (assetId === 'OL3D-EQP-CYL-0001') {
-    const level = Number(instanceState.liquidLevelMl ?? 50);
+    // Thiếu state mực = Chưa đo (null), không bịa 50 ml như số đọc thật.
+    const level = displayLiquidMl(
+      instanceState as {
+        baseLiquidLevelMl?: number;
+        liquidLevelMl?: number;
+      },
+    );
+    if (level === null) return null;
     const solid = Number(instanceState.submergedSolidVolumeMl ?? 0);
-    if (!Number.isFinite(level)) return null;
     return level + (Number.isFinite(solid) ? solid : 0);
   }
   // DMM / VOL — chỉ thang điện áp DC mới thuộc thí điểm (dòng/điện trở để vòng sau).

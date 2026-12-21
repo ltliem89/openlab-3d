@@ -373,6 +373,10 @@ export interface SceneInstance {
     tareLiquidLevelMl?: number | null;
     baseLiquidLevelMl?: number;
     liquidLevelMl?: number;
+    /** Phễu chiết: lớp dưới còn lại / lớp trên (dầu) giữ nguyên (ml) —
+     *  nguồn sự thật của guard chiết (domain/valveTransition). */
+    lowerLiquidRemainingMl?: number;
+    upperLayerVolumeMl?: number;
     jawOpeningMm?: number;
     springExtensionN?: number;
     isPoweredOn?: boolean;
@@ -402,6 +406,8 @@ export interface SceneInstance {
     // Vòng 4 (C-18/C-19) — trường có kiểu rõ, không dùng index signature.
     sampleMassG?: number; // NAC-0001: khối lượng muối đã xúc (g), mặc định 0 = chưa xúc
     stirTimeS?: number; // STR-0001: thời gian đã khuấy tích lũy (giây thật)
+    handStirSweeps?: number; // Ngày 5: số lượt khuấy que tay ≥180° (trường riêng, không trộn stirTimeS)
+    keyboardStirSweeps?: number; // P1-3 21/12: lượt khuấy phím K — trường riêng, guard WF-10 KHÔNG đọc (không bịa lượt tay)
     resistanceOhms?: number; // RES-0001: điện trở mẫu (Ω), mặc định 10
     rheostatOhms?: number; // RHE-0001: điện trở biến trở hiện tại (Ω), mặc định 10
     rheostatAdjusted?: boolean; // RHE-0001: đã vặn biến trở ít nhất 1 lần

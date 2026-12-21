@@ -11,6 +11,7 @@ import json
 output_path = os.path.join(os.path.dirname(__file__), '..', 'src', 'device-control', 'DeviceControlProfilesData.ts')
 
 content = '''import { DeviceControlProfile } from './DeviceControlProfile';
+import { SEPARATORY_FUNNEL_LAYERS_ML } from '../domain/valveTransition';
 
 /**
  * BỘ ĐẶC TẢ ĐIỀU KHIỂN CHI TIẾT 36 THIẾT BỊ OPENLAB 3D (ĐẦY ĐỦ 100%)
@@ -2100,14 +2101,14 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
     curriculumLessonVi: 'KHTN 6 · Bài 12: Tách chất bằng phương pháp chiết và lọc',
     technicalStandardVi: 'Thông tư 38/2021/TT-BGDĐT · Borosilicate 3.3 · Quả lê 250 ml · Khóa PTFE chống rò rỉ',
     initialState: {
-      lowerLiquidRemainingMl: 60.0,
-      upperLayerVolumeMl: 60.0,
-      isStopcockOpen: false,
+      lowerLiquidRemainingMl: SEPARATORY_FUNNEL_LAYERS_ML.lowerMl,
+      upperLayerVolumeMl: SEPARATORY_FUNNEL_LAYERS_ML.upperMl,
+      isValveOpen: false,
     },
     stateSchema: {
       lowerLiquidRemainingMl: 'number',
       upperLayerVolumeMl: 'number',
-      isStopcockOpen: 'boolean',
+      isValveOpen: 'boolean',
     },
     transitions: [],
     parts: [
@@ -2117,7 +2118,7 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
         nameVi: 'Khóa vặn xả chiết PTFE',
         role: 'Mở khóa để xả lớp chất lỏng nặng hơn phía dưới',
         controlType: 'switch',
-        stateKey: 'isStopcockOpen',
+        stateKey: 'isValveOpen',
         defaultValue: false,
         helpId: 'help-sep-valve',
         help: {
@@ -2145,8 +2146,9 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
     safetyRules: ['Khi chiết phải mở nắp trên đỉnh phễu chiết để thông khí quyển.'],
     testCases: [{ id: 'TC-SEP-01', name: 'Separation test', expected: 'Mở khóa xả hết 60 ml nước, dầu ăn giữ nguyên' }],
     evaluateOutputs: (state) => {
-      const open = state.isStopcockOpen ?? false;
-      const lower = open ? 0 : state.lowerLiquidRemainingMl ?? 60;
+      const open = state.isValveOpen ?? false;
+      const lower =
+        state.lowerLiquidRemainingMl ?? SEPARATORY_FUNNEL_LAYERS_ML.lowerMl;
       return {
         lowerLayerRemainingMl: lower,
         separationStatusVi: open ? '🟢 Đang xả lớp nước đáy (Tách chiết thành công)' : '🟡 Phân lớp hoàn chỉnh: Dầu ở trên, Nước ở dưới',

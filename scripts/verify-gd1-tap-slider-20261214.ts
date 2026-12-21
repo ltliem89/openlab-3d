@@ -336,8 +336,11 @@ console.log('§4 HandIntentMachine: cửa sổ tap + jitter tỉ lệ + rớt kh
     { t: 0, ratio: 0.2 }, { t: 60, ratio: 0.2 }, { t: 120, ratio: 0.6 },
   ]);
   check(tap120.join(',') === 'tap', 'chụm 120 ms → tap (giữ nguyên)', tap120.join(','));
-  const short90 = feed([{ t: 0, ratio: 0.2 }, { t: 90, ratio: 0.6 }]);
-  check(short90.length === 0, 'chụm 90 ms → không sự kiện');
+  // 21/12/2026: sàn tap nới 100→80 ms theo đo người dùng ảo.
+  const short70 = feed([{ t: 0, ratio: 0.2 }, { t: 70, ratio: 0.6 }]);
+  check(short70.length === 0, 'chụm 70 ms → không sự kiện (dưới sàn tap 80 ms)');
+  const tap90 = feed([{ t: 0, ratio: 0.2 }, { t: 90, ratio: 0.6 }]);
+  check(tap90.join(',') === 'tap', 'chụm 90 ms → tap (sàn mới 80 ms)', tap90.join(','));
   const hold = feed([
     { t: 0, ratio: 0.2 }, { t: 100, ratio: 0.25 }, { t: 160, ratio: 0.22 },
     { t: 800, ratio: 0.2 }, { t: 900, ratio: 0.6 }, { t: 1010, ratio: 0.6 },

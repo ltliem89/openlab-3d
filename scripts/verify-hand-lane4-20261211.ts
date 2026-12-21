@@ -174,7 +174,7 @@ const vp = fs.readFileSync(path.join(root, 'src/three-runtime/LabViewport3D.tsx'
 const panel = fs.readFileSync(
   path.join(root, 'src/components/hand-tracking/HandCameraPanel.tsx'), 'utf8');
 check(vp.includes('handAvatarScaleMForSpread(spreadScale)'), 'viewport pose chia độ xòe theo spreadScale');
-check(vp.includes('jointMaterial.color.setHex(handJointColorHex(hc.grabbing))')
+check(vp.includes('handJointColorHex(hc.grabbing || hc.clutchActive)')
   && vp.includes('jointMaterial.color.setHex(handJointColorHex(hc.grabbing2))'),
   'viewport đổi màu khớp theo trạng thái cầm cả hai tay');
 check(vp.includes('jointMaterial') && vp.includes('segmentMaterials'),

@@ -243,6 +243,10 @@ check(
 console.log('\n(C) SI/GUM — số đọc thí điểm từ instanceState');
 check('BAL: 150 − tare 25 = 125 g', pilotReadingValue('OL3D-EQP-BAL-0001', { measuredMassG: 150, tareOffsetG: 25 }) === 125);
 check('CYL: 65 + vật 25 = 90 ml', pilotReadingValue('OL3D-EQP-CYL-0001', { liquidLevelMl: 65, submergedSolidVolumeMl: 25 }) === 90);
+// Tồn dư P1 kiểm định lại rót/khuấy 21/12: thiếu state mực = Chưa đo
+// (null), không bịa 50 ml; chỉ có baseLiquidLevelMl vẫn đọc được.
+check('CYL thiếu state mực = null (Chưa đo)', pilotReadingValue('OL3D-EQP-CYL-0001', {}) === null);
+check('CYL chỉ base 65 + vật 25 = 90 ml', pilotReadingValue('OL3D-EQP-CYL-0001', { baseLiquidLevelMl: 65, submergedSolidVolumeMl: 25 }) === 90);
 check('DMM thang V: multimeterValue 6 → 6 V', pilotReadingValue('OL3D-EQP-DMM-0001', { multimeterMode: 'V', multimeterValue: 6 }) === 6);
 check('DMM thang A → ngoài thí điểm (null)', pilotReadingValue('OL3D-EQP-DMM-0001', { multimeterMode: 'A', multimeterValue: 1 }) === null);
 check(

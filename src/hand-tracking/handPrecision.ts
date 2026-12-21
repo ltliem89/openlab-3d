@@ -29,8 +29,9 @@ export const HAND_CALIB_PINCH_GAP_MIN = 0.1;
 /** Trần cứng giữ chụm [100; 250] ms. */
 export const HAND_CALIB_HOLD_MIN_MS = 100;
 export const HAND_CALIB_HOLD_MAX_MS = 250;
-/** Cửa sổ tap giữ trần 150 ms bất kể giữ chụm hiệu chuẩn (mục 7). */
-export const HAND_TAP_MAX_MS = 150;
+/** Trần cửa sổ tap mặc định 220 ms (đo ảo 800 lượt 21/12), đi theo giữ
+ *  chụm hiệu chuẩn; rollback 210 qua hiệu chuẩn cá nhân. */
+export const HAND_TAP_MAX_MS = 220;
 /** Khóa sessionStorage — cùng vòng đời đồng ý camera (đóng tab là mất). */
 export const HAND_PERSONAL_CALIB_KEY = 'ol3d_hand_personal_calib_v1';
 
@@ -41,7 +42,7 @@ export interface HandPinchCalibration {
   pinchOff: number;
   /** Buông bắt buộc = pinchOn + 0,02 (mặc định 0,32 như HAND_FORCE_RELEASE_RATIO). */
   forceRelease: number;
-  /** Giữ chụm để cầm (mặc định 150 ms; kẹp [100; 250]). */
+  /** Giữ chụm để cầm (mặc định 220 ms; kẹp [100; 250], rollback 210 được). */
   holdMs: number;
 }
 
@@ -58,7 +59,7 @@ export const DEFAULT_HAND_PINCH_CALIBRATION: HandPinchCalibration = {
   pinchOn: 0.3,
   pinchOff: 0.45,
   forceRelease: 0.32,
-  holdMs: 150,
+  holdMs: 220,
 };
 
 function clampNum(v: number, min: number, max: number, fallback: number): number {
@@ -129,7 +130,7 @@ function median(values: number[]): number {
  * - pinchOff = pinchOn + 0,15 (giữ khoảng hysteresis mặc định 0,30→0,45),
  *   nhưng không vượt tỉ lệ xòe trung vị − 0,05 nếu tay xòe hẹp; vẫn bị
  *   kẹp ≥ pinchOn + 0,10 ở clampHandPinchCalibration.
- * - holdMs = 150 + phạt sáng yếu/jitter (sáng < 0,35 hoặc jitter lớn →
+ * - holdMs = 220 + phạt sáng yếu/jitter (sáng < 0,35 hoặc jitter lớn →
  *   giữ lâu hơn chống cầm nhầm), kẹp [100; 250].
  * Thiếu mẫu chụm/xòe → trả null (panel giữ mặc định, không bịa ngưỡng).
  */
@@ -160,7 +161,7 @@ export function deriveHandPersonalCalibration(
   const pinch = clampHandPinchCalibration({
     pinchOn: pinchOnRaw,
     pinchOff: pinchOffRaw,
-    holdMs: 150 + darkPenalty + jitterPenalty,
+    holdMs: 220 + darkPenalty + jitterPenalty,
   });
   return {
     v: 1,

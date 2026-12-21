@@ -275,7 +275,7 @@ console.log('--- §6: vỏ App — vòng rơi tự hồi phục, không chết l
 console.log('--- §7: tay thật buông — máy ý định không được kẹt holding (user 05:13: buông rồi vật vẫn lơ lửng) ---');
 {
   // Kịch bản tay thật qua đúng HandIntentMachine panel dùng: chụm cầm
-  // (ratio 0,20) giữ đủ 150 ms → dragging; sau đó mở ngón theo các
+  // (ratio 0,20) giữ đủ 220 ms → dragging; sau đó mở ngón theo các
   // đường tay thật. Điểm tay cố định độ cao 0,25 m.
   const pt = { x: 0, z: 0.1, heightM: 0.25 };
   type Frame = { ratio: number; pose?: FingerPose; hasHand?: boolean };
@@ -299,8 +299,8 @@ console.log('--- §7: tay thật buông — máy ý định không được kẹ
       }
       t += 33;
     };
-    // Chụm cầm 240 ms → grab/dragging.
-    for (let i = 0; i < 8; i++) feed({ ratio: 0.2 });
+    // Chụm cầm ~300 ms → grab/dragging (giữ cầm 220 ms từ 21/12).
+    for (let i = 0; i < 10; i++) feed({ ratio: 0.2 });
     const grabAt = emits.includes('grab');
     if (!grabAt) return { emits, state: m.current, releaseAtMs };
     for (const f of frames) feed(f);
@@ -428,7 +428,7 @@ console.log('--- §9: buông theo POSE mở + ratio hạ thấp (user 05:23: v�
       emits.push(...out.emits.map((e) => e.type));
       t += 33;
     };
-    for (let i = 0; i < 8; i++) feed(0.2, 'other');
+    for (let i = 0; i < 10; i++) feed(0.2, 'other'); // giữ cầm 220 ms (21/12)
     for (let i = 0; i < frames; i++) feed(ratio, pose);
     return { emits, state: m.current };
   };

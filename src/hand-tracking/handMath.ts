@@ -422,12 +422,18 @@ export const HAND_FORCE_RELEASE_RESET_MS = 80;
 export const HAND_FIST_CONFIRM_MS = 100;
 /** Cầm lại vật vừa buông: chụm lại < 300 ms sau buông → ưu tiên vật đó. */
 export const HAND_REGRAB_WINDOW_MS = 300;
-/** Sàn tap (Vòng 47, G9): chụm < 100 ms thì không phát gì — chống flicker
- *  1 khung bị phát thành 'tap' (V26 7h giữ nguyên: chụm 50 ms không phát gì). */
-export const HAND_TAP_MIN_MS = 100;
-/** Giữ chụm (Vòng 47): chụm liên tục đủ 150 ms mới tính là cầm (grab);
- *  chụm 100–150 ms rồi buông thì tính là tap (chọn, không cầm). */
-export const HAND_PINCH_HOLD_MS = 150;
+/** Sàn tap (Vòng 47, G9; nới 21/12 theo đo người dùng ảo): chụm < 80 ms
+ *  thì không phát gì — chống flicker 1 khung bị phát thành 'tap'
+ *  (chụm 50 ms không phát gì). */
+export const HAND_TAP_MIN_MS = 80;
+/** Giữ chụm (Vòng 47; chỉnh 21/12 theo đo người dùng ảo): chụm liên tục
+ *  đủ 220 ms mới tính là cầm (grab); chụm 80–220 ms rồi buông thì tính
+ *  là tap (chọn, không cầm). Đo ảo 800 lượt 21/12: cửa sổ 220 ms cho
+ *  tap đúng ý 85,4% so với 83,0% ở 210 ms, oan gần như không đổi, cầm
+ *  96,3% so với 96,4%, chậm thêm ~12 ms — áp mặc định 220 theo chốt
+ *  tự cải tiến của user. Rollback: hiệu chuẩn cá nhân vẫn đặt được
+ *  holdMs=210 (kẹp [100;250]) hoặc đổi hằng này về 210. */
+export const HAND_PINCH_HOLD_MS = 220;
 /** Nhịp commit vị trí/góc vật đang cầm (Vòng 48, từ 100 ms): 'move' và
  *  'rotate' commit thưa theo nhịp này — vị trí logic đuổi kịp vị trí trực
  *  quan nhanh hơn lúc buông (lệch đáp giảm một nửa); chi phí gấp đôi số
@@ -1224,7 +1230,7 @@ export interface HandIntentInput {
   rawPoint?: BenchPoint;
   /** GĐ1 14/12/2026 (mục 7): ngưỡng pinch cá nhân đã kẹp trần cứng
    *  (handPrecision.clampHandPinchCalibration). Không truyền = mặc
-   *  định 0,30/0,45/force 0,32/giữ 150 ms như cũ. */
+   *  định 0,30/0,45/force 0,32/giữ 220 ms. */
   calibration?: HandPinchCalibration;
   /** GĐ1 14/12/2026 (mục 6): clutch/đóng băng mất dấu ngắn — suppress
    *  mọi đường buông (release/place/tracking-lost) khung này. Panel
@@ -1238,10 +1244,10 @@ export interface HandIntentInput {
  *
  * - idle → hover khi thấy tay; hover → grab-intent khi chụm cầm thật
  *   (grabPinch theo P1 — Vòng 47; không còn đòi pose 'pinch'); grab-intent
- *   → dragging khi giữ đủ 150 ms (PinchStateMachine) và phát 'grab';
+ *   → dragging khi giữ đủ 220 ms (PinchStateMachine) và phát 'grab';
  *   dragging → hover khi buông (tỉ lệ > 0,45 giữ liên tục 100 ms — chống
  *   buông nhầm) và LUÔN phát 'release' (G9: không còn 'tap' cướp grab);
- *   chụm 100–150 ms rồi buông khi chưa từng vào dragging thì phát 'tap'
+ *   chụm 80–220 ms rồi buông khi chưa từng vào dragging thì phát 'tap'
  *   (chọn vật, không cầm); chụm < 100 ms thì không phát gì. Thoát
  *   grab-intent khi tỉ lệ > 0,45 hoặc nắm đấm — pose flicker 'other'
  *   (tỉ lệ vẫn < 0,30) không thoát (G8 một phần). dragging + nắm tay giữ
@@ -1361,15 +1367,16 @@ export class HandIntentMachine {
         emits.push({ type: 'grab', point: input.point, rawPoint: input.rawPoint });
         this.state = 'dragging';
       } else if (effectiveRatio > pinchOff || input.pose === 'fist') {
-        // Buông trước khi đủ giữ 150 ms, hoặc nắm đấm → không cầm. G9(i):
-        // chụm đủ sàn tap (100 ms) nhưng < 150 ms, chưa từng vào dragging
+        // Buông trước khi đủ giữ cầm, hoặc nắm đấm → không cầm. G9(i):
+        // chụm đủ sàn tap (80 ms) nhưng chưa đủ giữ cầm, chưa vào dragging
         // thì phát 'tap' (chọn vật, không cầm); chụm < 100 ms thì không
         // phát gì (chống flicker 1 khung — V26 7h). 'tap' không chạm
         // grab/holding nên không còn vật "dính ma" như G9 cũ.
         const heldMs = this.grabIntentSinceMs === 0 ? 0 : nowMs - this.grabIntentSinceMs;
-        // GĐ1 14/12/2026 (mục 7): cửa sổ tap giữ trần 150 ms bất kể
-        // giữ chụm hiệu chuẩn tới 250 ms (tap = [100, min(hold,150))).
-        if (heldMs >= HAND_TAP_MIN_MS && heldMs < Math.min(holdMs, HAND_PINCH_HOLD_MS)) {
+        // 21/12/2026 (đo người dùng ảo): cửa sổ tap = [80, holdMs) —
+        // trần tap đi theo giữ chụm hiệu chuẩn (mặc định 220 ms) thay
+        // vì kẹp cứng 150 ms như trước, cửa sổ cũ quá hẹp cho tap thật.
+        if (heldMs >= HAND_TAP_MIN_MS && heldMs < holdMs) {
           emits.push({ type: 'tap', point: input.point, rawPoint: input.rawPoint });
         }
         this.state = 'hover';

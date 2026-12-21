@@ -247,7 +247,7 @@ console.log('4. TwoHandGrabTracker (G9: 1 nắm neo + 1 chụm dẫn)');
   check('chưa cầm vật + neo nắm → vẫn single (không cầm gì)', (() => {
     const t0 = new TwoHandGrabTracker();
     t0.update({ ...base, holding: false, nowMs: T0 });
-    t0.update({ ...base, holding: false, nowMs: T0 + 200 });
+    t0.update({ ...base, holding: false, nowMs: T0 + 250 });
     return t0.current === 'single';
   })());
   check('neo nắm lúc đầu → chưa two-hand (chưa đủ 100 ms)', t.update({ ...base, nowMs: T0 }).mode === 'single');
@@ -258,7 +258,7 @@ console.log('4. TwoHandGrabTracker (G9: 1 nắm neo + 1 chụm dẫn)');
     t0.update({ ...base, nowMs: T0 });
     t0.update({ ...base, nowMs: T0 + 50 });
     t0.update({ ...base, anchorFisted: false, nowMs: T0 + 80 });
-    t0.update({ ...base, nowMs: T0 + 200 });
+    t0.update({ ...base, nowMs: T0 + 250 });
     return t0.current === 'single';
   })());
   check(
@@ -271,7 +271,7 @@ console.log('4. TwoHandGrabTracker (G9: 1 nắm neo + 1 chụm dẫn)');
   check(
     'tay dẫn chụm lại (neo còn nắm) → two-hand',
     (() => {
-      const r = t.update({ ...base, nowMs: T0 + 200 });
+      const r = t.update({ ...base, nowMs: T0 + 250 });
       return r.mode === 'two-hand' && r.drop === false;
     })(),
   );
@@ -469,11 +469,11 @@ console.log('10. Hồi quy GĐ1/GĐ2 (assert tĩnh)');
   check('mapper mới: tay lên → cao lên', benchPointFromHand({ x: 0.5, y: 0.3, z: 0 }, 140, 121.6, 0).heightM > benchPointFromHand({ x: 0.5, y: 0.5, z: 0 }, 140, 121.6, 0).heightM);
   check("nắm đấm phân loại đúng 'fist' (không cầm nhầm)", classifyFingerPose(mkHand({ pose: 'fist' })) === 'fist');
   check("chụm đúng 'pinch' (3 ngón kia xòe)", classifyFingerPose(mkHand({ pose: 'pinch' })) === 'pinch');
-  check('máy trạng thái 1 tay: chụm 150 ms → grab', (() => {
+  check('máy trạng thái 1 tay: chụm ≥220 ms → grab', (() => {
     const m = new HandIntentMachine();
     const pt = { x: 0, z: 0, heightM: 0.1 };
     m.update({ hasHand: true, pose: 'pinch', pinchRatio: 0.2, point: pt, nowMs: T0 });
-    const r = m.update({ hasHand: true, pose: 'pinch', pinchRatio: 0.2, point: pt, nowMs: T0 + 200 });
+    const r = m.update({ hasHand: true, pose: 'pinch', pinchRatio: 0.2, point: pt, nowMs: T0 + 250 });
     return r.emits.some((e) => e.type === 'grab');
   })());
   check('luật đóng băng Z: nhảy cỡ > 25% → đóng băng', (() => {

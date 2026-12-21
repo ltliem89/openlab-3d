@@ -4,7 +4,7 @@
 // handButtons.ts (handSession phía chunk chính import). Nội dung giữ
 // nguyên văn từ handButtons.ts (V61/V67/V68), không đổi hành vi.
 // ---------------------------------------------------------------------------
-import type { SceneInstance } from '../domain/types';
+import type { CircuitWire, SceneInstance } from '../domain/types';
 import type { Group } from 'three';
 import { Vector3 } from 'three';
 import {
@@ -24,6 +24,15 @@ import type {
 // DeviceControlProfile thật — module này chỉ viewport lazy + modal lazy
 // import nên profile không vào chunk chính (cùng lý do tách file V75).
 import { getDeviceControlProfile } from '../device-control/DeviceControlProfilesData';
+// Iron Man Ngày 3 (21/12/2026): neo cọc dây từ bảng terminal dùng
+// chung solver/chuột (AssemblySystem đã ở chunk lazy viewport) +
+// neo van từ mesh khóa/vòi thật. Luật thuần ở handWiring.ts.
+import {
+  CIRCUIT_TERMINALS_BY_ARCHETYPE,
+  getTerminalWorldPosition,
+} from '../three-runtime/AssemblySystem';
+import { terminalKey } from './handWiring';
+import type { HandTerminalAnchor, HandValveAnchor } from './handWiring';
 
 /**
  * Cạnh synapse mỗi nút kích hoạt — ID THẬT trong neuralNetworkTopology.ts
@@ -164,13 +173,10 @@ export function buildHandButtonAnchors(
  * stateKey/min/max/step lấy nguyên từ part 'rheostat_slider' của
  * DeviceControlProfile (đúng số chuột inspector dùng).
  *
- * Van boolean (stopcock_valve/dispenser_valve_tap) CỐ Ý chưa neo ở GĐ1:
- * profile phễu chiết ghi isStopcockOpen nhưng 3D/App đọc isValveOpen
- * (lệch stateKey có sẵn), còn isValveOpen của bình cấp nước/phễu chiết
- * là cờ hoạt ảnh tạm do App tự đóng sau ~1,15–1,25 s kèm chuyển thể
- * tích thật — toggle tay chỉ bật cờ sẽ hiện dòng chảy mà không chuyển
- * nước (bịa hiện tượng). Cần vòng riêng thống nhất state + chuyển
- * thể tích rồi mới nối; không bịa state tuyến tính cho van.
+ * Van boolean: GĐ1 cố ý chưa neo vì lệch stateKey + cờ hoạt ảnh bịa
+ * hiện tượng; Iron Man Ngày 3 (21/12/2026) đã thống nhất khóa chuẩn
+ * isValveOpen + transition chuyển thể tích bảo toàn phía App nên neo
+ * van ở buildHandValveAnchors dưới đây (tay chỉ gửi ý định toggle).
  */
 export function buildHandSliderAnchors(
   instances: readonly SceneInstance[],
@@ -216,6 +222,94 @@ export function buildHandSliderAnchors(
       min: part.limits.min,
       max: part.limits.max,
       step: part.limits.step,
+    });
+  }
+  return out;
+}
+
+/**
+ * Iron Man Ngày 3 — neo cọc nối dây từ bảng terminal dùng chung
+ * (CIRCUIT_TERMINALS_BY_ARCHETYPE + yaw instance, cùng nguồn solver
+ * và chuột; không hardcode tọa độ bàn). Chỉ instance visible trên
+ * bàn. wiredToKeys suy từ scene.circuitWires hiện tại để luật trùng
+ * dây/tap tháo đọc đúng trạng thái thật.
+ */
+export function buildHandTerminalAnchors(
+  instances: readonly SceneInstance[],
+  getArchetype: (inst: SceneInstance) => string | undefined,
+  benchSurfaceY: number,
+  circuitWires: readonly CircuitWire[],
+): HandTerminalAnchor[] {
+  const out: HandTerminalAnchor[] = [];
+  for (const inst of instances) {
+    if (!inst.visible || inst.instanceState.attachmentSlot !== 'bench') continue;
+    const arch = getArchetype(inst);
+    if (!arch) continue;
+    const specs = CIRCUIT_TERMINALS_BY_ARCHETYPE[arch];
+    if (!specs) continue;
+    for (const spec of specs) {
+      const pos = getTerminalWorldPosition(inst, spec.terminalId, arch);
+      if (!pos) continue;
+      const wiredToKeys: string[] = [];
+      for (const w of circuitWires) {
+        if (w.from.instanceId === inst.instanceId && w.from.terminalId === spec.terminalId) {
+          wiredToKeys.push(terminalKey(w.to.instanceId, w.to.terminalId));
+        } else if (w.to.instanceId === inst.instanceId && w.to.terminalId === spec.terminalId) {
+          wiredToKeys.push(terminalKey(w.from.instanceId, w.from.terminalId));
+        }
+      }
+      out.push({
+        instanceId: inst.instanceId,
+        terminalId: spec.terminalId,
+        polarity: spec.polarity,
+        labelShortVi: spec.labelShortVi,
+        x: pos[0],
+        heightM: pos[1] - benchSurfaceY,
+        z: pos[2],
+        wiredToKeys,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Iron Man Ngày 3 — neo van boolean từ mesh thật: khóa phễu chiết
+ * 'handle' (ProceduralLabModels separatory-funnel), vòi bình cấp
+ * nước 'plunger' (water-dispenser). Thiếu mesh = không neo
+ * (fail-closed). Bình tràn KHÔNG neo: isValveOpen ở đó là cờ hoạt
+ * ảnh tràn suy ra, không phải van điều khiển được.
+ */
+export function buildHandValveAnchors(
+  instances: readonly SceneInstance[],
+  getArchetype: (inst: SceneInstance) => string | undefined,
+  getGroup: (instanceId: string) => Group | undefined,
+  benchSurfaceY: number,
+): HandValveAnchor[] {
+  const out: HandValveAnchor[] = [];
+  const v = new Vector3();
+  for (const inst of instances) {
+    if (!inst.visible || inst.instanceState.attachmentSlot !== 'bench') continue;
+    const arch = getArchetype(inst);
+    const spec =
+      arch === 'separatory-funnel'
+        ? { valveId: 'stopcock_valve' as const, meshName: 'handle' }
+        : arch === 'water-dispenser'
+          ? { valveId: 'dispenser_valve_tap' as const, meshName: 'plunger' }
+          : null;
+    if (!spec) continue;
+    const group = getGroup(inst.instanceId);
+    if (!group) continue;
+    group.updateWorldMatrix(true, true);
+    const mesh = group.getObjectByName(spec.meshName);
+    if (!mesh) continue;
+    mesh.getWorldPosition(v);
+    out.push({
+      valveId: spec.valveId,
+      instanceId: inst.instanceId,
+      x: v.x,
+      heightM: v.y - benchSurfaceY,
+      z: v.z,
     });
   }
   return out;

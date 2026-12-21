@@ -145,14 +145,14 @@ export function handAnchorDistanceM(
 // mới: cursor DOM (panel, thắng tuyệt đối) > đang cầm vật > zoom↔quay >
 // twist > affordance bộ phận con (dwell nút / kéo slider — cùng bậc, hòa
 // thì không đoán) > cầm vật cha / chọn vật. Dwell/drag chỉ khởi động tại
-// sự kiện 'grab' (chụm đã giữ ≥150 ms theo HandIntentMachine) khi tay
+// sự kiện 'grab' (chụm đã giữ ≥220 ms theo HandIntentMachine) khi tay
 // rảnh và điểm chụm trúng hitbox bộ phận — lướt qua khi đang chụm từ nơi
 // khác không bao giờ kích hoạt (chống Midas touch).
 // ---------------------------------------------------------------------------
 
 /**
  * Thời gian chụm giữ THÊM trên nút (ms, tính từ sự kiện 'grab' — lúc đó
- * chụm đã bền ≥150 ms) để dwell bấm nút. Tổng thời gian chụm ≈ 600 ms,
+ * chụm đã bền ≥220 ms) để dwell bấm nút. Tổng thời gian chụm ≈ 600 ms,
  * trong dải thử 500–800 ms của lộ trình §2/§4 (dwell có vòng tiến trình
  * cho nút nhỏ). CHƯA CHỐT — chờ đo tay thật 20 lượt (oan ≤1/20, đúng ý
  * ≥16/20); không nới/thu theo harness.

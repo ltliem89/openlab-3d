@@ -105,6 +105,40 @@ import type {
   HandButtonId,
   HandSliderAnchor,
 } from './handButtons';
+import {
+  evaluateHandWireDrop,
+  findHandValvePress,
+  handWireHover,
+  isHandValveHit,
+  pickHandTerminal,
+} from './handWiring';
+import type {
+  HandTerminalAnchor,
+  HandValveAnchor,
+  HandValveId,
+  HandWireHover,
+} from './handWiring';
+import {
+  beginHandKnobTwist,
+  isHandKnobButton,
+  updateHandKnobTwist,
+  updateHandPointHold,
+} from './handKnobPoint';
+import type {
+  HandKnobTwistState,
+  HandPointAnchor,
+  HandPointHoldState,
+} from './handKnobPoint';
+import {
+  beginHandPourStir,
+  isLiquidVesselArchetype,
+  isStirRodArchetype,
+  knownLiquidMl,
+  mouthOverReceiverM,
+  updateHandPour,
+  updateHandStir,
+} from './handPourStir';
+import type { HandPourStirState } from './handPourStir';
 
 /**
  * Vòng 63: biên trên của dải "trượt lưới gần" (m) — vật buông tay đáp bàn
@@ -329,7 +363,7 @@ export interface HandSessionState {
   } | null;
   /**
    * GĐ1 P1-1 14/12/2026: chụm-kéo tuyến tính slider/van trượt — chụm trên
-   * tay cầm (hitbox ≥26 mm) giữ ≥150 ms (sự kiện 'grab'), kéo dọc trục,
+   * tay cầm (hitbox ≥26 mm) giữ ≥220 ms (sự kiện 'grab'), kéo dọc trục,
    * vùng chết 6 mm, kéo >12 mm hủy tap (committed); giá trị phát qua
    * effect dispatch-slider-value để App chốt đúng đường chuột inspector.
    * Buông/mất dấu = kết thúc kéo, giá trị giữ nguyên như chuột.
@@ -347,13 +381,58 @@ export interface HandSessionState {
    * tới khi buông chụm (release/place/tracking-lost mở khóa).
    */
   affordanceTieLock: boolean;
+  /**
+   * Iron Man Ngày 3 (21/12/2026): chụm-kéo đầu dây — chụm giữ trên cọc
+   * (gần-tâm thắng rõ) bắt đầu kéo, hover chỉ tô màu/nhãn, buông trong
+   * 30 mm quanh cọc đích hợp lệ mới phát dispatch-wire-connect (App
+   * ghi cùng scene.circuitWires như chuột). Đang kéo khóa họ cử chỉ:
+   * zoom/quay/cầm vật/tap không cướp; mất dấu hủy kéo không tạo dây.
+   */
+  wireDrag: {
+    source: HandTerminalAnchor;
+    lastHoverKey: string;
+  } | null;
+  /**
+   * Iron Man Ngày 3: dwell van boolean (phễu chiết/bình cấp nước) —
+   * chụm giữ trên khóa/vòi đủ HAND_BUTTON_DWELL_MS phát
+   * dispatch-valve-toggle đúng 1 lần; App chạy transition chuyển thể
+   * tích bảo toàn, tay không ghi thẳng isValveOpen.
+   */
+  valveDwell: {
+    anchor: HandValveAnchor;
+    startedMs: number;
+    fired: boolean;
+    lastProgress: number;
+  } | null;
+  /**
+   * Iron Man Ngày 4 (21/12/2026): vặn núm xoay cổ tay — chụm giữ
+   * trong hitbox núm cycle (psu-voltage/lamp-beam-mode) khi ctx bật
+   * knobEnabled và sự kiện kèm mẫu góc lăn; tích lũy đủ 30° nhảy 1
+   * nấc theo chiều vặn (lùi được). Đang vặn khóa họ cử chỉ như kéo
+   * dây; buông chưa nhảy nấc mà giữ đủ dwell = bấm +1 như cũ.
+   */
+  knobTwist: HandKnobTwistState | null;
+  /**
+   * Iron Man Ngày 4: chỉ tay giữ yên khi tay rảnh — pose riêng +
+   * ổn định 500 ms hiện đúng 1 nhãn tên bộ phận; cầm vật/affordance
+   * là reset + ẩn nhãn.
+   */
+  pointHold: HandPointHoldState | null;
+  /**
+   * Iron Man Ngày 5 (21/12/2026): phiên nghiêng rót/khuấy của lần
+   * cầm hiện tại (vật chứa chất lỏng hoặc que nhiệt kế). Khóa theo
+   * grabStartedMs — cầm lại là phiên mới, θ₀ ghi lại. Rót chỉ phát
+   * effect yêu cầu thể tích; App chốt qua planLiquidTransfer bảo
+   * toàn, reducer không ghi mực nước.
+   */
+  pourStir: HandPourStirState | null;
 }
 
 /** Vòng 73: cửa sổ double-tap kệ (khởi điểm 500 ms — chốt từ M3-fetch). */
 export const HAND_SHELF_DOUBLE_TAP_MS = 500;
 
 export function createHandSessionState(): HandSessionState {
-  return { grab: null, rotate: null, drops: {}, lastReleased: null, lastRotateBlockedNotify: null, lastShelfTap: null, buttonDwell: null, sliderDrag: null, affordanceTieLock: false };
+  return { grab: null, rotate: null, drops: {}, lastReleased: null, lastRotateBlockedNotify: null, lastShelfTap: null, buttonDwell: null, sliderDrag: null, affordanceTieLock: false, wireDrag: null, valveDwell: null, knobTwist: null, pointHold: null, pourStir: null };
 }
 
 // ---------------------------------------------------------------------------
@@ -477,6 +556,28 @@ export interface HandSessionContext {
    * slider (chụm trên tay cầm chạy đường cầm vật như cũ).
    */
   sliderAnchors?: HandSliderAnchor[];
+  /**
+   * Iron Man Ngày 3: neo cọc nối dây (bảng terminal + yaw, viewport
+   * tính). Rỗng/thiếu = cờ rollback tắt hoặc chưa có thiết bị mạch —
+   * chụm trên cọc chạy đường cầm vật như cũ.
+   */
+  terminalAnchors?: HandTerminalAnchor[];
+  /** Iron Man Ngày 3: neo van boolean (mesh khóa/vòi thật, fail-closed). */
+  valveAnchors?: HandValveAnchor[];
+  /**
+   * Iron Man Ngày 4: bật vặn núm cổ tay (cờ rollback
+   * HAND_KNOB_ENABLED ở App). Tắt/thiếu = núm chạy dwell bấm như cũ.
+   */
+  knobEnabled?: boolean;
+  /**
+   * Iron Man Ngày 4: neo nhãn chỉ tay (App dựng từ neo
+   * nút/slider/cọc/van; cờ HAND_POINT_ENABLED tắt = rỗng).
+   */
+  pointAnchors?: HandPointAnchor[];
+  /** Iron Man Ngày 5: bật nghiêng rót tay (cờ HAND_POUR_ENABLED). */
+  pourEnabled?: boolean;
+  /** Iron Man Ngày 5: bật khuấy que tay (cờ HAND_STIR_ENABLED). */
+  stirEnabled?: boolean;
   /** Hàm dịch thuần (App truyền translate đã bind lang) — reducer cần để dựng message toast, không import i18n. */
   translateFn: (key: string, params?: Record<string, string | number>) => string;
   /** Tên hiển thị của instance (customLabel → tên vi → assetId) — App truyền hàm đã bind assetsMap + instances tươi. */
@@ -529,6 +630,69 @@ export type HandSessionEffect =
       active: boolean;
       value: number;
     }
+  /** Iron Man Ngày 3: buông dây trúng cọc đích hợp lệ — App tạo dây
+   *  vào scene.circuitWires qua đúng đường chuột (chống trùng, màu
+   *  theo cực, cảnh báo sai jack), không đường ghi thứ hai. */
+  | {
+      kind: 'dispatch-wire-connect';
+      from: { instanceId: string; terminalId: string };
+      to: { instanceId: string; terminalId: string };
+    }
+  /** Iron Man Ngày 3: tap cọc đang có dây — App tháo dây tại cọc
+   *  (removeWiresAtTerminal như chuột). */
+  | { kind: 'dispatch-wire-unplug'; instanceId: string; terminalId: string }
+  /** Iron Man Ngày 3: trạng thái kéo dây cho tầng trực quan (vòng đích
+   *  xanh/đỏ + 1 nhãn); hover null khi kết thúc/hủy. Chỉ hiển thị. */
+  | {
+      kind: 'dispatch-wire-drag-state';
+      active: boolean;
+      source: { instanceId: string; terminalId: string; labelShortVi: string } | null;
+      hover: HandWireHover | null;
+    }
+  /** Iron Man Ngày 3: ý định toggle van — App chạy transition thống
+   *  nhất chuyển thể tích bảo toàn rồi mới ghi isValveOpen. */
+  | { kind: 'dispatch-valve-toggle'; valveId: HandValveId; instanceId: string }
+  /** Iron Man Ngày 3: tiến trình dwell van (0–1, null = ẩn vòng). */
+  | {
+      kind: 'dispatch-valve-dwell';
+      valveId: HandValveId;
+      instanceId: string;
+      progress: number | null;
+    }
+  /** Iron Man Ngày 4: nhảy 1 nấc núm theo chiều vặn — viewport chốt
+   *  qua đúng đường cycle chuột, kẹp hai đầu dải (không vòng tròn). */
+  | {
+      kind: 'dispatch-knob-step';
+      buttonId: HandButtonId;
+      instanceId: string;
+      direction: 1 | -1;
+    }
+  /** Iron Man Ngày 4: trạng thái vặn núm — viewport vẽ vòng + nhãn
+   *  clutch; App chuyển tiếp cho panel nới ngưỡng buông khi đang vặn. */
+  | {
+      kind: 'dispatch-knob-state';
+      active: boolean;
+      buttonId: HandButtonId | null;
+      instanceId: string | null;
+      clutchNeeded: boolean;
+    }
+  /** Iron Man Ngày 4: đúng 1 nhãn chỉ tay (null = ẩn). */
+  | { kind: 'dispatch-point-label'; label: string | null }
+  /** Iron Man Ngày 5: yêu cầu rót khung này — App chốt bảo toàn qua
+   *  planLiquidTransfer; targetId null = tràn ra bàn trừ nguồn. */
+  | {
+      kind: 'dispatch-hand-pour';
+      sourceId: string;
+      targetId: string | null;
+      requestedMl: number;
+      /** Mỏ rót theo chiều lăn cổ tay — App/viewport vẽ tràn tại đây. */
+      lipXM: number;
+      lipZM: number;
+      lipYM: number;
+      tiltDeg: number;
+    }
+  /** Iron Man Ngày 5: hoàn thành 1 lượt khuấy que ≥180° trong vật chứa. */
+  | { kind: 'dispatch-hand-stir'; containerId: string }
   | { kind: 'undock'; instanceId: string; point: BenchPoint }
   | {
       kind: 'dock';
@@ -1099,23 +1263,101 @@ function startSliderDrag(
   };
 }
 
+/** Iron Man Ngày 3: bắt đầu kéo dây từ cọc nguồn. */
+function startWireDrag(
+  state: HandSessionState,
+  source: HandTerminalAnchor,
+): HandSessionResult {
+  return {
+    state: { ...state, wireDrag: { source, lastHoverKey: 'none' } },
+    effects: [
+      {
+        kind: 'dispatch-wire-drag-state',
+        active: true,
+        source: {
+          instanceId: source.instanceId,
+          terminalId: source.terminalId,
+          labelShortVi: source.labelShortVi,
+        },
+        hover: { kind: 'none' },
+      },
+    ],
+  };
+}
+
+/** Iron Man Ngày 3: bắt đầu dwell van — vòng tiến trình từ 0. */
+function startValveDwell(
+  state: HandSessionState,
+  anchor: HandValveAnchor,
+  ctx: HandSessionContext,
+): HandSessionResult {
+  return {
+    state: {
+      ...state,
+      valveDwell: { anchor, startedMs: ctx.nowMs, fired: false, lastProgress: 0 },
+    },
+    effects: [
+      {
+        kind: 'dispatch-valve-dwell',
+        valveId: anchor.valveId,
+        instanceId: anchor.instanceId,
+        progress: 0,
+      },
+    ],
+  };
+}
+
+/** Khóa hover dây để chỉ phát effect khi đích/màu đổi. */
+function wireHoverKey(hover: HandWireHover): string {
+  switch (hover.kind) {
+    case 'none':
+      return 'none';
+    case 'valid':
+      return `valid:${hover.anchor.instanceId}:${hover.anchor.terminalId}`;
+    case 'invalid':
+      return `invalid:${hover.reason}:${hover.anchor.instanceId}:${hover.anchor.terminalId}`;
+    case 'ambiguous':
+      return `ambiguous:${hover.anchors.map((a) => `${a.instanceId}:${a.terminalId}`).join('|')}`;
+  }
+}
+
+/** Iron Man Ngày 4: ẩn nhãn chỉ tay + reset tracker (cầm vật/affordance). */
+function clearPointLabel(state: HandSessionState): HandSessionResult {
+  if (!state.pointHold) return { state, effects: [] };
+  return {
+    state: { ...state, pointHold: null },
+    effects:
+      state.pointHold.label != null
+        ? [{ kind: 'dispatch-point-label', label: null }]
+        : [],
+  };
+}
+
 export function applyHandEvent(
   state: HandSessionState,
   event: HandEvent,
   ctx: HandSessionContext,
 ): HandSessionResult {
   if (event.type === 'grab') {
-    // GĐ1 14/12/2026: affordance đang giữ quyền (dwell/drag/hòa) thì
-    // 'grab' thứ hai không được cướp — một chủ tại một thời điểm.
-    if (state.buttonDwell || state.sliderDrag || state.affordanceTieLock) {
+    // GĐ1 14/12/2026 + Ngày 3: affordance đang giữ quyền
+    // (dwell/kéo/hòa/kéo dây) thì 'grab' thứ hai không được cướp —
+    // một chủ tại một thời điểm, khóa họ cử chỉ khi đang kéo dây.
+    if (
+      state.buttonDwell ||
+      state.sliderDrag ||
+      state.wireDrag ||
+      state.valveDwell ||
+      state.knobTwist ||
+      state.affordanceTieLock
+    ) {
       return { state, effects: [] };
     }
-    // GĐ1 14/12/2026: arbitration affordance bộ phận con — chỉ khi tay
-    // rảnh (không cầm vật, không twist): chụm giữ (≥150 ms, panel đã xác
-    // nhận) trúng hitbox nút/slider thì dwell/kéo thắng cầm vật cha.
-    // Tap nhanh 100–150 ms không tới đây (panel phát 'tap') nên giữ
-    // nguyên đường bấm nút/chọn vật cũ. Lướt qua khi đang chụm từ nơi
-    // khác cũng không tới đây vì 'grab' chỉ phát 1 lần lúc bắt đầu chụm.
+    // Arbitration affordance bộ phận con — chỉ khi tay rảnh (không cầm
+    // vật, không twist): chụm giữ (≥220 ms, panel đã xác nhận) trúng
+    // hitbox nút/slider/cọc dây/van thì affordance thắng cầm vật cha.
+    // Nhiều họ cùng trúng: tâm gần nhất thắng rõ (chênh ≥
+    // HAND_AFFORDANCE_TIE_M), hòa thì không đoán — khóa tới khi buông.
+    // Riêng cọc dây hòa nhau (PSU 17 mm/DMM 24 mm) cũng khóa như vậy.
     if (!state.grab && !state.rotate) {
       const btn =
         ctx.buttonAnchors && ctx.buttonAnchors.length > 0
@@ -1125,22 +1367,82 @@ export function applyHandEvent(
         ctx.sliderAnchors && ctx.sliderAnchors.length > 0
           ? findHandSliderPress(ctx.sliderAnchors, event.point)
           : null;
-      if (btn && sld) {
-        const dBtn = handAnchorDistanceM(btn, event.point);
-        const dSld = handAnchorDistanceM(sld, event.point);
-        if (Math.abs(dBtn - dSld) < HAND_AFFORDANCE_TIE_M) {
-          // Hòa: không đoán — khóa tới khi buông chụm.
+      const termPick =
+        ctx.terminalAnchors && ctx.terminalAnchors.length > 0
+          ? pickHandTerminal(ctx.terminalAnchors, event.point)
+          : ({ kind: 'none' } as const);
+      const vlv =
+        ctx.valveAnchors && ctx.valveAnchors.length > 0
+          ? findHandValvePress(ctx.valveAnchors, event.point)
+          : null;
+      if (termPick.kind === 'ambiguous' && !btn && !sld && !vlv) {
+        return { state: { ...state, affordanceTieLock: true }, effects: [] };
+      }
+      type Candidate =
+        | { kind: 'button'; d: number; anchor: HandButtonAnchor }
+        | { kind: 'slider'; d: number; anchor: HandSliderAnchor }
+        | { kind: 'terminal'; d: number; anchor: HandTerminalAnchor }
+        | { kind: 'valve'; d: number; anchor: HandValveAnchor };
+      const candidates: Candidate[] = [];
+      if (btn) candidates.push({ kind: 'button', d: handAnchorDistanceM(btn, event.point), anchor: btn });
+      if (sld) candidates.push({ kind: 'slider', d: handAnchorDistanceM(sld, event.point), anchor: sld });
+      if (termPick.kind === 'hit') candidates.push({ kind: 'terminal', d: termPick.distanceM, anchor: termPick.anchor });
+      if (vlv) candidates.push({ kind: 'valve', d: handAnchorDistanceM(vlv, event.point), anchor: vlv });
+      if (candidates.length > 0) {
+        candidates.sort((a, b) => a.d - b.d);
+        const [winner, runnerUp] = candidates;
+        if (runnerUp && runnerUp.d - winner.d < HAND_AFFORDANCE_TIE_M) {
           return { state: { ...state, affordanceTieLock: true }, effects: [] };
         }
-        // Tâm gần hơn rõ ràng thắng; nhánh thắng xử lý ở dưới bằng cách
-        // loại nhánh thua.
-        if (dBtn < dSld) {
-          return startButtonDwell(state, btn, ctx);
+        switch (winner.kind) {
+          case 'button': {
+            // Iron Man Ngày 4: núm cycle + mẫu góc lăn + cờ bật =
+            // phiên vặn cổ tay thay dwell (buông chưa nhảy nấc mà
+            // giữ đủ dwell vẫn bấm +1 ở nhánh release — parity).
+            const knobSample = event.knob;
+            if (
+              ctx.knobEnabled &&
+              knobSample &&
+              Number.isFinite(knobSample.rollDeg) &&
+              isHandKnobButton(winner.anchor.buttonId)
+            ) {
+              const cleared = clearPointLabel(state);
+              return {
+                state: {
+                  ...cleared.state,
+                  knobTwist: beginHandKnobTwist({
+                    buttonId: winner.anchor.buttonId,
+                    instanceId: winner.anchor.instanceId,
+                    sample: knobSample,
+                    point: event.point,
+                    nowMs: ctx.nowMs,
+                  }),
+                },
+                effects: [
+                  ...cleared.effects,
+                  {
+                    kind: 'dispatch-knob-state',
+                    active: true,
+                    buttonId: winner.anchor.buttonId,
+                    instanceId: winner.anchor.instanceId,
+                    clutchNeeded: false,
+                  },
+                ],
+              };
+            }
+            return startButtonDwell(state, winner.anchor, ctx);
+          }
+          case 'slider':
+            return startSliderDrag(state, winner.anchor, event.point, ctx);
+          case 'terminal':
+            return startWireDrag(state, winner.anchor);
+          case 'valve':
+            return startValveDwell(state, winner.anchor, ctx);
         }
-        return startSliderDrag(state, sld, event.point, ctx);
       }
-      if (btn) return startButtonDwell(state, btn, ctx);
-      if (sld) return startSliderDrag(state, sld, event.point, ctx);
+      if (termPick.kind === 'ambiguous') {
+        return { state: { ...state, affordanceTieLock: true }, effects: [] };
+      }
     }
     // Vòng 47: kèm điểm thô — findNearest đánh giá 2 ứng viên (vật kệ
     // bằng điểm đã dính, vật bàn bằng điểm thô).
@@ -1262,13 +1564,54 @@ export function applyHandEvent(
         level: 'info',
       },
     );
+    // P1 kiểm định rót/khuấy 21/12: θ₀ chốt NGAY lúc chụm cầm
+    // (mẫu góc lăn kèm sự kiện grab), không chờ mẫu move đầu tiên —
+    // cầm cốc khi cổ tay đã lăn sẵn không còn lệch mốc ngưỡng 28°.
+    const grabArch = ctx.resolveArchetype(target);
+    const pourStirAtGrab =
+      event.knob &&
+      Number.isFinite(event.knob.rollDeg) &&
+      ((ctx.pourEnabled && isLiquidVesselArchetype(grabArch)) ||
+        (ctx.stirEnabled && isStirRodArchetype(grabArch)))
+        ? beginHandPourStir(target.instanceId, event.knob.rollDeg, ctx.nowMs, grab.grabStartedMs)
+        : null;
     return {
-      state: { ...state, grab, drops: nextDrops },
+      state: { ...state, grab, drops: nextDrops, pourStir: pourStirAtGrab },
       effects,
     };
   }
 
   if (event.type === 'move') {
+    // Iron Man Ngày 4: đang vặn núm — mỗi khung là 1 mẫu góc lăn;
+    // nhảy nấc khi tích lũy đủ 30°, clutch đổi trạng thái mới phát
+    // effect nhãn. Không commit vị trí vật cha (khóa họ cử chỉ).
+    if (state.knobTwist) {
+      const twist = state.knobTwist;
+      if (!event.knob) return { state, effects: [] };
+      const upd = updateHandKnobTwist(twist, event.knob, event.point, ctx.nowMs);
+      const effects: HandSessionEffect[] = [];
+      for (let i = 0; i < Math.abs(upd.steps); i += 1) {
+        effects.push({
+          kind: 'dispatch-knob-step',
+          buttonId: twist.buttonId,
+          instanceId: twist.instanceId,
+          direction: upd.steps > 0 ? 1 : -1,
+        });
+      }
+      if (upd.clutchChanged) {
+        effects.push({
+          kind: 'dispatch-knob-state',
+          active: true,
+          buttonId: twist.buttonId,
+          instanceId: twist.instanceId,
+          clutchNeeded: upd.state.clutchNeeded,
+        });
+      }
+      if (upd.state === twist && effects.length === 0) {
+        return { state, effects: [] };
+      }
+      return { state: { ...state, knobTwist: upd.state }, effects };
+    }
     // GĐ1 14/12/2026: dwell bấm nút — mỗi khung 'move' là 1 mẫu: còn
     // trong hitbox thì vòng tiến theo thời gian thật (rớt khung không
     // reset, jitter trong hitbox không reset); rời hitbox trước khi đầy
@@ -1389,9 +1732,109 @@ export function applyHandEvent(
               ],
       };
     }
+    // Iron Man Ngày 3: đang kéo dây — hover chỉ đổi màu/nhãn đích,
+    // không nối, không commit vị trí vật cha (khóa họ cử chỉ).
+    if (state.wireDrag) {
+      const drag = state.wireDrag;
+      const freshSource =
+        ctx.terminalAnchors?.find(
+          (a) =>
+            a.instanceId === drag.source.instanceId &&
+            a.terminalId === drag.source.terminalId,
+        ) ?? drag.source;
+      const hover = handWireHover(
+        freshSource,
+        ctx.terminalAnchors ?? [],
+        event.point,
+      );
+      const key = wireHoverKey(hover);
+      if (key === drag.lastHoverKey) return { state, effects: [] };
+      return {
+        state: { ...state, wireDrag: { source: freshSource, lastHoverKey: key } },
+        effects: [
+          {
+            kind: 'dispatch-wire-drag-state',
+            active: true,
+            source: {
+              instanceId: freshSource.instanceId,
+              terminalId: freshSource.terminalId,
+              labelShortVi: freshSource.labelShortVi,
+            },
+            hover,
+          },
+        ],
+      };
+    }
+    // Iron Man Ngày 3: dwell van — cùng luật dwell nút: rời hitbox
+    // trước khi đầy vòng = hủy; đầy vòng toggle đúng 1 lần.
+    if (state.valveDwell) {
+      const dwell = state.valveDwell;
+      if (dwell.fired) return { state, effects: [] };
+      const fresh =
+        ctx.valveAnchors?.find(
+          (a) => a.valveId === dwell.anchor.valveId && a.instanceId === dwell.anchor.instanceId,
+        ) ?? dwell.anchor;
+      if (!isHandValveHit(fresh, event.point)) {
+        return {
+          state: { ...state, valveDwell: null, affordanceTieLock: true },
+          effects: [
+            {
+              kind: 'dispatch-valve-dwell',
+              valveId: dwell.anchor.valveId,
+              instanceId: dwell.anchor.instanceId,
+              progress: null,
+            },
+          ],
+        };
+      }
+      const progress = (ctx.nowMs - dwell.startedMs) / HAND_BUTTON_DWELL_MS;
+      if (progress >= 1) {
+        return {
+          state: { ...state, valveDwell: { ...dwell, fired: true, lastProgress: 1 } },
+          effects: [
+            { kind: 'dispatch-valve-dwell', valveId: dwell.anchor.valveId, instanceId: dwell.anchor.instanceId, progress: 1 },
+            { kind: 'dispatch-valve-toggle', valveId: dwell.anchor.valveId, instanceId: dwell.anchor.instanceId },
+            { kind: 'dispatch-valve-dwell', valveId: dwell.anchor.valveId, instanceId: dwell.anchor.instanceId, progress: null },
+          ],
+        };
+      }
+      const clamped = Math.max(0, progress);
+      if (clamped - dwell.lastProgress < 0.02) return { state, effects: [] };
+      return {
+        state: { ...state, valveDwell: { ...dwell, lastProgress: clamped } },
+        effects: [
+          {
+            kind: 'dispatch-valve-dwell',
+            valveId: dwell.anchor.valveId,
+            instanceId: dwell.anchor.instanceId,
+            progress: clamped,
+          },
+        ],
+      };
+    }
     if (state.affordanceTieLock) return { state, effects: [] };
     const grab = state.grab;
-    if (!grab) return { state, effects: [] };
+    if (!grab) {
+      // Iron Man Ngày 4: tay rảnh — chỉ tay giữ yên hiện đúng 1
+      // nhãn. Không neo nhãn (cờ tắt) thì không theo dõi.
+      if (!ctx.pointAnchors || ctx.pointAnchors.length === 0) {
+        return clearPointLabel(state);
+      }
+      if (state.rotate) return clearPointLabel(state);
+      const upd = updateHandPointHold(
+        state.pointHold,
+        event.pointPose ?? null,
+        event.point,
+        ctx.pointAnchors,
+        ctx.nowMs,
+      );
+      return {
+        state: { ...state, pointHold: upd.state },
+        effects: upd.labelChanged
+          ? [{ kind: 'dispatch-point-label', label: upd.state?.label ?? null }]
+          : [],
+      };
+    }
     const now = ctx.nowMs;
     if (now - grab.lastCommitMs < HAND_COMMIT_INTERVAL_MS) return { state, effects: [] };
     let nextGrab: HandSessionGrab = { ...grab, lastCommitMs: now };
@@ -1472,7 +1915,163 @@ export function applyHandEvent(
       instanceId: grab.instanceId,
       positionM: [handX, clampedY, handZ],
     });
-    return { state: { ...state, grab: nextGrab }, effects };
+    // Iron Man Ngày 5: nghiêng rót / khuấy que khi đang cầm vật chứa
+    // hoặc que nhiệt kế. Mẫu góc lăn đi cùng sự kiện move (panel cấp
+    // như vặn núm); thiếu mẫu/cờ tắt = không rót, cầm vật như cũ.
+    let pourStir = state.pourStir;
+    const heldArch = ctx.resolveArchetype(inst);
+    const heldAsset = ctx.getAsset(inst.assetId);
+    if (
+      event.knob &&
+      Number.isFinite(event.knob.rollDeg) &&
+      ((ctx.pourEnabled && isLiquidVesselArchetype(heldArch)) ||
+        (ctx.stirEnabled && isStirRodArchetype(heldArch)))
+    ) {
+      if (
+        !pourStir ||
+        pourStir.instanceId !== grab.instanceId ||
+        pourStir.grabStartedMs !== grab.grabStartedMs
+      ) {
+        pourStir = beginHandPourStir(
+          grab.instanceId,
+          event.knob.rollDeg,
+          now,
+          grab.grabStartedMs,
+        );
+      }
+      if (ctx.pourEnabled && isLiquidVesselArchetype(heldArch)) {
+        const upd = updateHandPour(pourStir, event.knob.rollDeg, now);
+        pourStir = upd.state;
+        if (upd.requestedMl > 0) {
+          // P1-4 kiểm định 21/12: mỏ rót lệch khỏi tâm cốc theo
+          // CHIỀU lăn cổ tay (dấu tiltDeg → phía +x/−x, cùng quy
+          // ước gizmo chuột; dấu chờ tay thật chốt) — nghiêng quay
+          // lưng khỏi đích thì mỏ không trên miệng đích, tràn thật.
+          // Bán kính miệng đích = 0,4×min(rộng,sâu) (miệng thật,
+          // không lấy bề ngang toàn vật/đế ống đong).
+          const heldH = heldAsset?.geometry.boundingBoxM.height ?? 0.14;
+          const heldW = heldAsset?.geometry.boundingBoxM.width ?? 0.08;
+          const lipXM = handX + Math.sign(upd.tiltDeg) * heldW * 0.46;
+          const lipZM = handZ;
+          const lipYM = clampedY + heldH * 0.92;
+          let targetId: string | null = null;
+          let bestDist = Infinity;
+          for (const other of ctx.instances) {
+            if (
+              other.instanceId === grab.instanceId ||
+              !other.visible ||
+              other.instanceState.attachmentSlot === 'shelf'
+            ) {
+              continue;
+            }
+            const otherAsset = ctx.getAsset(other.assetId);
+            if (!isLiquidVesselArchetype(ctx.resolveArchetype(other))) continue;
+            const mouthRadiusM =
+              Math.min(
+                otherAsset?.geometry.boundingBoxM.width ?? 0.08,
+                otherAsset?.geometry.boundingBoxM.depth ?? 0.08,
+              ) * 0.4;
+            if (
+              !mouthOverReceiverM({
+                lipXM,
+                lipZM,
+                receiverXM: other.transform.positionM[0],
+                receiverZM: other.transform.positionM[2],
+                receiverMouthRadiusM: mouthRadiusM,
+              })
+            ) {
+              continue;
+            }
+            const rimY =
+              other.transform.positionM[1] +
+              (otherAsset?.geometry.boundingBoxM.height ?? 0.14) * 0.92;
+            if (clampedY + heldH * 0.72 < rimY - 0.015) continue;
+            const dist = Math.hypot(
+              lipXM - other.transform.positionM[0],
+              lipZM - other.transform.positionM[2],
+            );
+            if (dist < bestDist) {
+              bestDist = dist;
+              targetId = other.instanceId;
+            }
+          }
+          effects.push({
+            kind: 'dispatch-hand-pour',
+            sourceId: grab.instanceId,
+            targetId,
+            requestedMl: upd.requestedMl,
+            lipXM,
+            lipZM,
+            lipYM,
+            tiltDeg: upd.tiltDeg,
+          });
+        }
+      } else if (ctx.stirEnabled && isStirRodArchetype(heldArch)) {
+        // P1-5 kiểm định 21/12: đầu que = tâm que trừ nửa chiều
+        // dài que (que thẳng đứng xấp xỉ); chỉ tính khi đầu que
+        // DƯỚI mặt thoáng suy từ mực ml/dung tích và trong miệng
+        // vật chứa — lơ lửng sát vành cốc khô không đếm vòng.
+        const rodH = heldAsset?.geometry.boundingBoxM.height ?? 0.3;
+        const rodTipY = clampedY - rodH / 2;
+        let container: (typeof ctx.instances)[number] | null = null;
+        let bestDist = Infinity;
+        for (const other of ctx.instances) {
+          if (
+            other.instanceId === grab.instanceId ||
+            !other.visible ||
+            other.instanceState.attachmentSlot === 'shelf'
+          ) {
+            continue;
+          }
+          if (!isLiquidVesselArchetype(ctx.resolveArchetype(other))) continue;
+          const levelMl = knownLiquidMl(other.instanceState);
+          if (levelMl === null || levelMl <= 0) continue;
+          const otherAsset = ctx.getAsset(other.assetId);
+          const otherH = otherAsset?.geometry.boundingBoxM.height ?? 0.14;
+          const otherCap =
+            ctx.resolveArchetype(other) === 'overflow-can'
+              ? 210
+              : otherAsset?.scientificProperties.capacity?.value ?? 100;
+          const surfaceY =
+            other.transform.positionM[1] +
+            otherH * Math.min(1, levelMl / Math.max(1, otherCap)) * 0.85;
+          if (rodTipY > surfaceY) continue;
+          const mouthRadiusM =
+            Math.min(
+              otherAsset?.geometry.boundingBoxM.width ?? 0.08,
+              otherAsset?.geometry.boundingBoxM.depth ?? 0.08,
+            ) * 0.4;
+          const dist = Math.hypot(
+            handX - other.transform.positionM[0],
+            handZ - other.transform.positionM[2],
+          );
+          if (dist > mouthRadiusM + 0.01) continue;
+          if (dist < bestDist) {
+            bestDist = dist;
+            container = other;
+          }
+        }
+        const upd = updateHandStir(pourStir, {
+          nowMs: now,
+          rodTipXM: handX,
+          rodTipZM: handZ,
+          containerId: container?.instanceId ?? null,
+          containerXM: container?.transform.positionM[0] ?? 0,
+          containerZM: container?.transform.positionM[2] ?? 0,
+          rodInLiquid: container !== null,
+        });
+        pourStir = upd.state;
+        if (upd.stirred && container) {
+          effects.push({
+            kind: 'dispatch-hand-stir',
+            containerId: container.instanceId,
+          });
+        }
+      }
+    } else if (pourStir && pourStir.grabStartedMs !== grab.grabStartedMs) {
+      pourStir = null;
+    }
+    return { state: { ...state, grab: nextGrab, pourStir }, effects };
   }
 
   if (event.type === 'release' || event.type === 'place' || event.type === 'tracking-lost') {
@@ -1480,8 +2079,124 @@ export function applyHandEvent(
     // dwell đầy vòng = hủy không bấm (ẩn vòng); kéo slider kết thúc, giá
     // trị đã chốt giữ nguyên như chuột buông tay cầm. Không vật nào đang
     // cầm trong các phiên này nên không tạo vòng rơi, không notify.
-    if (state.buttonDwell || state.sliderDrag || state.affordanceTieLock) {
+    if (
+      state.buttonDwell ||
+      state.sliderDrag ||
+      state.wireDrag ||
+      state.valveDwell ||
+      state.knobTwist ||
+      state.affordanceTieLock
+    ) {
       const effects: HandSessionEffect[] = [];
+      // Iron Man Ngày 4: kết thúc vặn núm. Chưa nhảy nấc nào mà giữ
+      // đủ dwell + buông trên núm = bấm +1 như dwell cũ (parity);
+      // đã nhảy nấc thì không bấm thêm. Mất dấu/place = hủy, nấc đã
+      // nhảy giữ nguyên như chuột đã chốt.
+      if (state.knobTwist) {
+        const twist = state.knobTwist;
+        const anchor =
+          ctx.buttonAnchors?.find(
+            (a) => a.buttonId === twist.buttonId && a.instanceId === twist.instanceId,
+          ) ?? null;
+        if (
+          event.type === 'release' &&
+          twist.steppedDeg === 0 &&
+          twist.intent !== 'drag' &&
+          ctx.nowMs - twist.startedMs >= HAND_BUTTON_DWELL_MS &&
+          anchor !== null &&
+          isHandButtonHit(anchor, event.point)
+        ) {
+          effects.push({
+            kind: 'dispatch-button-press',
+            buttonId: twist.buttonId,
+            instanceId: twist.instanceId,
+          });
+        }
+        effects.push({
+          kind: 'dispatch-knob-state',
+          active: false,
+          buttonId: null,
+          instanceId: null,
+          clutchNeeded: false,
+        });
+      }
+      // Iron Man Ngày 3: buông tay khi kéo dây là điểm DUY NHẤT sinh
+      // dây (trong 30 mm quanh cọc đích hợp lệ, gần-tâm thắng rõ);
+      // place/tracking-lost = hủy kéo, không tạo dây nửa vời.
+      if (state.wireDrag) {
+        const drag = state.wireDrag;
+        if (event.type === 'release') {
+          const freshSource =
+            ctx.terminalAnchors?.find(
+              (a) =>
+                a.instanceId === drag.source.instanceId &&
+                a.terminalId === drag.source.terminalId,
+            ) ?? drag.source;
+          const drop = evaluateHandWireDrop(
+            freshSource,
+            ctx.terminalAnchors ?? [],
+            event.point,
+          );
+          if (drop.action === 'connect') {
+            effects.push({
+              kind: 'dispatch-wire-connect',
+              from: {
+                instanceId: freshSource.instanceId,
+                terminalId: freshSource.terminalId,
+              },
+              to: {
+                instanceId: drop.target.instanceId,
+                terminalId: drop.target.terminalId,
+              },
+            });
+          } else if (drop.action === 'reject') {
+            effects.push({
+              kind: 'notify',
+              message: ctx.translateFn(
+                drop.reason === 'same-instance'
+                  ? 'vp.w.selfWire'
+                  : drop.reason === 'duplicate'
+                    ? 'vp.w.wireExists'
+                    : 'layout.handWireAmbiguous',
+              ),
+              level: 'info',
+              instrumentFeedback: { feedbackKey: 'layout.handWireAmbiguous' },
+            });
+          }
+        }
+        effects.push({
+          kind: 'dispatch-wire-drag-state',
+          active: false,
+          source: null,
+          hover: null,
+        });
+      }
+      // Iron Man Ngày 3: buông đúng mốc đầy vòng dwell van mà chưa có
+      // mẫu move sau mốc → vẫn toggle (như dwell nút).
+      if (state.valveDwell && !state.valveDwell.fired) {
+        const dwell = state.valveDwell;
+        const fresh =
+          ctx.valveAnchors?.find(
+            (a) => a.valveId === dwell.anchor.valveId && a.instanceId === dwell.anchor.instanceId,
+          ) ?? dwell.anchor;
+        if (
+          event.type === 'release' &&
+          ctx.nowMs - dwell.startedMs >= HAND_BUTTON_DWELL_MS &&
+          isHandValveHit(fresh, event.point)
+        ) {
+          effects.push({
+            kind: 'dispatch-valve-toggle',
+            valveId: dwell.anchor.valveId,
+            instanceId: dwell.anchor.instanceId,
+          });
+        }
+        effects.push({
+          kind: 'dispatch-valve-dwell',
+          valveId: dwell.anchor.valveId,
+          instanceId: dwell.anchor.instanceId,
+          progress: null,
+        });
+      }
       if (state.buttonDwell && !state.buttonDwell.fired) {
         // Rớt khung cuối: vòng đã đầy thời gian nhưng chưa có mẫu 'move'
         // nào sau mốc đầy, tay buông ngay trên nút → vẫn bấm (chụm giữ
@@ -1525,6 +2240,9 @@ export function applyHandEvent(
           ...state,
           buttonDwell: null,
           sliderDrag: null,
+          wireDrag: null,
+          valveDwell: null,
+          knobTwist: null,
           affordanceTieLock: false,
         },
         effects,
@@ -1543,6 +2261,7 @@ export function applyHandEvent(
     const baseState: HandSessionState = {
       ...state,
       grab: null,
+      pourStir: null,
       lastReleased: grab ? { instanceId: grab.instanceId, atMs: ctx.nowMs } : state.lastReleased,
       lastRotateBlockedNotify: null,
     };
@@ -1611,10 +2330,52 @@ export function applyHandEvent(
   }
 
   if (event.type === 'tap') {
-    // GĐ1 14/12/2026: affordance đang giữ quyền thì tap không cướp
-    // (panel không phát tap khi đang holding; guard phòng lệch trạng thái).
-    if (state.buttonDwell || state.sliderDrag || state.affordanceTieLock) {
+    // GĐ1 14/12/2026 + Ngày 3: affordance đang giữ quyền thì tap
+    // không cướp (panel không phát tap khi đang holding; guard phòng
+    // lệch trạng thái).
+    if (
+      state.buttonDwell ||
+      state.sliderDrag ||
+      state.wireDrag ||
+      state.valveDwell ||
+      state.knobTwist ||
+      state.affordanceTieLock
+    ) {
       return { state, effects: [] };
+    }
+    // Iron Man Ngày 3: tap van = toggle qua transition App (parity
+    // click inspector); tap cọc đang có dây = tháo dây như chuột.
+    // Hòa cọc thì không đoán — im lặng, không tháo nhầm cọc kề.
+    if (!state.grab) {
+      const vlv =
+        ctx.valveAnchors && ctx.valveAnchors.length > 0
+          ? findHandValvePress(ctx.valveAnchors, event.point)
+          : null;
+      const termPick =
+        ctx.terminalAnchors && ctx.terminalAnchors.length > 0
+          ? pickHandTerminal(ctx.terminalAnchors, event.point)
+          : ({ kind: 'none' } as const);
+      if (vlv && termPick.kind !== 'hit') {
+        return {
+          state,
+          effects: [
+            { kind: 'dispatch-valve-toggle', valveId: vlv.valveId, instanceId: vlv.instanceId },
+          ],
+        };
+      }
+      if (termPick.kind === 'hit' && termPick.anchor.wiredToKeys.length > 0 && !vlv) {
+        return {
+          state,
+          effects: [
+            {
+              kind: 'dispatch-wire-unplug',
+              instanceId: termPick.anchor.instanceId,
+              terminalId: termPick.anchor.terminalId,
+            },
+          ],
+        };
+      }
+      if (termPick.kind === 'ambiguous') return { state, effects: [] };
     }
     // Vòng 61 (tap-3D): kiểm tra nút TRƯỚC đường chọn vật — chỉ khi tay
     // đang rảnh (không cầm vật); đang cầm thì chụm/buông là grab/drop,
@@ -1738,9 +2499,16 @@ export function applyHandEvent(
   }
 
   if (event.type === 'rotate') {
-    // GĐ1 14/12/2026: dwell/drag đang giữ quyền thì twist không cướp
-    // (tay 2 chụm thêm giữa lúc bấm nút/kéo slider không xoay vật cha).
-    if (state.buttonDwell || state.sliderDrag || state.affordanceTieLock) {
+    // GĐ1 14/12/2026 + Ngày 3: dwell/drag/kéo dây đang giữ quyền thì
+    // twist không cướp (khóa họ cử chỉ khi đang kéo dây).
+    if (
+      state.buttonDwell ||
+      state.sliderDrag ||
+      state.wireDrag ||
+      state.valveDwell ||
+      state.knobTwist ||
+      state.affordanceTieLock
+    ) {
       return { state, effects: [] };
     }
     // Vòng 30b (GĐ5b, G8): xoay 2 tay — panel chỉ gửi delta yaw mỗi khung;
