@@ -11,7 +11,12 @@
  *
  * Tham số chốt từ đo người dùng ảo 21/12 (hạt giống chỉnh riêng, phán
  * quyết hạt giống khác; số ẢO, chưa phải tay thật): chân trời 60 ms,
- * α vận tốc 0,5, sàn tốc độ 0,04 m/s, trần bù 20 mm. Rollback tức thì
+ * α vận tốc 0,5, sàn tốc độ 0,04 m/s, trần bù 20 mm. 22/12 tay thật
+ * báo "giật không ổn định": đo ảo lại với rung tay 8 Hz 1 mm + nhiễu
+ * điểm đã lọc σ2 mm ở 30 fps cho α=0,5 khuếch đại bước nhảy giữa
+ * khung 2,9 → 6,5 mm (vận tốc EMA bám rung rồi ngoại suy 60 ms);
+ * α=0,25 giảm bước nhảy còn 3,8 mm mà RMS lỗi trễ khi đi đều
+ * 0,2 m/s còn tốt hơn (4,4 → 3,2 mm) — đổi α 0,5 → 0,25. Rollback tức thì
  * không cần bản mới: localStorage 'openlab:hand-smoothing' = 'off'
  * (đọc lại mỗi sự kiện cursor; xóa khóa hoặc đặt khác 'off' = bật).
  */
@@ -19,7 +24,7 @@ import type { BenchPoint } from './handMath';
 
 export const HAND_SMOOTHING_STORAGE_KEY = 'openlab:hand-smoothing';
 export const HAND_SMOOTHING_HORIZON_MS = 60;
-export const HAND_SMOOTHING_VELOCITY_ALPHA = 0.5;
+export const HAND_SMOOTHING_VELOCITY_ALPHA = 0.25;
 export const HAND_SMOOTHING_MIN_SPEED_MPS = 0.04;
 export const HAND_SMOOTHING_MAX_OFFSET_M = 0.02;
 /** Trần dự đoán khi ĐANG CẦM vật (P1 kiểm định 21/12): vật damp về
@@ -45,7 +50,7 @@ export function handSmoothingEnabled(): boolean {
 /**
  * Dự đoán điểm hiển thị từ điểm tay ĐÃ LỌC (không lọc lại — lọc 1€ một
  * nguồn ở panel/handMath, tránh lọc-chồng-lọc gây trễ đuôi).
- * Vận tốc EMA α=0,5; dưới sàn 0,04 m/s không dự đoán (đứng yên không
+ * Vận tốc EMA α=0,25; dưới sàn 0,04 m/s không dự đoán (đứng yên không
  * trôi theo nhiễu); độ lệch kẹp trần 20 mm; reset khi buông/mất dấu
  * để điểm đáp không bị kéo theo vận tốc cũ.
  */

@@ -2967,6 +2967,55 @@ export const HAND_VIEWPORT_ROTATE_MAX_DEG = 120;
  *  viewportSlowFactor, không dừng phiên; chỉ dừng hẳn khi median vượt cổng
  *  2 tay (HAND_TWO_HANDS_GATE_MEDIAN_MS = 60 ms). */
 export const HAND_VIEWPORT_ROTATE_SLOW_MEDIAN_MS = 50;
+/**
+ * Bù lệch gốc P (22/12/2026, tay thật báo "chỉ quay được một bên"):
+ * chưa có hồ sơ tay valid thì P lúc tay yên lệch tới ~0,08 (số đã ghi
+ * ở HAND_VIEWPORT_ROTATE_ENTER) — ngưỡng vào ±0,12 quanh 0 làm chiều
+ * ngược lệch cần đẩy/kéo thêm 0,20 mới vào, chiều thuận chỉ cần 0,04:
+ * đo ảo P₀=+0,08, biên độ 0,16 → phải quay được, trái không bao giờ
+ * confirm. Tracker học mức yên pBaseline lúc idle (2 tay mở + trust +
+ * |signal| < ENTER) với tốc độ trượt tối đa 0,06/s — đủ nhanh hội tụ
+ * lệch 0,08 trong ~1,3 s tay yên, đủ chậm không nuốt cú đẩy thật
+ * (đẩy 0,25 trong 0,4 s chỉ bị gốc đuổi 0,024). Khác P₀-lúc-vào-intent
+ * bị Q7 cấm: gốc này học TRƯỚC intent lúc tay yên, đóng băng suốt
+ * intent/rotating. Hồ sơ valid thì P₀ vốn ~0, gốc học được ~0, vô hại.
+ */
+export const HAND_VIEWPORT_ROTATE_BASELINE_SLEW_PER_S = 0.06;
+/** Trần |pBaseline| — lệch gốc thật lớn hơn mức này là hồ sơ/tay lạ, không hấp thụ hết. */
+export const HAND_VIEWPORT_ROTATE_BASELINE_MAX = 0.15;
+/**
+ * Học gốc nhanh đầu phiên (22/12/2026 vòng 2, số đo độc lập làn B):
+ * slew 0,06/s + cổng đứng yên cứng 0,02 làm nghỉ yên 1 s mới học
+ * 0,033/0,08 (chiều ngược biên độ 0,16 chỉ ẢO 67–70%, dưới cổng mô
+ * phỏng 80%), hồ sơ nặng (σP=0,05, fps 6–10) cổng đứng yên hiếm thỏa
+ * nên nghỉ 5 s gốc mới 0,051/0,08 và tay yên quay oan ẢO 6,3%.
+ * Sửa: trong 2,5 s đầu kể từ khung idle đủ điều kiện học đầu tiên
+ * VÀ chưa từng xoay thật, slew 0,5/s (nghỉ yên ~1 s gốc hội tụ
+ * lệch 0,08); cổng đứng yên nới theo nhiễu ước lượng MAD của P đã
+ * lọc (0,02 ở hồ sơ thường — không đổi — tới tối đa 0,08 ở hồ sơ
+ * nặng, vẫn dưới ΔP ~0,10/300 ms của cú đẩy chủ đích biên độ 0,16
+ * nên không học nhầm lúc đang đẩy); đích học là trung bình P 600 ms
+ * để gốc không rung theo nhiễu. Đóng băng suốt intent/rotating giữ
+ * nguyên; lần xoay thật đầu tiên kết thúc pha nhanh vĩnh viễn
+ * (intent hụt do nhiễu không kết thúc — tracker sống cả phiên
+ * panel, reset() không mở lại pha nhanh).
+ * Đánh đổi còn lại: giữ tay lệch dưới ngưỡng vào (|signal| < 0,12)
+ * đứng yên trong 2,5 s đầu sẽ bị học thành mức yên — không phân biệt
+ * được với lệch gốc thật; đẩy dứt khoát qua ngưỡng thì intent đóng
+ * băng gốc ngay, không bị hấp thụ.
+ */
+export const HAND_VIEWPORT_ROTATE_BASELINE_FAST_SLEW_PER_S = 0.5;
+export const HAND_VIEWPORT_ROTATE_BASELINE_FAST_WINDOW_MS = 2500;
+export const HAND_VIEWPORT_ROTATE_BASELINE_STABLE_MIN = 0.02;
+export const HAND_VIEWPORT_ROTATE_BASELINE_STABLE_MAX = 0.08;
+/**
+ * Hạn khóa lật dấu/dừng chậm (22/12/2026): khóa chỉ mở khi |signal| <
+ * EXIT — nếu mức yên lệch hơn EXIT (chưa bù gốc xong) khóa không bao
+ * giờ mở, quay chiều kia chết hẳn cả phiên (đo ảo: lật nhanh + P₀=0,08
+ * → chiều ngược 0° sau 2 s nghỉ). Sau 1,5 s idle khóa tự hết hạn:
+ * luật chống say "dừng trước, vào lại từ đầu" đã thỏa bằng khoảng dừng.
+ */
+export const HAND_VIEWPORT_ROTATE_LATCH_TIMEOUT_MS = 1500;
 
 /**
  * Hệ số tốc độ xoay theo median inference (V56-fix đòn 1, thuần):
@@ -3127,6 +3176,21 @@ export class TwoHandViewportRotateTracker {
   // |signal| < EXIT mới cho vào intent lại (ratchet: về giữa rồi đẩy
   // chiều kia). reset() thường không xóa khóa (cùng lý do slowStop).
   private flipLatched = false;
+  // 22/12/2026: mức yên của P học lúc idle (xem hằng BASELINE ở trên)
+  // + mốc bắt đầu khóa lật/dừng chậm để khóa có hạn giờ.
+  private pBaseline = 0;
+  private latchSinceMs = 0;
+  // Pha học gốc nhanh đầu phiên (vòng 2 22/12): mốc khung idle đủ
+  // điều kiện học đầu tiên; done khi hết cửa sổ 2,5 s hoặc intent
+  // đầu tiên xuất hiện. reset() không xóa (không mở lại pha nhanh).
+  private baselineFastStartMs: number | null = null;
+  private baselineFastDone = false;
+  // Lịch sử P đã lọc ~900 ms để xét "P đang đứng yên" + ước lượng
+  // nhiễu (MAD hiệu liên khung) trước khi học gốc: học trong lúc
+  // đang đẩy/kéo sẽ đuổi theo tín hiệu và ăn mất chiều ngược (đo ảo
+  // 22/12: nghỉ 1 s rồi đẩy ngược biên độ 0,16 không bao giờ confirm
+  // vì gốc đuổi theo ramp).
+  private pHist: Array<{ t: number; p: number }> = [];
 
   get current(): TwoHandViewportRotateState {
     return this.state;
@@ -3135,6 +3199,11 @@ export class TwoHandViewportRotateTracker {
   /** Tổng Δyaw đã tích lũy từ lúc bắt đầu phiên xoay (độ, đã kẹp ±120°). */
   get yawAccumulatedDeg(): number {
     return this.yawAccumDeg;
+  }
+
+  /** Mức yên P đã học (22/12/2026 — để test khóa hội tụ lệch gốc). */
+  get baselineP(): number {
+    return this.pBaseline;
   }
 
   update(input: TwoHandViewportRotateInput): TwoHandViewportRotateUpdate {
@@ -3147,6 +3216,7 @@ export class TwoHandViewportRotateTracker {
       // nghĩa (phiên sau vào intent từ đầu như thường).
       this.slowStopLatched = false;
       this.flipLatched = false;
+      this.latchSinceMs = 0;
       return { state: 'idle', deltaYawDeg: 0, dir: null, atEdge: false, signalAbs: 0 };
     }
     // Khóa chéo: zoom đã confirm trước → về idle, không được vào.
@@ -3176,10 +3246,88 @@ export class TwoHandViewportRotateTracker {
     // (đã kiểm chứng bằng harness: bước P 0 → 0,2 dao động idle↔intent
     // mãi). Xem doc V51 §5 mục 1.
     const pF = Number.isFinite(p) ? this.pFilter.filter(p, nowMs) : NaN;
-    const signal = Number.isFinite(pF) ? pF : NaN;
-    const signalAbs = Number.isFinite(signal) ? Math.abs(signal) : 0;
+    if (Number.isFinite(pF)) {
+      this.pHist.push({ t: nowMs, p: pF });
+      while (this.pHist.length > 0 && nowMs - (this.pHist[0]?.t ?? nowMs) > 900) {
+        this.pHist.shift();
+      }
+    }
+    // 22/12/2026: tín hiệu trừ mức yên đã học lúc idle (pBaseline) —
+    // không phải P₀-lúc-vào-intent của Q7: gốc học trước intent, đóng
+    // băng suốt intent/rotating nên không đuổi theo lọc lúc đang đẩy.
+    let signal = Number.isFinite(pF) ? pF - this.pBaseline : NaN;
+    let signalAbs = Number.isFinite(signal) ? Math.abs(signal) : 0;
 
     if (this.state === 'idle') {
+      // Học mức yên: chỉ lúc idle + 2 tay mở + trust + chưa chạm
+      // ngưỡng vào + P đứng yên so với ~300 ms trước (đang đẩy/kéo
+      // chủ đích thì P đổi ~0,10/300 ms, cổng này chặn gốc đuổi theo
+      // ramp). Ngưỡng đứng yên nới theo nhiễu MAD ước lượng từ lịch
+      // sử P (hồ sơ thường giữ 0,02 như cũ, hồ sơ nặng tới 0,07).
+      // Pha nhanh đầu phiên (chưa xoay thật, 2,5 s đầu) slew
+      // 0,36/s, sau đó 0,06/s; đích học là trung bình P 600 ms.
+      const learnEligible =
+        bothOpen &&
+        trusted &&
+        Number.isFinite(pF) &&
+        signalAbs < HAND_VIEWPORT_ROTATE_ENTER;
+      if (learnEligible && !this.baselineFastDone && this.baselineFastStartMs === null) {
+        this.baselineFastStartMs = nowMs;
+      }
+      if (
+        this.baselineFastStartMs !== null &&
+        nowMs - this.baselineFastStartMs > HAND_VIEWPORT_ROTATE_BASELINE_FAST_WINDOW_MS
+      ) {
+        this.baselineFastDone = true;
+      }
+      // Mẫu gần nhất cách đây ≥300 ms (duyệt ngược: tuổi nhỏ nhất ≥300).
+      let pRef300: { t: number; p: number } | undefined;
+      for (let i = this.pHist.length - 1; i >= 0; i -= 1) {
+        if (nowMs - this.pHist[i].t >= 300) {
+          pRef300 = this.pHist[i];
+          break;
+        }
+      }
+      let stableThr = HAND_VIEWPORT_ROTATE_BASELINE_STABLE_MIN;
+      if (this.pHist.length >= 4) {
+        const diffs: number[] = [];
+        for (let i = 1; i < this.pHist.length; i += 1) {
+          diffs.push(this.pHist[i].p - this.pHist[i - 1].p);
+        }
+        const sorted = [...diffs].sort((a, b) => a - b);
+        const med = sorted[Math.floor(sorted.length / 2)];
+        const absDev = diffs.map((d) => Math.abs(d - med)).sort((a, b) => a - b);
+        const madSigma = 1.4826 * absDev[Math.floor(absDev.length / 2)];
+        stableThr = clamp(
+          3.0 * madSigma,
+          HAND_VIEWPORT_ROTATE_BASELINE_STABLE_MIN,
+          HAND_VIEWPORT_ROTATE_BASELINE_STABLE_MAX,
+        );
+      }
+      const pStable =
+        Number.isFinite(pF) &&
+        pRef300 !== undefined &&
+        Math.abs(pF - pRef300.p) < stableThr;
+      if (learnEligible && pStable) {
+        const recent = this.pHist.filter((h) => nowMs - h.t <= 600);
+        const pMean =
+          recent.length > 0
+            ? recent.reduce((s, h) => s + h.p, 0) / recent.length
+            : pF;
+        const slewPerS = this.baselineFastDone
+          ? HAND_VIEWPORT_ROTATE_BASELINE_SLEW_PER_S
+          : HAND_VIEWPORT_ROTATE_BASELINE_FAST_SLEW_PER_S;
+        // Kẹp dt 167 ms (~6 fps): máy nặng suy luận thưa không bị
+        // giảm tốc học; vắng mặt dài hơn thì lịch sử/cổng đứng yên chặn.
+        const maxMove = (slewPerS * clamp(dtMs, 0, 167)) / 1000;
+        this.pBaseline = clamp(
+          this.pBaseline + clamp(pMean - this.pBaseline, -maxMove, maxMove),
+          -HAND_VIEWPORT_ROTATE_BASELINE_MAX,
+          HAND_VIEWPORT_ROTATE_BASELINE_MAX,
+        );
+        signal = pF - this.pBaseline;
+        signalAbs = Math.abs(signal);
+      }
       // V56-fix (P2-02, master chốt KHÓA 15:36): sau dừng hẳn vì máy
       // chậm (median > 60), không vào intent lại tới khi tín hiệu về
       // trung tính |P đã lọc| < EXIT (0,06) — chặn chu kỳ confirm→dừng
@@ -3187,9 +3335,14 @@ export class TwoHandViewportRotateTracker {
       // churn mỗi chu kỳ). P NaN (mất tay) không mở khóa: phải thấy P
       // trung tính thật mới mở.
       if (this.slowStopLatched || this.flipLatched) {
-        if (Number.isFinite(signal) && signalAbs < HAND_VIEWPORT_ROTATE_EXIT) {
+        if (this.latchSinceMs === 0) this.latchSinceMs = nowMs;
+        if (
+          (Number.isFinite(signal) && signalAbs < HAND_VIEWPORT_ROTATE_EXIT) ||
+          nowMs - this.latchSinceMs >= HAND_VIEWPORT_ROTATE_LATCH_TIMEOUT_MS
+        ) {
           this.slowStopLatched = false;
           this.flipLatched = false;
+          this.latchSinceMs = 0;
         } else {
           return { state: 'idle', deltaYawDeg: 0, dir: null, atEdge: false, signalAbs };
         }
@@ -3245,6 +3398,12 @@ export class TwoHandViewportRotateTracker {
       this.intentLastMs = nowMs;
       if (this.intentHeldMs >= HAND_VIEWPORT_ROTATE_CONFIRM_MS) {
         this.state = 'rotating';
+        // Xoay thật đầu tiên kết thúc pha học gốc nhanh (vòng 2
+        // 22/12). Intent hụt do nhiễu nặng + lệch gốc (signal vượt
+        // ngưỡng thoáng qua lúc tay yên) KHÔNG kết thúc pha nhanh —
+        // học vẫn đóng băng suốt intent, chỉ tiếp tục khi về idle
+        // trong cửa sổ 2,5 s.
+        this.baselineFastDone = true;
         this.sessionSign = this.intentSign;
         this.yawAccumDeg = 0;
         this.stopSinceMs = 0;
@@ -3302,6 +3461,7 @@ export class TwoHandViewportRotateTracker {
         // mới cho vào lại (xem khai báo field) — reset() không xóa khóa.
         this.reset();
         this.flipLatched = true;
+        this.latchSinceMs = nowMs;
         return { state: 'idle', deltaYawDeg: 0, dir: null, atEdge: false, signalAbs };
       }
     }

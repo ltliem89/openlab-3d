@@ -19,7 +19,13 @@
  * - Khóa tay chính: chỉ bật khi đã có hồ sơ tay (cỡ nghỉ theo phía)
  *   — chưa hồ sơ thì gán slot như cũ. Tay lệch cỡ >18% / mơ hồ ngang
  *   nhau / tay phía đối diện ở lại một mình bị veto không chiếm slot
- *   nào (P1 kiểm định 21/12); ân hạn mất dấu 800 ms giữ khóa. Đang
+ *   nào (P1 kiểm định 21/12); ân hạn mất dấu 800 ms giữ khóa. Ngoại
+ *   lệ liên tục (P0 kiểm định 22/12): tay ĐANG giữ khóa mà đẩy sâu
+ *   về camera/kéo lui xa dần từng khung (tâm không nhảy, cỡ không
+ *   nhảy đột ngột) được tha lệch cỡ tới ±60% — trần cứng 28% cũ veto
+ *   chính tay user ở chiều đẩy (~11 cm từ 50 cm) làm quay một bên +
+ *   nhấp nháy giật. Tay mới xuất hiện/quay lại sau vắng mặt vẫn theo
+ *   trần chọn mới 18% / liên tục 28% như cũ. Đang
  *   cầm vật khóa vẫn chạy: chỉ tay dẫn đang cầm được giữ, slot còn
  *   lại bị khóa để tay bạn không hành động thay.
  *   Đổi người = thu lại hồ sơ tay (recalibrate tường minh), reset
@@ -93,7 +99,12 @@ export interface MagnifierFrame {
   scale: number;
   /** D/D₀ hiện tại. */
   stretchRatio: number;
-  /** Thành phần giãn |ln(D/D₀)|. */
+  /**
+   * Thành phần giãn max(0, ln(D/D₀)) — CHỈ giãn thật (D>D₀).
+   * Khép tay (D<D₀) cho 0: kính lúp không bao giờ khóa khi khép,
+   * nên khép không được chặn twist (P1 kiểm định 22/12: trị tuyệt
+   * đối cũ làm twist kèm khép tay bị suppress ở giai đoạn đầu).
+   */
   stretchComponent: number;
   /** Thành phần xoay |Δgóc nối| tính bằng rad. */
   rotateComponent: number;
@@ -143,7 +154,9 @@ export class TwoPinchMagnifierSession {
     const d = distMm(a, b);
     const ratio = d / this.d0;
     const angleDeg = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
-    const stretch = Math.abs(Math.log(ratio));
+    // Chỉ giãn thật mới là tín hiệu kính lúp; khép tay = 0 (xem
+    // chú thích stretchComponent) để twist kèm khép không bị chặn.
+    const stretch = Math.max(0, Math.log(ratio));
     const rotate =
       (Math.abs(normalizeAngleDeg(angleDeg - this.angle0Deg)) * Math.PI) / 180;
 
@@ -347,6 +360,21 @@ export const PRIMARY_LOCK_PARAMS = {
    * veto. Chỉ áp cho liên tục vị trí, không nới cổng chọn mới 18%.
    */
   continuitySizeDeviationMax: 0.28,
+  /**
+   * P0 kiểm định 22/12: tay ĐANG giữ khóa, hiện diện liên tục từng
+   * khung (khoảng cách khung ≤ ân hạn, tâm nhảy ≤120, cỡ nhảy
+   * ≤12%/khung) được tha lệch cỡ tới ±60% — đẩy sâu về camera khi
+   * xoay khung (+35% ≈ tiến 13 cm từ 50 cm) hoặc kéo lui xa/foreshortening
+   * khi vặn núm không còn bị veto cả hai slot. Trần 28% cũ chỉ còn
+   * áp khi quay lại sau vắng mặt > ân hạn hoặc cỡ nhảy đột ngột
+   * (dấu hiệu tay bạn thay thế), cổng chọn mới vẫn 18%.
+   * Đánh đổi còn lại: tay bạn thay thế dần dần với vị trí/cỡ liên
+   * tục hoàn hảo trong lúc tay chính rút lui chồng lấp thì khóa
+   * không phân biệt được — cùng giới hạn cấu trúc đã có ở trần 28%,
+   * chỉ rộng hơn; tay bạn lọt khung kiểu thường (xuất hiện mới,
+   * nhảy cỡ, ở lại một mình) vẫn bị veto như cũ.
+   */
+  continuitySizeDeviationMaxContinuous: 0.6,
 } as const;
 
 export interface PrimarySelection {
@@ -458,9 +486,21 @@ export class PrimaryHandLock {
         consecutive &&
         sizeJump > PRIMARY_LOCK_PARAMS.continuitySizeJumpMax &&
         !Number.isFinite(this.matchScore(locked));
+      // P0 22/12: đang giữ khóa + liên tục thật từng khung thì tha
+      // lệch cỡ sâu hai chiều (đẩy tới/kéo lui) tới trần liên tục;
+      // vắng mặt dài hoặc cỡ nhảy đột ngột thì quay về trần 28%.
+      const continuousDepthOk =
+        consecutive &&
+        jump <= 120 &&
+        sizeJump <= PRIMARY_LOCK_PARAMS.continuitySizeJumpMax &&
+        locked.handedness === this.profile.handedness &&
+        locked.confidence >= PRIMARY_LOCK_PARAMS.minConfidence &&
+        sizeDeviation <=
+          PRIMARY_LOCK_PARAMS.continuitySizeDeviationMaxContinuous;
       const continuityOk =
         jump <= 120 &&
-        sizeDeviation <= PRIMARY_LOCK_PARAMS.continuitySizeDeviationMax;
+        (sizeDeviation <= PRIMARY_LOCK_PARAMS.continuitySizeDeviationMax ||
+          continuousDepthOk);
       if (
         !suddenStranger &&
         (continuityOk || Number.isFinite(this.matchScore(locked)))
@@ -686,7 +726,10 @@ export function arbitrateTwoPinch(frame: MagnifierFrame): TwoPinchArbitration {
   // P1 kiểm định 21/12: chỉ chặn twist khi giãn đã rõ (≥10% khoảng
   // cách) và trội xoay — twist kèm giãn tự nhiên <10% không bị trì
   // hoãn/reset nợ góc. Kính lúp vẫn cần giãn ≥22% + giữ 200 ms.
+  // P1 kiểm định 22/12: stretchRatio phải >1 (giãn thật) — khép tay
+  // không bao giờ chặn twist, kể cả frame dựng ngoài session.
   const stretchPending =
+    frame.stretchRatio > 1 &&
     frame.stretchComponent >= Math.log(1.1) &&
     frame.stretchComponent >=
       MAGNIFIER_PARAMS.dominanceRatio * frame.rotateComponent;
