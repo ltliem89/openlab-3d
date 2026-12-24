@@ -15,7 +15,7 @@
  * điểm đóng băng), không bịa số đo, mọi ngưỡng dưới đây là số khởi đầu
  * CHƯA CHỐT — chờ ma trận tay thật oan ≤1/20, đúng ý ≥16/20.
  */
-import type { BenchPoint } from './handMath';
+import { handAgilityEnabled, type BenchPoint } from './handMath';
 
 // ---------------------------------------------------------------------------
 // (7) Hiệu chuẩn cá nhân rút gọn — trần cứng mục 4 lộ trình.
@@ -386,8 +386,17 @@ export const HAND_FINE_SPEED_WINDOW_MS = 300;
 export const HAND_FINE_SUSTAIN_MS = 600;
 /** Thoát fine: tốc độ > 45 mm/s (hysteresis 15/45 chống nhấp nháy). */
 export const HAND_FINE_EXIT_SPEED_MPS = 0.045;
-/** Hệ số di chuyển trong fine: điểm hiệu dụng = neo + 0,35 × delta tay. */
-export const HAND_FINE_GAIN = 0.35;
+/** Hệ số di chuyển trong fine: điểm hiệu dụng = neo + gain × delta tay.
+ * 24/12/2026 (linh hoạt, kiểm định D P1-1): 0,35 → 0,50 — chậm lại đặt
+ * vật rồi đi vừa 20–40 mm/s (chưa thoát fine ở ngưỡng 45) không còn cảm
+ * giác dính/nặng; vẫn giảm nửa biên độ để đặt chính xác. Cờ agility tắt
+ * giữ 0,35. Ngưỡng vào/thoát fine không đổi. */
+export const HAND_FINE_GAIN = 0.5;
+export const HAND_FINE_GAIN_LEGACY = 0.35;
+/** Gain fine hiệu dụng theo cờ rollback linh hoạt. */
+export function handFineGain(): number {
+  return handAgilityEnabled() ? HAND_FINE_GAIN : HAND_FINE_GAIN_LEGACY;
+}
 /** Vào clutch: lm9.y ≥ 0,90 (mép dưới khung) giữ chụm 400 ms. */
 export const HAND_CLUTCH_EDGE_Y = 0.9;
 export const HAND_CLUTCH_HOLD_MS = 400;
@@ -703,7 +712,7 @@ export class HandPrecisionController {
           this.fine && this.fineAnchorEff && this.fineAnchorHand
             ? addPoint(
                 this.fineAnchorEff,
-                scalePoint(subPoint(hand, this.fineAnchorHand), HAND_FINE_GAIN),
+                scalePoint(subPoint(hand, this.fineAnchorHand), handFineGain()),
               )
             : addPoint(hand, this.offset);
         this.frozen = clonePoint(this.effective);
@@ -755,7 +764,7 @@ export class HandPrecisionController {
           this.fineAnchorEff && this.fineAnchorHand
             ? addPoint(
                 this.fineAnchorEff,
-                scalePoint(subPoint(hand, this.fineAnchorHand), HAND_FINE_GAIN),
+                scalePoint(subPoint(hand, this.fineAnchorHand), handFineGain()),
               )
             : (this.effective ?? addPoint(hand, this.offset));
         this.fine = false;
@@ -767,7 +776,7 @@ export class HandPrecisionController {
       } else if (this.fineAnchorEff && this.fineAnchorHand) {
         this.effective = addPoint(
           this.fineAnchorEff,
-          scalePoint(subPoint(hand, this.fineAnchorHand), HAND_FINE_GAIN),
+          scalePoint(subPoint(hand, this.fineAnchorHand), handFineGain()),
         );
       }
     }

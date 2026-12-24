@@ -84,7 +84,7 @@ function feedSpeed(
   return { out, endMs: t - 33, endX: x0 + (v * (t - 33 - startMs)) / 1000 };
 }
 
-console.log('--- §1 Fine mode: vào khi chậm bền, hệ số 0,35, hysteresis thoát ---');
+console.log('--- §1 Fine mode: vào khi chậm bền, hệ số 0,5 (24/12/2026, linh hoạt; cũ 0,35), hysteresis thoát ---');
 {
   const c = new HandPrecisionController();
   // Tay yên + jitter xác định ±2 mm xen kẽ khung trong 1,5 s → vào fine.
@@ -96,13 +96,13 @@ console.log('--- §1 Fine mode: vào khi chậm bền, hệ số 0,35, hysteresi
   }
   check('jitter ±2mm tay yên → vào fine', out.fineMode, `speed=${out.handSpeedMps}`);
   const anchorEff = out.effectivePoint!;
-  // Tay đi chậm +20 mm trong 1 s (20 mm/s, dải hysteresis) → vật +7 mm.
+  // Tay đi chậm +20 mm trong 1 s (20 mm/s, dải hysteresis) → vật +10 mm (gain 0,5 từ 24/12/2026).
   for (let t = 1533; t <= 2500; t += 33) {
     out = feed(c, P((0.02 * (t - 1500)) / 1000), t);
   }
   check(
-    'fine: tay +20mm → vật +7mm (0,35×)',
-    close(out.effectivePoint!.x - anchorEff.x, 0.007, 0.0015),
+    'fine: tay +20mm → vật +10mm (0,5×)',
+    close(out.effectivePoint!.x - anchorEff.x, 0.01, 0.002),
     `dx=${out.effectivePoint!.x - anchorEff.x}`,
   );
   // Tốc độ 30 mm/s (dải hysteresis 15–45) → vẫn fine.
@@ -475,7 +475,7 @@ console.log('--- §5 Ghost/quỹ đạo rơi không đổi + khóa nối panel -
     panel.includes('saveHandPersonalCalibration(window.sessionStorage') &&
       panel.includes('loadHandPersonalCalibration(window.sessionStorage'));
   check('panel: suppress failsafe có điều kiện qua precisionOut',
-    panel.includes('suppress: precisionOut.suppressRelease'));
+    panel.includes('precisionOut.suppressRelease && st.guideSlot')); // khóa chuỗi cập nhật 24/12/2026 theo panel hiện hành (guideSlot)
 }
 
 console.log(`\n=== GĐ1 fine/clutch/hiệu chuẩn: ${passed} PASS, ${failed} FAIL ===`);

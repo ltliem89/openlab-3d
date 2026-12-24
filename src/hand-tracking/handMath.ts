@@ -76,6 +76,11 @@ export class PinchStateMachine {
   private state: PinchState = 'open';
   private pinchSinceMs = 0;
   private lastReleaseMs = -10000;
+  // 24/12/2026 (linh hoạt, trục ngón đo nền B): mẫu tỉ lệ khung trước
+  // để nội suy thời điểm qua ngưỡng + ân hạn 1 khung nhiễu vọt ngưỡng.
+  private prevRatio = NaN;
+  private prevMs = 0;
+  private excursionFrames = 0;
   // GĐ1 14/12/2026 (mục 7): ngưỡng cá nhân — mặc định đúng hằng cũ,
   // panel truyền hiệu chuẩn đã kẹp trần cứng qua configure().
   private holdMs: number;
@@ -101,21 +106,83 @@ export class PinchStateMachine {
    * - open → pinching: tỉ lệ < 0.30 và giữ liên tục đủ holdMs.
    * - pinching → open: tỉ lệ > 0.45, rồi nguội cooldownMs trước khi cầm lại.
    */
+  /**
+   * Thời điểm tỉ lệ qua `threshold` ước lượng bằng nội suy tuyến tính
+   * giữa khung trước và khung này (kẹp lùi tối đa 120 ms). Lượng tử
+   * khung hình là gốc trễ grab máy nặng (10 fps: phát hiện chụm trễ
+   * tới 100 ms rồi còn giữ 220 ms — đo nền B: chụm 350 ms chỉ grab
+   * 103/200). Nội suy KHÔNG nới holdMs: thời gian giữ theo đồng hồ
+   * thật ước lượng vẫn đủ 220 ms, chỉ bỏ phần trễ lượng tử. Cờ
+   * agility tắt → mốc khung như cũ.
+   */
+  private crossingMs(threshold: number, ratio: number, nowMs: number): number {
+    if (!handAgilityEnabled()) return nowMs;
+    if (
+      Number.isFinite(this.prevRatio) &&
+      this.prevMs > 0 &&
+      nowMs > this.prevMs &&
+      // P1-1 vòng 2 (24/12/2026, D+B tái hiện): chặn khoảng trống
+      // khung ≤150 ms như HandIntentMachine — mất dấu ≥500 ms quay
+      // lại đã chụm sâu từng được lùi mốc giữ tối đa 120 ms nên grab
+      // sau chỉ 100–133 ms quan sát thay vì đủ hold 220 ms (nới cổng
+      // oan hiệu dụng). Gap dài → mốc = khung quay lại, giữ đủ hold.
+      nowMs - this.prevMs <= 150 &&
+      this.prevRatio !== ratio &&
+      (this.prevRatio - threshold) * (ratio - threshold) <= 0
+    ) {
+      const frac = (this.prevRatio - threshold) / (this.prevRatio - ratio);
+      const est = this.prevMs + frac * (nowMs - this.prevMs);
+      return Math.max(nowMs - 120, Math.min(nowMs, est));
+    }
+    return nowMs;
+  }
+  /** P1-1 vòng 2: HandIntentMachine báo khoảng mất dấu tường minh
+   *  (khung hasHand=false) — phần vượt 150 ms không tính vào đồng hồ
+   *  giữ chụm, giữ nguyên phần chụm ĐÃ quan sát trước gap. Khung
+   *  thưa không mất dấu (máy nặng/test tổng hợp) không bị dịch. */
+  noteUnobservedGap(excessMs: number): void {
+    if (this.pinchSinceMs !== 0 && excessMs > 0) this.pinchSinceMs += excessMs;
+    this.excursionFrames = 0;
+  }
   update(ratio: number, nowMs: number): PinchState {
+    // Ân hạn 1 khung chỉ còn nghĩa khi khung kề nhau (≤150 ms).
+    if (this.prevMs > 0 && nowMs - this.prevMs > 150) {
+      this.excursionFrames = 0;
+    }
     if (this.state === 'open') {
       if (Number.isFinite(ratio) && ratio < this.pinchOn) {
-        if (this.pinchSinceMs === 0) this.pinchSinceMs = nowMs;
+        this.excursionFrames = 0;
+        if (this.pinchSinceMs === 0) {
+          this.pinchSinceMs = this.crossingMs(this.pinchOn, ratio, nowMs);
+        }
         if (nowMs - this.pinchSinceMs >= this.holdMs && nowMs - this.lastReleaseMs >= this.cooldownMs) {
           this.state = 'pinching';
           this.pinchSinceMs = 0;
         }
+      } else if (
+        handAgilityEnabled() &&
+        this.pinchSinceMs !== 0 &&
+        Number.isFinite(ratio) &&
+        ratio < this.pinchOff &&
+        this.excursionFrames < 1
+      ) {
+        // Ân hạn 1 khung nhiễu vọt qua pinchOn nhưng chưa tới pinchOff:
+        // không reset đồng hồ giữ (trước đây 1 khung nhiễu ở sáng kém
+        // làm grab trễ/trượt). Vọt khung thứ 2 hoặc qua pinchOff → reset.
+        this.excursionFrames += 1;
       } else {
         this.pinchSinceMs = 0;
+        this.excursionFrames = 0;
       }
     } else if (Number.isFinite(ratio) && ratio > this.pinchOff) {
       this.state = 'open';
-      this.lastReleaseMs = nowMs;
+      this.lastReleaseMs = this.crossingMs(this.pinchOff, ratio, nowMs);
       this.pinchSinceMs = 0;
+      this.excursionFrames = 0;
+    }
+    if (Number.isFinite(ratio)) {
+      this.prevRatio = ratio;
+      this.prevMs = nowMs;
     }
     return this.state;
   }
@@ -123,6 +190,9 @@ export class PinchStateMachine {
     this.state = 'open';
     this.pinchSinceMs = 0;
     this.lastReleaseMs = -10000;
+    this.prevRatio = NaN;
+    this.prevMs = 0;
+    this.excursionFrames = 0;
   }
 }
 
@@ -181,6 +251,35 @@ export interface BenchPoint {
 
 function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));
+}
+
+/**
+ * 24/12/2026 (user: "tay cần di chuyển linh hoạt hơn") — cờ rollback
+ * cho cả gói linh hoạt (remap biên X/cao, chiều sâu mềm + K lớn hơn,
+ * lọc điểm mở nhanh hơn, kẹp tốc độ cao, fine gain, con trỏ panel,
+ * damp tay ảo/vật). Mặc định BẬT; đặt localStorage
+ * 'openlab:hand-agility' = 'off' để về đúng hành vi bản live 23/12
+ * (commit 6238bbb6) mà không cần bản mới. Cache 500 ms để không đọc
+ * localStorage mỗi khung; xóa khóa/đặt khác 'off' = bật lại.
+ */
+export const HAND_AGILITY_STORAGE_KEY = 'openlab:hand-agility';
+let handAgilityCache: { value: boolean; atMs: number } | null = null;
+export function handAgilityEnabled(nowMs: number = Date.now()): boolean {
+  if (handAgilityCache && nowMs - handAgilityCache.atMs < 500) {
+    return handAgilityCache.value;
+  }
+  let value = true;
+  try {
+    value = globalThis.localStorage?.getItem(HAND_AGILITY_STORAGE_KEY) !== 'off';
+  } catch {
+    value = true;
+  }
+  handAgilityCache = { value, atMs: nowMs };
+  return value;
+}
+/** Xóa cache cờ linh hoạt (verify + đổi cờ không chờ 500 ms). */
+export function clearHandAgilityCache(): void {
+  handAgilityCache = null;
 }
 
 /**
@@ -299,10 +398,20 @@ export const HAND_LANDMARK_CONNECTIONS: Array<[number, number]> = [
 
 /** Tỉ lệ cỡ tay mặc định khi chưa hiệu chuẩn (GĐ2 mới có nút hiệu chuẩn): s_ref = 0,19 × videoWidth. */
 export const DEFAULT_HAND_SIZE_REF_RATIO = 0.19;
-/** Hệ số log chiều sâu (chế độ 1 điểm): tay lại gần gấp đôi khoảng cách hiệu chuẩn → Z chạm mép SAU (kệ, −0,4875 m) — Vòng 49 lật dấu theo D0(b): tay gần → đi SÂU (Z−). */
-export const HAND_DEPTH_LOG_K = 0.63;
-/** Vùng chết chiều sâu: |ln(s/s_ref)| < 0,05 (≈ ±5% cỡ tay) → giữ Z hiện tại. */
-export const HAND_DEPTH_DEADZONE = 0.05;
+/** Hệ số log chiều sâu (chế độ 1 điểm): tay lại gần gấp đôi khoảng cách hiệu chuẩn → Z chạm mép SAU (kệ, −0,4875 m) — Vòng 49 lật dấu theo D0(b): tay gần → đi SÂU (Z−).
+ * 24/12/2026 (linh hoạt): K 0,63 → 0,72 khi cờ agility bật — tỉ lệ cỡ
+ * 1,5 (đẩy 60→40 cm) tới Z −0,304 thay vì −0,255; kéo 0,67 tới +0,300
+ * thay vì +0,252; ngưỡng yếu dính kệ −0,10 đạt ở tỉ lệ 1,149 thay vì
+ * 1,172. Cờ tắt giữ 0,63 (HAND_DEPTH_LOG_K_LEGACY). */
+export const HAND_DEPTH_LOG_K = 0.72;
+export const HAND_DEPTH_LOG_K_LEGACY = 0.63;
+/** Vùng chết chiều sâu MỀM (24/12/2026): trừ 0,01 khỏi |ln(s/s_ref)|
+ * trước khi nhân K — không còn bậc nhảy. Luật cũ (cờ tắt): vùng chết
+ * CỨNG 0,05 giữ nguyên Z hiện tại, qua ngưỡng Z nhảy bậc ≈31,5 mm và
+ * kẹt tại bậc (đo ẢO: tay yên nhiễu cỡ 3% σZ đã lọc 32,7 mm; luật mềm
+ * 0,01 + K 0,72 còn 6,1 mm — xem verify-tay-linh-hoat-20261224). */
+export const HAND_DEPTH_DEADZONE = 0.01;
+export const HAND_DEPTH_DEADZONE_LEGACY = 0.05;
 /**
  * Tỉ lệ vẽ tay ảo: 1 đơn vị chuẩn hoá ≈ 0,54 m.
  * 12/12/2026 (lệnh user 23:03 11/12, làn A ca đêm): tay ảo nhỏ lại còn
@@ -394,6 +503,14 @@ export function handAvatarSegmentLen(jointDistM: number): number {
  */
 export const HAND_MAX_SPEED_XZ_MPS = 2.0;
 export const HAND_MAX_SPEED_H_MPS = 1.0;
+/** Kẹp tốc độ cao khi cờ agility bật (24/12/2026): 1,0 → 1,6 m/s —
+ * bước nâng 0,15 m t90 167 → 133 ms (ẢO, cùng lọc cũ); XZ giữ 2,0
+ * (đã đủ, nâng nữa chỉ cho landmark nhảy đi xa — kiểm định D P2). */
+export const HAND_MAX_SPEED_H_AGILE_MPS = 1.6;
+/** Kẹp tốc độ XZ khi cờ agility bật (24/12/2026): 2,0 → 2,6 m/s — bước
+ * quẹt 0,30 m t90 bị kẹp 2,0 chặn ở ~152 ms (đo nền B); kẹp vẫn chặn
+ * nhảy landmark ≤87 mm/khung ở 30 fps. Cờ tắt giữ 2,0. */
+export const HAND_MAX_SPEED_XZ_AGILE_MPS = 2.6;
 /** Grace mất tay giữa lúc cầm (ms) — quá thì tự buông nhẹ, không lơ lửng. */
 export const HAND_LOST_GRACE_MS = 300;
 /** Xác nhận buông: tỉ lệ pinch > 0,45 giữ liên tục 100 ms mới buông (chống buông nhầm do nhiễu). */
@@ -499,11 +616,16 @@ export function handSizePx(
 export function depthFromHandSize(s: number, sRef: number, currentZ: number): number {
   if (!(s > 0) || !(sRef > 0)) return currentZ;
   const r = Math.log(s / sRef);
-  if (Math.abs(r) < HAND_DEPTH_DEADZONE) return currentZ;
-  // Vòng 46: kẹp Z tay ở giới hạn tay ảo ±0,4875 (mép bàn), không còn
-  // ±0,435 — xem benchMath.ts (Vòng 9 giữ nguyên cho tâm vật).
-  // Vòng 49: dấu âm — tay gần → Z− (sâu), tay xa → Z+ (ra trước).
-  return clamp(-r * HAND_DEPTH_LOG_K, -HAND_LIMIT_Z_M, HAND_LIMIT_Z_M);
+  if (!handAgilityEnabled()) {
+    // Luật cũ trước 24/12/2026 (rollback): vùng chết cứng giữ Z cũ.
+    if (Math.abs(r) < HAND_DEPTH_DEADZONE_LEGACY) return currentZ;
+    return clamp(-r * HAND_DEPTH_LOG_K_LEGACY, -HAND_LIMIT_Z_M, HAND_LIMIT_Z_M);
+  }
+  // 24/12/2026: vùng chết MỀM — trừ hằng số khỏi |r| nên Z liên tục
+  // qua ngưỡng (không bậc 31,5 mm, không kẹt bậc khi tay yên nhiễu),
+  // đẩy/kéo nhỏ vẫn nhúc nhích ngay. Dấu V49 giữ nguyên: gần → Z−.
+  const eff = Math.sign(r) * Math.max(0, Math.abs(r) - HAND_DEPTH_DEADZONE);
+  return clamp(-eff * HAND_DEPTH_LOG_K, -HAND_LIMIT_Z_M, HAND_LIMIT_Z_M);
 }
 
 /** Hiệu chuẩn 2 điểm (Vòng 49, NCKH #3 §5.2): mốc gần + mốc xa theo từng người. */
@@ -547,9 +669,32 @@ export function depthFromHandSizeTwoPoint(
   return -HAND_LIMIT_Z_M + 2 * HAND_LIMIT_Z_M * clamp(t, 0, 1);
 }
 
-/** Độ cao từ vị trí dọc trên ảnh (Vòng 26 §2.4): tay ở y = 0,70 → vật ở bàn (0 m); y = 0,30 → vật ở 0,35 m. */
+/** Độ cao từ vị trí dọc trên ảnh (Vòng 26 §2.4): tay ở y = 0,70 → vật ở bàn (0 m); y = 0,30 → vật ở 0,35 m.
+ * 24/12/2026 (linh hoạt): đoạn dùng được thu hẹp y 0,68→0 m, 0,32→0,35 m
+ * (tâm y=0,50 giữ nguyên 0,175 m) — chạm bàn/nâng hết cỡ không phải đưa
+ * tay sát mép trên/dưới khung; ngoài đoạn vẫn kẹp cứng như cũ. */
 export function heightFromImageY(y: number): number {
-  return clamp((0.7 - y) * 0.875, 0, HAND_MAX_HEIGHT_M);
+  if (!handAgilityEnabled()) return clamp((0.7 - y) * 0.875, 0, HAND_MAX_HEIGHT_M);
+  return clamp((0.68 - y) * (HAND_MAX_HEIGHT_M / 0.36), 0, HAND_MAX_HEIGHT_M);
+}
+
+/**
+ * X bàn từ x ảnh của landmark 9 (24/12/2026, linh hoạt): remap vùng
+ * dùng được thay gain tuyến tính toàn cục. u = (0,5 − lm.x)·2 ∈ [−1,1];
+ * luật mới x = 1,20·clamp(1,04u + 0,5u³) — tâm khung gain chỉ +4%
+ * (giữ độ chính xác đặt vật giữa bàn), càng ra biên gain càng mở:
+ * lm.x=0,15 tới x=1,08 m (cũ 0,84), lm.x=0,10 chạm mép 1,20 (cũ 0,96;
+ * muốn 1,15 theo luật cũ phải lm.x≈0,02 — gần như ra khỏi khung, đồng
+ * thời đóng băng chiều sâu vì landmark lòng bàn tay ngoài lề 5%).
+ * Một nguồn duy nhất cho benchPointFromHand + isShelfApproach để cột
+ * kệ không lệch khỏi điểm tay. Cờ agility tắt → tuyến tính cũ.
+ */
+export function handBenchXFromImageX(imageX: number): number {
+  const u = (0.5 - imageX) * 2;
+  if (!handAgilityEnabled()) {
+    return clamp(u * HAND_LIMIT_X_M, -HAND_LIMIT_X_M, HAND_LIMIT_X_M);
+  }
+  return clamp((1.04 * u + 0.5 * u * u * u) * HAND_LIMIT_X_M, -HAND_LIMIT_X_M, HAND_LIMIT_X_M);
 }
 
 /**
@@ -718,7 +863,7 @@ export function handAvatarSegmentColorHex(connectionIndex: number): number {
  */
 export function isShelfApproach(lm9: Landmark, shelfXs: readonly number[]): boolean {
   if (shelfXs.length === 0) return false;
-  const x = clamp((0.5 - lm9.x) * 2 * HAND_LIMIT_X_M, -HAND_LIMIT_X_M, HAND_LIMIT_X_M);
+  const x = handBenchXFromImageX(lm9.x);
   const heightM = heightFromImageY(lm9.y);
   return (
     shelfXs.some((sx) => Math.abs(x - sx) <= SHELF_COLUMN_TOL_M) &&
@@ -795,7 +940,7 @@ export function benchPointFromHand(
     palmNormalAbsZ?: number;
   } = {},
 ): BenchPoint {
-  const x = clamp((0.5 - landmark9.x) * 2 * HAND_LIMIT_X_M, -HAND_LIMIT_X_M, HAND_LIMIT_X_M);
+  const x = handBenchXFromImageX(landmark9.x);
   const heightM = heightFromImageY(landmark9.y);
   // Vòng 49: Z ước lượng từ cỡ tay (chưa qua đóng băng) — chế độ 2 điểm
   // (depthCal) thì map log-tuyến tính giữa 2 mốc neo, không thì luật 1 điểm
@@ -1010,9 +1155,13 @@ export function clampHandDelta(
   speedScale = 1,
 ): { dx: number; dy: number; dz: number } {
   const dt = Math.max(1, dtMs) / 1000;
-  const cx = HAND_MAX_SPEED_XZ_MPS * dt * speedScale;
-  const cy = HAND_MAX_SPEED_H_MPS * dt * speedScale;
-  const cz = HAND_MAX_SPEED_XZ_MPS * dt * speedScale;
+  const xzCap = handAgilityEnabled() ? HAND_MAX_SPEED_XZ_AGILE_MPS : HAND_MAX_SPEED_XZ_MPS;
+  const cx = xzCap * dt * speedScale;
+  const cy =
+    (handAgilityEnabled() ? HAND_MAX_SPEED_H_AGILE_MPS : HAND_MAX_SPEED_H_MPS) *
+    dt *
+    speedScale;
+  const cz = xzCap * dt * speedScale;
   return {
     dx: clamp(dx, -cx, cx),
     dy: clamp(dy, -cy, cy),
@@ -1025,6 +1174,16 @@ export interface HandPointFilters {
   x: OneEuroFilter;
   z: OneEuroFilter;
   h: OneEuroFilter;
+  /** Tiền lọc Z thô 24/12/2026 (median-3 + EMA thích ứng, xem
+   * stepHandPoint) — trạng thái tùy chọn để caller cũ không vỡ. */
+  zRawHist?: number[];
+  zEma?: number | null;
+  /** P1-2 vòng 2: bộ lọc này tạo theo cờ agility nào — stepHandPoint
+   *  đối chiếu cờ hiện tại, lệch thì tạo lại lọc ngay trong phiên
+   *  (tắt cờ + mở lại camera, thậm chí không mở lại, về đúng hành vi
+   *  cũ, không cần tải lại trang). Caller tự dựng filters không đặt
+   *  trường này thì giữ nguyên như cũ. */
+  agility?: boolean;
 }
 
 /**
@@ -1040,10 +1199,33 @@ export interface HandPointFilters {
  * β/dCutoff cao mở lọc theo tốc độ tay thật (lọc thích ứng).
  */
 export function makeHandPointFilters(): HandPointFilters {
+  // 24/12/2026 (linh hoạt, đo ẢO người dùng ảo + kiểm định D): chồng
+  // trễ bước nhỏ là gốc ì — X/cao minCutoff 1,0→1,5 Hz (trần biên D
+  // 1,2–1,5; vòng 1 là 1,3), β 2,5→4,5 (vòng 1 là 3,5; vòng 2 tăng
+  // để đảo chiều bền seed, tay yên cổng mềm dự đoán bù), trần 6→8 Hz
+  // (lệch biên D giữ 6, đã ghi nợ từ vòng 1, không nâng thêm);
+  // Z minCutoff 0,8→0,9 Hz, β 1,5→1,8, trần 5→6 Hz
+  // (comment vòng 1 ghi 1,1/2,2 lệch code — D P2, đã sửa khớp code).
+  // Bước 10 mm t90 300→233 ms, bước 50 mm 167→133 ms @30 fps; đảo
+  // chiều tam giác ±0,25 m/2 s RMS lỗi (kèm damp tay ảo λ32)
+  // 24,2→14,2 mm; đánh đổi tay yên σ 1,82→2,22 mm, bước nhảy p95
+  // 1,3→2,2 mm (nhiễu landmark σ6 mm + rung 8 Hz). Cờ agility tắt →
+  // đúng bộ lọc cũ. P1-2 vòng 2: stepHandPoint tự tạo lại lọc khi
+  // cờ đổi nên tắt cờ trong phiên về trọn hành vi cũ, không cần tải
+  // lại trang (cache cờ ≤500 ms).
+  if (!handAgilityEnabled()) {
+    return {
+      x: new OneEuroFilter(1.0, 2.5, 2.0, 6),
+      z: new OneEuroFilter(0.8, 1.5, 2.0, 5),
+      h: new OneEuroFilter(1.0, 2.5, 2.0, 6),
+      agility: false,
+    };
+  }
   return {
-    x: new OneEuroFilter(1.0, 2.5, 2.0, 6),
-    z: new OneEuroFilter(0.8, 1.5, 2.0, 5),
-    h: new OneEuroFilter(1.0, 2.5, 2.0, 6),
+    x: new OneEuroFilter(1.5, 4.5, 2.0, 8),
+    z: new OneEuroFilter(0.9, 1.8, 2.0, 6),
+    h: new OneEuroFilter(1.5, 4.5, 2.0, 8),
+    agility: true,
   };
 }
 
@@ -1086,8 +1268,52 @@ export function stepHandPoint(
   nowMs: number,
   speedScale = 1,
 ): HandPointStep {
+  // P1-2 vòng 2: cờ agility đổi giữa phiên → tạo lại bộ lọc điểm
+  // theo cờ mới ngay tại chỗ (panel giữ nguyên object slot/filters),
+  // xóa trạng thái tiền lọc Z — rollback trọn trong phiên, không
+  // cần tải lại trang, không hành vi hỗn hợp.
+  const agilityNow = handAgilityEnabled();
+  if (filters.agility !== undefined && filters.agility !== agilityNow) {
+    const fresh = makeHandPointFilters();
+    filters.x = fresh.x;
+    filters.z = fresh.z;
+    filters.h = fresh.h;
+    filters.zRawHist = [];
+    filters.zEma = null;
+    filters.agility = fresh.agility;
+  }
   const snapped = raw.z === SHELF_Z_M;
-  const d = clampHandDelta(raw.x - prevClamped.x, raw.heightM - prevClamped.heightM, raw.z - prevClamped.z, dtMs, speedScale);
+  // 24/12/2026 (linh hoạt, trục rung Z của đo nền B): Z thô từ cỡ tay
+  // nhiễu độc lập từng khung là nguồn rung tay yên chính (chuẩn σZ
+  // 3,9–6,6 mm, máy nặng 31–33 mm, sáng kém 40–43 mm). Tiền lọc
+  // median-3 (giết gai 1 khung) + EMA α thích ứng theo độ lệch
+  // (vòng 2: α=clamp(0,25+lệch/0,14; 0,25; 0,55)) trước kẹp+lọc 1€.
+  // Dính kệ (snapped) bỏ qua tiền lọc + reset trạng thái như lọc Z.
+  let rawZ = raw.z;
+  if (handAgilityEnabled() && !snapped) {
+    const hist = filters.zRawHist ?? (filters.zRawHist = []);
+    hist.push(raw.z);
+    if (hist.length > 3) hist.shift();
+    const sorted = [...hist].sort((a, b) => a - b);
+    const med = sorted[Math.floor(sorted.length / 2)];
+    if (filters.zEma === null || filters.zEma === undefined) {
+      filters.zEma = med;
+    } else {
+      const gap = Math.abs(med - filters.zEma);
+      // Vòng 2 (seed máy nặng): α hạ trần 0,85→0,55 + dốc thoải hơn
+      // cắt bước Z gai nhiễu (ẢO bước Zmax đẩy/kéo chậm nặng
+      // 50,7→34,6 mm seed lệch, rung Z yên giảm); đánh đổi đẩy sâu
+      // nhanh máy nặng t90 628→747 ms ẢO — đã thử tăng α theo chuỗi
+      // bền chiều/lệch lớn đều phá lại bước Z chậm nên không giữ.
+      const alpha = clamp(0.25 + gap / 0.14, 0.25, 0.55);
+      filters.zEma = alpha * med + (1 - alpha) * filters.zEma;
+    }
+    rawZ = filters.zEma;
+  } else if (snapped) {
+    filters.zRawHist = [];
+    filters.zEma = null;
+  }
+  const d = clampHandDelta(raw.x - prevClamped.x, raw.heightM - prevClamped.heightM, rawZ - prevClamped.z, dtMs, speedScale);
   const clamped: BenchPoint = {
     x: prevClamped.x + d.dx,
     z: snapped ? raw.z : prevClamped.z + d.dz,
@@ -1271,6 +1497,20 @@ export class HandIntentMachine {
   private fistConfirmSinceMs = 0;
   private fistLastSeenMs = 0;
   private lostSinceMs = 0;
+  // 24/12/2026: mẫu tỉ lệ khung trước cho nội suy mốc qua ngưỡng
+  // (grab-intent/buông) — cùng cơ chế PinchStateMachine.crossingMs.
+  private prevEffectiveRatio = NaN;
+  private prevEffectiveMs = 0;
+  // P1-1 vòng 2 (24/12/2026): khung tay trước + tap chỉ hợp lệ khi
+  // QUAN SÁT được lúc bắt đầu chụm (khung trước không chụm, cách
+  // ≤150 ms). Tay mất dấu quay lại đã chụm sâu rồi mở sớm từng phát
+  // tap oan 40/40 ở 10 fps (B tái hiện) — onset không quan sát được
+  // thì chỉ grab sau đủ hold quan sát, không tap.
+  private prevHandFrameMs = 0;
+  private prevGrabPinch = false;
+  private grabTapEligible = false;
+  /** Có khung mất dấu tường minh kể từ khung tay trước không. */
+  private lostSinceHandFrame = false;
   private lostFromState: 'dragging' | 'grab-intent' = 'dragging';
   private lastPoint: BenchPoint | null = null;
 
@@ -1293,6 +1533,7 @@ export class HandIntentMachine {
       // GĐ1 14/12/2026 (mục 6): mất dấu ngắn đang đóng băng — không vào
       // 'lost', không phát tracking-lost; controller quyết khi ≥ 300 ms.
       if (input.suppressRelease) return { state: this.state, emits };
+      this.lostSinceHandFrame = true;
       if (this.state === 'dragging' || this.state === 'grab-intent') {
         // Frame mất tay đầu tiên: vào 'lost', bắt đầu đếm grace 300 ms.
         this.lostSinceMs = nowMs;
@@ -1320,6 +1561,58 @@ export class HandIntentMachine {
     }
 
     const effectiveRatio = input.pose === 'fist' ? 1.0 : input.pinchRatio;
+    const grabPinch =
+      input.grabPinch ??
+      (input.pose === 'pinch' &&
+        Number.isFinite(input.pinchRatio) &&
+        input.pinchRatio < pinchOn);
+    // P1-1 vòng 2: khoảng MẤT DẤU tường minh (khung hasHand=false,
+    // panel luôn báo) dài >150 ms không tính vào đồng hồ ý định —
+    // dịch mọi mốc đang chạy về sau đúng phần vượt. Khung thưa
+    // không mất dấu không dịch (giữ hành vi cũ cho máy nặng/test).
+    // Không dịch mốc mất dấu (grace 300 ms theo thời gian thật).
+    const prevHandFrameMsSnap = this.prevHandFrameMs;
+    const prevGrabPinchSnap = this.prevGrabPinch;
+    const lostSnap = this.lostSinceHandFrame;
+    this.lostSinceHandFrame = false;
+    if (lostSnap && prevHandFrameMsSnap > 0 && nowMs - prevHandFrameMsSnap > 150) {
+      const excessMs = nowMs - prevHandFrameMsSnap - 150;
+      if (this.grabIntentSinceMs !== 0) this.grabIntentSinceMs += excessMs;
+      if (this.releaseConfirmSinceMs !== 0) this.releaseConfirmSinceMs += excessMs;
+      if (this.forceReleaseSinceMs !== 0) this.forceReleaseSinceMs += excessMs;
+      if (this.forceReleaseLastClearMs !== 0) this.forceReleaseLastClearMs += excessMs;
+      if (this.forceReleasePinchSinceMs !== 0) this.forceReleasePinchSinceMs += excessMs;
+      if (this.openPoseSinceMs !== 0) this.openPoseSinceMs += excessMs;
+      if (this.fistConfirmSinceMs !== 0) this.fistConfirmSinceMs += excessMs;
+      if (this.fistLastSeenMs !== 0) this.fistLastSeenMs += excessMs;
+      this.pinch.noteUnobservedGap(excessMs);
+    }
+    this.prevHandFrameMs = nowMs;
+    this.prevGrabPinch = grabPinch;
+    // Nội suy mốc qua ngưỡng (24/12/2026): bỏ trễ lượng tử khung hình
+    // khỏi đồng hồ grab-intent/buông mà không nới hold/confirm.
+    const prevRatioSnap = this.prevEffectiveRatio;
+    const prevMsSnap = this.prevEffectiveMs;
+    if (Number.isFinite(effectiveRatio)) {
+      this.prevEffectiveRatio = effectiveRatio;
+      this.prevEffectiveMs = nowMs;
+    }
+    const crossingMs = (threshold: number): number => {
+      if (!handAgilityEnabled()) return nowMs;
+      if (
+        Number.isFinite(prevRatioSnap) &&
+        prevMsSnap > 0 &&
+        nowMs > prevMsSnap &&
+        nowMs - prevMsSnap <= 150 &&
+        prevRatioSnap !== effectiveRatio &&
+        (prevRatioSnap - threshold) * (effectiveRatio - threshold) <= 0
+      ) {
+        const frac = (prevRatioSnap - threshold) / (prevRatioSnap - effectiveRatio);
+        const est = prevMsSnap + frac * (nowMs - prevMsSnap);
+        return Math.max(nowMs - 120, Math.min(nowMs, est));
+      }
+      return nowMs;
+    };
     const prevPinch = this.pinch.current;
     const nextPinch = this.pinch.update(effectiveRatio, nowMs);
 
@@ -1346,19 +1639,25 @@ export class HandIntentMachine {
       // Vòng 47 (P1): vào grab-intent bằng grabPinch (chụm cầm thật — tỉ lệ
       // < 0,30 + ≥ 1 ngón giữa/áp út/út xòe + không phải nắm đấm), KHÔNG còn
       // đòi pose 'pinch' (tay thật khi nhón thường chỉ duỗi nhẹ ngón giữa
-      // nên pose ra 'other'). Không có grabPinch thì fallback điều kiện cũ.
-      const grabPinch =
-        input.grabPinch ??
-        (input.pose === 'pinch' &&
-          Number.isFinite(input.pinchRatio) &&
-          input.pinchRatio < pinchOn);
+      // nên pose ra 'other'). Không có grabPinch thì fallback điều kiện cũ
+      // (grabPinch tính ở đầu update, dùng chung cho cổng tap P1-1).
       if (grabPinch) {
         if (this.grabIntentSinceMs === 0) {
           this.grabIntentSinceMs = nowMs;
+          // Tap chỉ khi onset chụm được quan sát: khung tay trước
+          // không chụm, cách ≤150 ms, không mất dấu ở giữa. Tay mất
+          // dấu quay lại đã chụm sâu → không tap, chỉ grab sau đủ
+          // hold quan sát. Máy mới khung đầu đã chụm (chưa từng mất
+          // dấu) coi onset tại khung đầu như hành vi cũ.
+          this.grabTapEligible =
+            !lostSnap &&
+            (prevHandFrameMsSnap === 0 ||
+              (nowMs - prevHandFrameMsSnap <= 150 && !prevGrabPinchSnap));
           this.state = 'grab-intent';
         }
       } else {
         this.grabIntentSinceMs = 0;
+        this.grabTapEligible = false;
       }
     }
 
@@ -1376,11 +1675,12 @@ export class HandIntentMachine {
         // 21/12/2026 (đo người dùng ảo): cửa sổ tap = [80, holdMs) —
         // trần tap đi theo giữ chụm hiệu chuẩn (mặc định 220 ms) thay
         // vì kẹp cứng 150 ms như trước, cửa sổ cũ quá hẹp cho tap thật.
-        if (heldMs >= HAND_TAP_MIN_MS && heldMs < holdMs) {
+        if (this.grabTapEligible && heldMs >= HAND_TAP_MIN_MS && heldMs < holdMs) {
           emits.push({ type: 'tap', point: input.point, rawPoint: input.rawPoint });
         }
         this.state = 'hover';
         this.grabIntentSinceMs = 0;
+        this.grabTapEligible = false;
       }
       // Pose flicker 'other' (tỉ lệ vẫn < 0,30) KHÔNG thoát grab-intent —
       // chỉ tỉ lệ > 0,45 hoặc nắm đấm mới thoát (cải thiện G8 một phần).
@@ -1407,7 +1707,7 @@ export class HandIntentMachine {
           this.forceReleaseSinceMs = 0;
         }
         this.forceReleasePinchSinceMs = 0;
-        if (this.forceReleaseSinceMs === 0) this.forceReleaseSinceMs = nowMs;
+        if (this.forceReleaseSinceMs === 0) this.forceReleaseSinceMs = crossingMs(forceReleaseRatio);
         this.forceReleaseLastClearMs = nowMs;
       } else if (effectiveRatio <= pinchOn && this.forceReleaseSinceMs !== 0) {
         if (this.forceReleasePinchSinceMs === 0) this.forceReleasePinchSinceMs = nowMs;
@@ -1431,7 +1731,7 @@ export class HandIntentMachine {
         nowMs - this.openPoseSinceMs >= HAND_OPEN_POSE_RELEASE_MS;
       if (effectiveRatio > pinchOff) {
         if (this.releaseConfirmSinceMs === 0) {
-          this.releaseConfirmSinceMs = nowMs;
+          this.releaseConfirmSinceMs = crossingMs(pinchOff);
         }
       } else {
         this.releaseConfirmSinceMs = 0;
@@ -1456,6 +1756,7 @@ export class HandIntentMachine {
 
   private resetTracking(): void {
     this.grabIntentSinceMs = 0;
+    this.grabTapEligible = false;
     this.releaseConfirmSinceMs = 0;
     this.forceReleaseSinceMs = 0;
     this.forceReleaseLastClearMs = 0;
@@ -1471,6 +1772,11 @@ export class HandIntentMachine {
     this.pinch.reset();
     this.state = 'idle';
     this.lastPoint = null;
+    this.prevEffectiveRatio = NaN;
+    this.prevEffectiveMs = 0;
+    this.prevHandFrameMs = 0;
+    this.prevGrabPinch = false;
+    this.lostSinceHandFrame = false;
   }
 }
 

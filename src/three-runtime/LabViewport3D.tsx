@@ -178,7 +178,7 @@ import {
 } from '../hand-tracking/handRedockCheck';
 import type { HandRedockVerdict } from '../hand-tracking/handRedockCheck';
 // GĐ1 (Iron Man): tay ảo 3D dựng từ 21 landmark (khung xương chung với panel 2D).
-import { HAND_AVATAR_SCALE_M, HAND_DROP_GHOST_MS, HAND_JOINT_COLOR_HEX, HAND_JOINT_RADIUS_M, HAND_JOINT_RING_RADIAL_SEGMENTS, HAND_JOINT_RING_RADIUS_M, HAND_JOINT_RING_TUBULAR_SEGMENTS, HAND_JOINT_RING_TUBE_M, HAND_JOINT_SPHERE_HEIGHT_SEGMENTS, HAND_JOINT_SPHERE_WIDTH_SEGMENTS, HAND_LANDMARK_CONNECTIONS, HAND_SEGMENT_BROWN_PURPLE_HEX, HAND_SEGMENT_PURPLE_HEX, HAND_SEG_RADIAL_SEGMENTS, HAND_SEG_RADIUS_M, handAvatarColorHex, handAvatarScaleMForSpread, handJointColorHex, handAvatarSegmentColorHex, handAvatarSegmentLen, heldVisualTarget } from '../hand-tracking/handMath';
+import { HAND_AVATAR_SCALE_M, HAND_DROP_GHOST_MS, HAND_JOINT_COLOR_HEX, HAND_JOINT_RADIUS_M, HAND_JOINT_RING_RADIAL_SEGMENTS, HAND_JOINT_RING_RADIUS_M, HAND_JOINT_RING_TUBULAR_SEGMENTS, HAND_JOINT_RING_TUBE_M, HAND_JOINT_SPHERE_HEIGHT_SEGMENTS, HAND_JOINT_SPHERE_WIDTH_SEGMENTS, HAND_LANDMARK_CONNECTIONS, HAND_SEGMENT_BROWN_PURPLE_HEX, HAND_SEGMENT_PURPLE_HEX, HAND_SEG_RADIAL_SEGMENTS, HAND_SEG_RADIUS_M, handAvatarColorHex, handAvatarScaleMForSpread, handJointColorHex, handAvatarSegmentColorHex, handAvatarSegmentLen, heldVisualTarget, handAgilityEnabled } from '../hand-tracking/handMath';
 import type { BenchPoint, Landmark } from '../hand-tracking/handMath';
 import {
   findNearestHandTarget,
@@ -1362,9 +1362,14 @@ function poseHandAvatar(
   for (let i = 0; i < 21; i++) {
     const j = parts.joints[i];
     const t = parts.jointWorld[i];
-    j.position.x = THREE.MathUtils.damp(j.position.x, t.x, 20, dt);
-    j.position.y = THREE.MathUtils.damp(j.position.y, t.y, 20, dt);
-    j.position.z = THREE.MathUtils.damp(j.position.z, t.z, 20, dt);
+    // 24/12/2026 (linh hoạt): damp khớp λ 20 → 32 (τ 50 → 31 ms) —
+    // chồng trễ lọc+damp là gốc ì; đo ẢO đảo chiều RMS lỗi 24,2 →
+    // 17,3 mm chỉ riêng thay đổi này, tay yên bước nhảy p95 1,3 →
+    // 1,7 mm. Cờ agility tắt giữ λ20. displayPoint vẫn chỉ hiển thị.
+    const jointLambda = handAgilityEnabled() ? 32 : 20;
+    j.position.x = THREE.MathUtils.damp(j.position.x, t.x, jointLambda, dt);
+    j.position.y = THREE.MathUtils.damp(j.position.y, t.y, jointLambda, dt);
+    j.position.z = THREE.MathUtils.damp(j.position.z, t.z, jointLambda, dt);
   }
   for (let i = 0; i < HAND_LANDMARK_CONNECTIONS.length; i++) {
     const [a, b] = HAND_LANDMARK_CONNECTIONS[i];
@@ -8406,9 +8411,13 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             const tx = target[0];
             const ty = BENCH_SURFACE_Y + target[1];
             const tz = target[2];
-            heldObj.position.x = THREE.MathUtils.damp(heldObj.position.x, tx, 20, dt);
-            heldObj.position.y = THREE.MathUtils.damp(heldObj.position.y, ty, 20, dt);
-            heldObj.position.z = THREE.MathUtils.damp(heldObj.position.z, tz, 20, dt);
+            // 24/12/2026 (linh hoạt): vật cầm damp λ 20 → 26 (biên
+            // kiểm định D 24–28) để vật bám tay ảo λ32, không tách
+            // nhịp tay–vật; đích vẫn từ điểm đã lọc, không displayPoint.
+            const heldLambda = handAgilityEnabled() ? 26 : 20;
+            heldObj.position.x = THREE.MathUtils.damp(heldObj.position.x, tx, heldLambda, dt);
+            heldObj.position.y = THREE.MathUtils.damp(heldObj.position.y, ty, heldLambda, dt);
+            heldObj.position.z = THREE.MathUtils.damp(heldObj.position.z, tz, heldLambda, dt);
             needsMoreFrames = true;
             if (heldId === selectedInstanceIdRef.current && selectionRingRef.current) {
               selectionRingRef.current.position.set(

@@ -20,13 +20,37 @@
  * không cần bản mới: localStorage 'openlab:hand-smoothing' = 'off'
  * (đọc lại mỗi sự kiện cursor; xóa khóa hoặc đặt khác 'off' = bật).
  */
-import type { BenchPoint } from './handMath';
+import { handAgilityEnabled, type BenchPoint } from './handMath';
 
 export const HAND_SMOOTHING_STORAGE_KEY = 'openlab:hand-smoothing';
 export const HAND_SMOOTHING_HORIZON_MS = 60;
+/** Chân trời dự đoán khi agility bật (24/12/2026): 60 → 42 ms — lọc
+ * điểm đã mở nhanh hơn nên dự đoán 60 ms thành vượt đích khi đi đều
+ * (đo nền B ramp 0,5 m/s lỗi hiển thị tăng); α 0,35 + horizon 42 giữ
+ * đảo chiều nhanh mà ramp đều không vượt. Cờ tắt giữ 60. */
+export const HAND_SMOOTHING_HORIZON_AGILE_MS = 42;
 export const HAND_SMOOTHING_VELOCITY_ALPHA = 0.25;
+/** α vận tốc khi cờ agility bật (24/12/2026): 0,25 → 0,35 — EMA vận tốc
+ * cũ trễ ~3 khung nên đảo chiều dự đoán còn đẩy hướng cũ; đo ẢO đảo
+ * chiều 1 m/s RMS 17,3→14,2 mm, ramp đều/tay yên không đổi (sàn tốc
+ * độ 0,04 m/s chặn dự đoán lúc yên). Không lên 0,4–0,5: bước nhảy tay
+ * yên p95 tăng rõ (bài học giật 22/12, α=0,5). Cờ tắt giữ 0,25. */
+export const HAND_SMOOTHING_VELOCITY_ALPHA_AGILE = 0.35;
+/** Hằng số thời gian EMA vận tốc khi agility bật (vòng 2, 24/12/2026):
+ *  α cố định theo khung làm máy nặng 10 fps trễ vận tốc ~186 ms
+ *  ((1−α)/α·dt) so với ~62 ms ở 30 fps — đảo chiều máy nặng RMS
+ *  ẢO 28,1 mm seed lệch (ngưỡng ≤25,4). Chuẩn hoá α theo dt thật,
+ *  α = min(0,55; 1 − exp(−dt/τ)), τ=75 ms: 30 fps α≈0,36 (như cũ
+ *  0,35), 15–10 fps α chạm trần 0,55 (không lên 0,74 — bước nhảy
+ *  tay yên tăng, bài học giật 22/12).
+ *  Cờ tắt giữ α cố định 0,25 đúng hành vi cũ. */
+export const HAND_SMOOTHING_VELOCITY_TAU_AGILE_MS = 75;
 export const HAND_SMOOTHING_MIN_SPEED_MPS = 0.04;
 export const HAND_SMOOTHING_MAX_OFFSET_M = 0.02;
+/** Trần bù dự đoán khi agility bật: 20 → 18 mm (lọc đã nhanh hơn, trần
+ * cũ làm ramp đều vượt đích — đo nền B; đảo chiều vẫn cải thiện nhờ
+ * α 0,35). Trần đang cầm 10 mm giữ nguyên. */
+export const HAND_SMOOTHING_MAX_OFFSET_AGILE_M = 0.018;
 /** Trần dự đoán khi ĐANG CẦM vật (P1 kiểm định 21/12): vật damp về
  *  điểm đã lọc còn tay ảo đi trước — trần 20 mm làm khớp tay vàng tách
  *  khỏi vật tới ~2 cm. Đo ảo cầm–di chuyển 0,3 m/s: trần 20 → lệch
@@ -91,7 +115,9 @@ export class HandDisplayPredictor {
         return point;
       }
       const dt = dtMs / 1000;
-      const a = HAND_SMOOTHING_VELOCITY_ALPHA;
+      const a = handAgilityEnabled()
+        ? Math.min(0.55, 1 - Math.exp(-dtMs / HAND_SMOOTHING_VELOCITY_TAU_AGILE_MS))
+        : HAND_SMOOTHING_VELOCITY_ALPHA;
       this.vel.x = a * ((point.x - this.prev.x) / dt) + (1 - a) * this.vel.x;
       this.vel.z = a * ((point.z - this.prev.z) / dt) + (1 - a) * this.vel.z;
       this.vel.h =
@@ -102,15 +128,26 @@ export class HandDisplayPredictor {
 
     const speed = Math.hypot(this.vel.x, this.vel.z, this.vel.h);
     if (speed < HAND_SMOOTHING_MIN_SPEED_MPS) return point;
-    const horizonS = HAND_SMOOTHING_HORIZON_MS / 1000;
-    let ox = this.vel.x * horizonS;
-    let oz = this.vel.z * horizonS;
-    let oh = this.vel.h * horizonS;
+    const horizonS =
+      (handAgilityEnabled() ? HAND_SMOOTHING_HORIZON_AGILE_MS : HAND_SMOOTHING_HORIZON_MS) / 1000;
+    // Vòng 2: cổng mềm theo tốc độ (chỉ agility) — α chuẩn hoá dt
+    // giúp đảo chiều máy nặng nhưng vận tốc nhiễu tay yên ở fps thấp
+    // cũng được bám nhanh hơn, bước nhảy hiển thị tăng. Cổng bão hoà
+    // bậc hai 1−exp(−(speed/0,16)²): tay yên ~0,1–0,2 m/s còn
+    // 32–79% offset, đi thật ≥0,3 m/s giữ ≥97% (dốc 0,3 m/s dẫn
+    // trước không bị cắt — verify display-smoothing giữ 12–20 mm).
+    const gate = handAgilityEnabled() ? 1 - Math.exp(-((speed / 0.16) ** 2)) : 1;
+    let ox = this.vel.x * horizonS * gate;
+    let oz = this.vel.z * horizonS * gate;
+    let oh = this.vel.h * horizonS * gate;
     const mag = Math.hypot(ox, oz, oh);
+    const capLimit = handAgilityEnabled()
+      ? HAND_SMOOTHING_MAX_OFFSET_AGILE_M
+      : HAND_SMOOTHING_MAX_OFFSET_M;
     const cap =
       Number.isFinite(maxOffsetM) && maxOffsetM > 0
-        ? Math.min(maxOffsetM, HAND_SMOOTHING_MAX_OFFSET_M)
-        : HAND_SMOOTHING_MAX_OFFSET_M;
+        ? Math.min(maxOffsetM, capLimit)
+        : capLimit;
     if (mag > cap) {
       const k = cap / mag;
       ox *= k;

@@ -13,7 +13,7 @@
  * Phần DOM (elementFromPoint, el.click(), vẽ con trỏ tím) nằm ở
  * HandCameraPanel — panel gọi các hàm/class ở đây với dữ liệu đã tính.
  */
-import { OneEuroFilter } from './handMath';
+import { handAgilityEnabled, OneEuroFilter } from './handMath';
 import type { Landmark } from './handMath';
 
 /** Dwell (chính): giữ con trỏ trên một nút ≥ 700 ms → click. */
@@ -171,8 +171,21 @@ export class HandCursorModeTracker {
  *   1.500 px/s — không dùng lại filter của tay bench.
  */
 export class HandCursorDwellTracker {
-  private filterX = new OneEuroFilter(1.0, 0);
-  private filterY = new OneEuroFilter(1.0, 0);
+  // 24/12/2026 (linh hoạt, kiểm định D P1-6): con trỏ panel trước đây
+  // 1€ β=0 — t90 ≈433 ms bất kể bước lớn nhỏ, ì hơn tay trên bàn. Nay
+  // minCutoff 1,2 Hz + β 0,003/(px/s) (đi 500 px/s → cutoff ≈2,7 Hz,
+  // trần 6 Hz) mở lọc theo tốc độ như tay bench; tay yên giữ minCutoff
+  // thấp chống rung/click oan. Cờ agility tắt → đúng bộ lọc cũ.
+  private filterX = handAgilityEnabled()
+    ? new OneEuroFilter(1.2, 0.003, 2.0, 6)
+    : new OneEuroFilter(1.0, 0);
+  private filterY = handAgilityEnabled()
+    ? new OneEuroFilter(1.2, 0.003, 2.0, 6)
+    : new OneEuroFilter(1.0, 0);
+  // P1-2 vòng 2 (24/12/2026): cờ agility lúc tạo lọc — update() đối
+  // chiếu cờ hiện tại, lệch thì tạo lại lọc + reset dwell ngay trong
+  // phiên (tắt cờ không cần tải lại trang mới về lọc cũ).
+  private agility = handAgilityEnabled();
   private lastMs: number | null = null;
   private lastX = 0;
   private lastY = 0;
@@ -204,6 +217,19 @@ export class HandCursorDwellTracker {
     targetKey: string | null;
   } {
     const { rawX, rawY, targetKey, targetCenter, pinching, nowMs, viewportWidth, viewportHeight } = input;
+    // P1-2 vòng 2: cờ agility đổi giữa phiên → tạo lại lọc con trỏ
+    // theo cờ mới + reset trạng thái dwell (không hành vi hỗn hợp).
+    const agilityNow = handAgilityEnabled();
+    if (this.agility !== agilityNow) {
+      this.agility = agilityNow;
+      this.filterX = agilityNow
+        ? new OneEuroFilter(1.2, 0.003, 2.0, 6)
+        : new OneEuroFilter(1.0, 0);
+      this.filterY = agilityNow
+        ? new OneEuroFilter(1.2, 0.003, 2.0, 6)
+        : new OneEuroFilter(1.0, 0);
+      this.reset();
+    }
     // Làm mượt + kẹp tốc độ (dt thật; khung đầu lấy luôn điểm thô).
     let sx = this.filterX.filter(rawX, nowMs);
     let sy = this.filterY.filter(rawY, nowMs);
