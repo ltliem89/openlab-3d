@@ -46,7 +46,7 @@ function isLatexFormatted(f: string): boolean {
   return !f.slice(close + 1).includes('$');
 }
 
-assert(Object.keys(EXPERIMENT_WORKFLOWS).length === 19, `Found exactly 19 workflows (got ${Object.keys(EXPERIMENT_WORKFLOWS).length})`);
+assert(Object.keys(EXPERIMENT_WORKFLOWS).length === 23, `Found exactly 23 workflows (got ${Object.keys(EXPERIMENT_WORKFLOWS).length})`);
 
 for (const wfId of expectedWorkflows) {
   const wf = EXPERIMENT_WORKFLOWS[wfId];

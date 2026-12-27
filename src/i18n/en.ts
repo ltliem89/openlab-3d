@@ -732,6 +732,34 @@ export const STRINGS_EN = {
       s3b: `Pulled out too slowly: |ℰ| = {p0} V below the 1.65 V LED threshold — pull faster`,
       s3c: `Magnet pulled out at |v| = {p0} cm/s: flux decreases, |ℰ| = {p1} V, green LED on — the induced current has reversed compared with pushing in`,
     },
+    wf20: {
+      s1a: `Only {p0}/5 measuring instruments in the centre tray — drag the balance, cylinder, dynamometer, ruler and thermometer into the tray`,
+      s1b: 'All 5 measuring instruments in the tray: balance (mass), cylinder (volume), dynamometer (force), ruler (length), thermometer (temperature)',
+      s2a: 'Chemical bottle and alcohol burner needed on the bench',
+      s2b: `Chemical bottle is only {p0} m from the burner, under the 0.50 m safety distance — move it further away`,
+      s2c: `Chemical bottle is {p0} m from the burner, meeting the lesson safety distance`,
+    },
+    wf21: {
+      s1a: 'Prism needed on the bench',
+      s1b: 'Incidence too small: total internal reflection at the second face, no emergent ray — increase the incidence angle',
+      s1c: `Incidence is {p0}°, not yet in the 43°–47° range for this measurement step`,
+      s1d: `i₁ = {p0}° gives deviation D = {p1}° (two-face Snell core, A = 60°, n = 1.52)`,
+      s2a: `D is {p0}°, still above minimum deviation {p1}° — keep rotating toward incidence about 49°–50°`,
+      s2b: `D = {p0}° is at minimum deviation {p1}° (i₁ ≈ i₂)`,
+      s3a: 'No emergent ray to see the spectrum yet — increase incidence so the ray leaves the prism',
+      s3b: `Red deviates {p0}°, violet deviates {p1}° — spectrum spread {p2}° (red/violet n are model assumptions)`,
+    },
+    wf22: {
+      s1a: 'Magnifying glass needed on the bench',
+      s1b: `Object is {p0} cm from the lens, beyond focal length f = 5 cm — no magnified virtual image, move the object closer`,
+      s1c: `d = {p0} cm < f = 5 cm: virtual image on the object side, {p1} cm from the lens, linear magnification {p2}x`,
+      s2a: 'Place the object inside the focal length before computing angular magnification',
+      s2b: `G = Đ/f = 25/5 = {p0}x (Đ = 25 cm is the near-point convention)`,
+    },
+    wf23: {
+      s3a: 'No valid photogate Δt yet — release the ball through both gates first',
+      s3b: `Force along slope = {p0} mN, distance along slope = {p1} m → work of gravity A = F·s = {p2} mJ; Δt = {p4} s so average power P = A/Δt = {p3} mW`,
+    },
   },
   solver: {
     // Vòng 14 (1f): solver.resistive.* + solver.multi.* deleted with the two

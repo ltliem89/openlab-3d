@@ -57,24 +57,31 @@ export function p95(values: number[]): number {
 const ORDER: RenderQualityTier[] = ['low', 'medium', 'high'];
 
 /**
- * Hysteresis chống nhảy nấc: hạ khi p95 > 26 ms ở 2 cửa sổ liên tiếp,
- * nâng khi p95 < 12 ms ở 5 cửa sổ liên tiếp. Trả nấc mới + bộ đếm mới.
+ * Hysteresis chống nhảy nấc: hạ khi p95 khoảng khung > 26 ms ở 2 cửa
+ * sổ liên tiếp, nâng khi p95 < 12 ms ở 5 cửa sổ liên tiếp.
+ * Đợt 3B sửa nợ "low không nâng lại được": nấc low khóa 30 fps nên
+ * khoảng khung luôn ~33 ms, không bao giờ < 12 ms. Nay quyết định
+ * thêm theo p95 THỜI GIAN VẼ thật (renderP95Ms): vẽ rẻ (< 8 ms) thì
+ * tính là cửa sổ nhanh dù khoảng khung bị khóa fps kéo dài, và không
+ * tính là cửa sổ chậm. Thiếu renderP95Ms thì giữ hành vi cũ.
  */
 export function decideTier(
   tier: RenderQualityTier,
   frameP95Ms: number,
   slowWindows: number,
   fastWindows: number,
+  renderP95Ms?: number,
 ): { tier: RenderQualityTier; slowWindows: number; fastWindows: number; changed: boolean } {
   const idx = ORDER.indexOf(tier);
-  if (frameP95Ms > 26) {
+  const renderCheap = renderP95Ms !== undefined && renderP95Ms > 0 && renderP95Ms < 8;
+  if (frameP95Ms > 26 && !renderCheap) {
     const slow = slowWindows + 1;
     if (slow >= 2 && idx > 0) {
       return { tier: ORDER[idx - 1]!, slowWindows: 0, fastWindows: 0, changed: true };
     }
     return { tier, slowWindows: slow, fastWindows: 0, changed: false };
   }
-  if (frameP95Ms > 0 && frameP95Ms < 12) {
+  if ((frameP95Ms > 0 && frameP95Ms < 12) || renderCheap) {
     const fast = fastWindows + 1;
     if (fast >= 5 && idx < ORDER.length - 1) {
       return { tier: ORDER[idx + 1]!, slowWindows: 0, fastWindows: 0, changed: true };

@@ -274,7 +274,7 @@ check('dich vi tai hien chinh xac reasonVi goc', viParityFail.length === 0,
   viParityFail.length ? viParityFail.slice(0, 2).join(' | ') : `${exercised.size} key duoc kiem chung qua danh gia guard`);
 check('ban en khong rong / khong roi ve key', enEmpty.length === 0, enEmpty.join(',') || 'ok');
 console.log(`    guard: ${guardReturns} return, ${exercised.size}/${guardKeys.length} key duoc kiem chung truc tiep, ${evalThrow} danh gia bi throw (bo qua)`);
-check('so key guard trong bang = 258 (242 truoc dot 2 KHTN9 + 16 key WF-16..19; vi=en, 0 key lech)', guardKeys.length === 258, `${guardKeys.length}`);
+check('so key guard trong bang = 278 (258 truoc dot 3B + 20 key WF-20..23; vi=en, 0 key lech)', guardKeys.length === 278, `${guardKeys.length}`);
 
 // ---------------------------------------------------------------- (E) provider + fallback
 console.log('--- (E) LanguageProvider / translate() ---');
@@ -830,7 +830,7 @@ check("(N1) lti.prereq.* du 6 muc x 2 (label/note)",
   check('(N7) modal log dich summaryKey luc hien thi, log cu hien summaryVi + (vi)',
     modalSrc.includes('renderLogSummary(log)') && modalSrc.includes('(vi)'));
   const wfSrc = fs.readFileSync('src/experiments/ExperimentWorkflows.ts', 'utf-8');
-  check("(N7) 78 titleVi deu co titleEn song song (62 + WF-16..19: 4 workflow + 12 buoc)", (wfSrc.match(/titleEn: '/g) ?? []).length === 78);
+  check("(N7) 92 titleVi deu co titleEn song song (78 + WF-20..23: 4 workflow + 10 buoc)", (wfSrc.match(/titleEn: '/g) ?? []).length === 92);
 }
 
 // (N8) Vong 10 (3): du lieu huong dan WF-08 da dich o muc data — key co mat,

@@ -1,6 +1,8 @@
 import { DeviceControlProfile } from './DeviceControlProfile';
 import { SEPARATORY_FUNNEL_LAYERS_ML } from '../domain/valveTransition';
 import { inductionFromMagnetSpeedCmS } from '../domain/inductionCore';
+import { prismDispersion } from '../domain/prismOptics';
+import { magnifierFromObjectDistance } from '../domain/magnifierOptics';
 
 /**
  * BỘ ĐẶC TẢ ĐIỀU KHIỂN CHI TIẾT 36 THIẾT BỊ OPENLAB 3D (ĐẦY ĐỦ 100%)
@@ -1850,11 +1852,21 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
     safetyRules: ['Tia đỏ bị lệch ít nhất, tia tím bị lệch nhiều nhất.'],
     testCases: [{ id: 'TC-PRM-01', name: 'Dispersion check', expected: 'i = 45° -> Dải 7 màu rõ nét' }],
     evaluateOutputs: (state) => {
+      // Đợt 3B: lõi prismOptics một nguồn (Snell hai mặt), bỏ công
+      // thức tuyến tính giả cũ. n đỏ/tím là giả định mô hình.
       const i1 = state.incidentAngleDeg ?? 45.0;
-      const d = Number((i1 * 0.85 + 12).toFixed(1));
+      const disp = prismDispersion(i1);
+      if (!disp.mean || disp.mean.deviationDeg === null) {
+        return {
+          deviationAngleDeg: 0,
+          spectrumDispersionVi: 'Phản xạ toàn phần ở mặt thứ hai — không có tia ló, tăng góc tới',
+        };
+      }
+      const d = Number(disp.mean.deviationDeg.toFixed(1));
+      const spread = disp.spreadDeg !== null ? Number(disp.spreadDeg.toFixed(1)) : 0;
       return {
         deviationAngleDeg: d,
-        spectrumDispersionVi: '🌈 Dải 7 màu: Đỏ · Da cam · Vàng · Lục · Lam · Chàm · Tím',
+        spectrumDispersionVi: `Dải 7 màu đỏ→tím, tia tím lệch hơn tia đỏ ${String(spread).replace('.', ',')}° (n đỏ/tím là giả định mô hình)`,
       };
     },
   },
@@ -1914,13 +1926,16 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
     safetyRules: ['Cấm hướng kính lúp về phía nguồn sáng cực mạnh.'],
     testCases: [{ id: 'TC-MAG-01', name: 'Magnification check', expected: 'd = 3.5 cm -> Phóng đại ảnh ảo sắc nét' }],
     evaluateOutputs: (state) => {
+      // Đợt 3B: lõi magnifierOptics một nguồn — G = Đ/f = 5x là độ
+      // bội giác góc, tách khỏi độ phóng đại dài k = f/(f−d).
       const d = state.targetDistanceCm ?? 3.5;
-      const f = 5.0;
-      const dPrime = Number(((d * f) / (f - d)).toFixed(1));
-      const k = Number((dPrime / d).toFixed(1));
+      const r = magnifierFromObjectDistance(d);
+      if (!r || !r.usable) {
+        return { angularMagnification: 5, virtualImageDistanceCm: 0 };
+      }
       return {
-        angularMagnification: k,
-        virtualImageDistanceCm: -dPrime,
+        angularMagnification: Number(r.angularMagnification.toFixed(1)),
+        virtualImageDistanceCm: Number(r.virtualImageDistanceCm!.toFixed(1)),
       };
     },
   },

@@ -5929,15 +5929,25 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         }
         const renderStartMs = performance.now();
         renderer.render(scene, camera);
-        // Nấc tự động theo p95 frame time (chỉ mode auto).
+        // Nấc tự động theo p95 khoảng khung + thời gian vẽ thật (chỉ
+        // mode auto). Đợt 3B: đo thời gian vẽ để nấc low khóa 30 fps
+        // vẫn nâng lại được khi vẽ rẻ (khoảng khung ~33 ms do khóa).
         if (qualityMode === 'auto' && !isSoftwareGl) {
           const intervalMs = lastRenderAtMs > 0 ? renderStartMs - lastRenderAtMs : 0;
+          const renderMs = performance.now() - renderStartMs;
           // Chỉ lấy mẫu khi khung liên tục (kéo/xoay/hoạt ảnh), bỏ qua
           // khoảng rảnh giữa các lần vẽ theo nhu cầu.
-          if (intervalMs > 0 && intervalMs < 100) frameTimesMs.push(intervalMs);
+          if (intervalMs > 0 && intervalMs < 100) {
+            frameTimesMs.push(intervalMs);
+            renderTimesMs.push(renderMs);
+          }
           if (frameTimesMs.length >= 60) {
-            const decision = decideTier(qualityTier, frameP95(frameTimesMs), slowWindows, fastWindows);
+            const decision = decideTier(
+              qualityTier, frameP95(frameTimesMs), slowWindows, fastWindows,
+              frameP95(renderTimesMs),
+            );
             frameTimesMs.length = 0;
+            renderTimesMs.length = 0;
             slowWindows = decision.slowWindows;
             fastWindows = decision.fastWindows;
             if (decision.changed) applyQualityTier(decision.tier);
@@ -6002,6 +6012,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     // Đợt 3A máy yếu: cửa sổ frame time cho nấc tự động + chữ ký cảnh
     // cho bóng đổ + mốc khóa fps nấc thấp.
     const frameTimesMs: number[] = [];
+    const renderTimesMs: number[] = [];
     let slowWindows = 0;
     let fastWindows = 0;
     let lastRenderAtMs = 0;

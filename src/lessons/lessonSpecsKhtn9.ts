@@ -6,7 +6,8 @@ import type { LessonSpec } from './lessonTypes';
  * guardRef trỏ workflow cũ, hành vi guard không đổi. Đợt 1 thêm Bài 6/9/12 (workflow thật
  * đỡ đúng lõi); đợt 2 thêm Bài 2/3/13/14 (WF-16..19) + benchLayout
  * bố trí sẵn thiết bị trên bàn cho cả 10 bài (user chốt 27/12 21:23);
- * bài chưa đủ lõi không có spec, ghi draft ở chỉ mục.
+ * đợt 3B thêm Bài 1/4/7/10 (WF-20..23) kèm bố trí sẵn, tổng 14 bài chạy được;
+bài chưa đủ lõi không có spec, ghi draft ở chỉ mục.
  */
 const ANCHOR = 'Neo KNTT CHƯA KIỂM CHỨNG sách in';
 
@@ -184,6 +185,77 @@ export const KHTN9_LESSON_SPECS: Record<string, LessonSpec> = {
       { op: 'guardRef', ref: 'WF-19' },
     ] } }],
     scoring: { toleranceFromInstrumentError: true, noteVi: 'Chấm theo dấu và ngưỡng ℰ của lõi cảm ứng một nguồn' },
+    status: 'pending-teacher-review', anchorNoteVi: ANCHOR,
+  },
+  'khtn9-bai01-nhan-biet-dung-cu-hoa-chat': {
+    lessonId: 'khtn9-bai01-nhan-biet-dung-cu-hoa-chat', workflowRef: 'WF-20',
+    objectivesVi: ['Nhận biết 5 dụng cụ đo và đại lượng đo tương ứng', 'Giữ hóa chất cách xa nguồn nhiệt'],
+    equipmentArchetypes: ['electronic-balance', 'graduated-cylinder', 'spring-dynamometer', 'ruler-30', 'thermometer', 'chemical-sample', 'alcohol-burner'],
+    benchLayout: [
+      { assetId: 'OL3D-EQP-BAL-0001', archetype: 'electronic-balance', positionM: [-0.88, 0.26] },
+      { assetId: 'OL3D-EQP-CYL-0001', archetype: 'graduated-cylinder', positionM: [-0.88, -0.26] },
+      { assetId: 'OL3D-EQP-DYN-0001', archetype: 'spring-dynamometer', positionM: [0.88, 0.26] },
+      { assetId: 'OL3D-EQP-RUL-0001', archetype: 'ruler-30', positionM: [-0.1, -0.36] },
+      { assetId: 'OL3D-EQP-THM-0001', archetype: 'thermometer', positionM: [0.88, -0.26] },
+      { assetId: 'OL3D-EQP-NAC-0001', archetype: 'chemical-sample', positionM: [0.32, 0.05] },
+      { assetId: 'OL3D-EQP-ALC-0001', archetype: 'alcohol-burner', positionM: [0.66, 0.05] },
+    ],
+    steps: [{ stepId: 's1', guard: { op: 'all', children: [
+      { op: 'present', archetype: 'electronic-balance' },
+      { op: 'guardRef', ref: 'WF-20' },
+    ] } }],
+    scoring: { toleranceFromInstrumentError: true, noteVi: 'Chấm theo vị trí kéo thả thật trên bàn và khoảng cách an toàn của bài' },
+    status: 'pending-teacher-review', anchorNoteVi: ANCHOR,
+  },
+  'khtn9-bai04-cong-cong-suat': {
+    lessonId: 'khtn9-bai04-cong-cong-suat', workflowRef: 'WF-23',
+    objectivesVi: ['Tính công của trọng lực A = F·s trên đoạn cổng A→B', 'Tính công suất trung bình P = A/Δt từ Δt đo thật'],
+    equipmentArchetypes: ['inclined-track', 'photogate-sensor', 'solid-sphere', 'electronic-balance', 'ruler-30'],
+    benchLayout: [
+      { assetId: 'OL3D-EQP-TRK-0001', archetype: 'inclined-track', positionM: [0, -0.05] },
+      { assetId: 'OL3D-EQP-PHO-0001', archetype: 'photogate-sensor', positionM: [-0.2, -0.05], attach: { toAssetId: 'OL3D-EQP-TRK-0001', slot: 'photogate-notch-A' } },
+      { assetId: 'OL3D-EQP-PHO-0002', archetype: 'photogate-sensor', positionM: [0.3, -0.05], attach: { toAssetId: 'OL3D-EQP-TRK-0001', slot: 'photogate-notch-B' } },
+      { assetId: 'OL3D-EQP-SPH-0001', archetype: 'solid-sphere', positionM: [-0.45, -0.05] },
+      { assetId: 'OL3D-EQP-BAL-0001', archetype: 'electronic-balance', positionM: [-0.88, 0.26] },
+      { assetId: 'OL3D-EQP-RUL-0001', archetype: 'ruler-30', positionM: [0.1, 0.3] },
+    ],
+    steps: [{ stepId: 's1', guard: { op: 'all', children: [
+      { op: 'present', archetype: 'inclined-track' },
+      { op: 'guardRef', ref: 'WF-23' },
+    ] } }],
+    scoring: { toleranceFromInstrumentError: true, noteVi: 'Dung sai theo sai số timer cổng quang 1 ms' },
+    status: 'pending-teacher-review', anchorNoteVi: ANCHOR,
+  },
+  'khtn9-bai07-lang-kinh': {
+    lessonId: 'khtn9-bai07-lang-kinh', workflowRef: 'WF-21',
+    objectivesVi: ['Đo góc lệch D = i₁ + i₂ − A qua lăng kính', 'Tìm góc lệch cực tiểu và quan sát tán sắc đỏ–tím'],
+    equipmentArchetypes: ['optical-prism', 'laser-source', 'optical-screen'],
+    benchLayout: [
+      { assetId: 'OL3D-EQP-LSR-0001', archetype: 'laser-source', positionM: [-0.52, 0.02] },
+      { assetId: 'OL3D-EQP-PRM-0001', archetype: 'optical-prism', positionM: [-0.05, 0.02] },
+      { assetId: 'OL3D-EQP-SCR-0001', archetype: 'optical-screen', positionM: [0.5, 0.02] },
+    ],
+    steps: [{ stepId: 's1', guard: { op: 'all', children: [
+      { op: 'present', archetype: 'optical-prism' },
+      { op: 'guardRef', ref: 'WF-21' },
+    ] } }],
+    scoring: { toleranceFromInstrumentError: true, noteVi: 'Dung sai theo sai số đo góc của dụng cụ' },
+    status: 'pending-teacher-review', anchorNoteVi: ANCHOR,
+  },
+  'khtn9-bai10-kinh-lup': {
+    lessonId: 'khtn9-bai10-kinh-lup', workflowRef: 'WF-22',
+    objectivesVi: ['Đặt vật trong khoảng tiêu cự để được ảnh ảo phóng đại', 'Tính độ bội giác G = Đ/f = 5x'],
+    equipmentArchetypes: ['magnifying-glass', 'frosted-f-object', 'ruler-30'],
+    benchLayout: [
+      { assetId: 'OL3D-EQP-FOB-0001', archetype: 'frosted-f-object', positionM: [-0.32, 0.02] },
+      { assetId: 'OL3D-EQP-MAG-0001', archetype: 'magnifying-glass', positionM: [0.05, 0.02] },
+      { assetId: 'OL3D-EQP-RUL-0001', archetype: 'ruler-30', positionM: [0.05, 0.32] },
+    ],
+    steps: [{ stepId: 's1', guard: { op: 'all', children: [
+      { op: 'present', archetype: 'magnifying-glass' },
+      { op: 'guardRef', ref: 'WF-22' },
+    ] } }],
+    scoring: { toleranceFromInstrumentError: true, noteVi: 'Dung sai theo sai số thước đo khoảng cách kính–vật' },
     status: 'pending-teacher-review', anchorNoteVi: ANCHOR,
   },
 };

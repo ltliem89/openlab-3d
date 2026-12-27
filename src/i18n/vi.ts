@@ -738,6 +738,34 @@ export const STRINGS_VI = {
       s3b: `Rút ra còn chậm: |ℰ| = {p0} V chưa đủ ngưỡng sáng LED 1,65 V — rút nhanh hơn`,
       s3c: `Rút nam châm ra với |v| = {p0} cm/s: từ thông giảm, |ℰ| = {p1} V, LED xanh sáng — dòng điện cảm ứng đã đổi chiều so với khi đưa vào`,
     },
+    wf20: {
+      s1a: `Mới có {p0}/5 dụng cụ đo trong khay giữa bàn — kéo đủ cân, ống đong, lực kế, thước, nhiệt kế vào khay`,
+      s1b: 'Đủ 5 dụng cụ đo trong khay: cân (khối lượng), ống đong (thể tích), lực kế (lực), thước (độ dài), nhiệt kế (nhiệt độ)',
+      s2a: 'Cần lọ hóa chất và đèn cồn trên bàn',
+      s2b: `Lọ hóa chất mới cách đèn cồn {p0} m, chưa đủ 0,50 m an toàn — kéo ra xa hơn`,
+      s2c: `Lọ hóa chất cách đèn cồn {p0} m, đạt khoảng cách an toàn của bài`,
+    },
+    wf21: {
+      s1a: 'Cần lăng kính trên bàn',
+      s1b: 'Góc tới quá nhỏ: tia bị phản xạ toàn phần ở mặt thứ hai, không có tia ló — tăng góc tới',
+      s1c: `Góc tới đang là {p0}°, chưa trong khoảng 43°–47° của bước đo này`,
+      s1d: `i₁ = {p0}° cho góc lệch D = {p1}° (lõi Snell hai mặt, A = 60°, n = 1,52)`,
+      s2a: `D đang là {p0}°, còn lớn hơn D cực tiểu {p1}° — xoay tiếp về phía góc tới khoảng 49°–50°`,
+      s2b: `D = {p0}° đã sát góc lệch cực tiểu {p1}° (i₁ ≈ i₂)`,
+      s3a: 'Chưa có tia ló để thấy dải màu — tăng góc tới cho tia ló ra khỏi lăng kính',
+      s3b: `Tia đỏ lệch {p0}°, tia tím lệch {p1}° — dải màu xòe {p2}° (n đỏ/tím là giả định mô hình)`,
+    },
+    wf22: {
+      s1a: 'Cần kính lúp trên bàn',
+      s1b: `Vật đang cách kính {p0} cm, ngoài tiêu cự f = 5 cm — không còn ảnh ảo phóng đại, đưa vật lại gần kính`,
+      s1c: `d = {p0} cm < f = 5 cm: ảnh ảo cùng phía vật, cách kính {p1} cm, phóng đại dài {p2} lần`,
+      s2a: 'Đặt vật trong khoảng tiêu cự trước rồi mới tính độ bội giác',
+      s2b: `G = Đ/f = 25/5 = {p0}x (Đ = 25 cm là quy ước khoảng nhìn rõ ngắn nhất)`,
+    },
+    wf23: {
+      s3a: 'Chưa có Δt hợp lệ từ cổng quang — thả bi qua hai cổng trước',
+      s3b: `F dọc máng = {p0} mN, s dọc máng = {p1} m → công trọng lực A = F·s = {p2} mJ; Δt = {p4} s nên công suất trung bình P = A/Δt = {p3} mW`,
+    },
   },
   solver: {
     // Vòng 14 (1f): solver.resistive.* + solver.multi.* đã XOÁ cùng 2 solver

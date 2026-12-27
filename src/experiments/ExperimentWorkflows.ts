@@ -1,5 +1,5 @@
 /**
- * OPENLAB 3D — MASTER EXPERIMENT WORKFLOWS DEFINITIONS (WF-01 .. WF-19)
+ * OPENLAB 3D — MASTER EXPERIMENT WORKFLOWS DEFINITIONS (WF-01 .. WF-23)
  * Standards: SGK KHTN 6, 7, 8, 9 Bộ GD&ĐT & Master Spec v3.0.0
  * Architecture: Finite-State Machine (FSM), Precondition Guards, AR Neural Guides
  */
@@ -108,7 +108,10 @@ import {
 // (resolver + heldInstanceId đi qua tham số topology — chốt bước 0).
 import { benchFreeLanes } from '../three-runtime/gauzeSnap';
 // Vòng 76 (B1): hằng khấc/thả của V75 (module thuần) — một nguồn s duy nhất.
-import { mechanicalEnergyFromPhotogate } from '../domain/mechanicalEnergy';
+import { mechanicalEnergyFromPhotogate, workPowerFromPhotogate } from '../domain/mechanicalEnergy';
+import { prismRay, prismDispersion, prismMinDeviationDeg } from '../domain/prismOptics';
+import { magnifierFromObjectDistance } from '../domain/magnifierOptics';
+import { evaluateLabIntro } from '../domain/labIntroCore';
 import { inductionFromMagnetSpeedCmS } from '../domain/inductionCore';
 import {
   PHOTOGATE_NOTCH_A_X_M,
@@ -2320,6 +2323,296 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
           if (r.led !== 'green') { const p0 = Number(Math.abs(r.emfV).toFixed(2)); return { isPassed: false, reasonVi: `Rút ra còn chậm: |ℰ| = ${formatViNumberTrimmed(p0, 2)} V chưa đủ ngưỡng sáng LED 1,65 V — rút nhanh hơn`, reasonKey: 'guard.wf19.s3b', reasonParams: { p0 }, hintVi: 'Giảm vận tốc nam châm xuống ít nhất −45 cm/s' }; }
           const p0 = Number(Math.abs(v).toFixed(0)); const p1 = Number(Math.abs(r.emfV).toFixed(2));
           return { isPassed: true, reasonVi: `Rút nam châm ra với |v| = ${formatViNumberTrimmed(p0, 0)} cm/s: từ thông giảm, |ℰ| = ${formatViNumberTrimmed(p1, 2)} V, LED xanh sáng — dòng điện cảm ứng đã đổi chiều so với khi đưa vào`, reasonKey: 'guard.wf19.s3c', reasonParams: { p0, p1 } };
+        },
+      },
+    ],
+  },
+
+  // =========================================================================
+  // WF-20: NHẬN BIẾT DỤNG CỤ, HÓA CHẤT, AN TOÀN (KHTN 9 Bài 1, đợt 3B)
+  // Kéo thả thật: dụng cụ đo vào khay giữa bàn, hóa chất xa đèn cồn.
+  // =========================================================================
+  'WF-20': {
+    workflowId: 'WF-20',
+    titleVi: 'Nhận biết dụng cụ đo, hóa chất và quy tắc an toàn',
+    titleEn: 'Recognising measuring instruments, chemicals and safety rules',
+    curriculumLessonVi: 'KHTN 9 · Bài 1: Nhận biết dụng cụ, hóa chất. Thuyết trình (neo KNTT CHƯA KIỂM CHỨNG sách in)',
+    subject: 'physics',
+    gradeLevel: 9,
+    descriptionVi: 'Phân loại dụng cụ trên bàn: kéo 5 dụng cụ đo (cân, ống đong, lực kế, thước, nhiệt kế) vào khay giữa bàn và giữ lọ hóa chất cách xa đèn cồn.',
+    targetCompetenciesVi: ['Nhận biết dụng cụ đo và đại lượng đo', 'Phân biệt dụng cụ đo với hóa chất/nguồn nhiệt', 'An toàn: hóa chất xa nguồn nhiệt'],
+    steps: [
+      {
+        stepIndex: 1,
+        stepId: 'WF20-STEP-01',
+        titleVi: 'Bước 1: Kéo dụng cụ đo vào khay giữa bàn',
+        titleEn: 'Step 1: Drag the measuring instruments into the centre tray',
+        instructionVi: 'Thiết bị đã bố trí sẵn quanh bàn. Kéo cân điện tử, ống đong, lực kế, thước thẳng và nhiệt kế vào vùng khay giữa bàn.',
+        scientificConceptVi: 'Dụng cụ đo cho số đo kèm đơn vị: cân đo khối lượng, ống đong đo thể tích, lực kế đo lực, thước đo độ dài, nhiệt kế đo nhiệt độ.',
+        mathFormulaLatex: '$\\text{số đo} = \\text{giá trị} + \\text{đơn vị}$',
+        requiredArchetypes: ['electronic-balance', 'graduated-cylinder', 'spring-dynamometer', 'ruler-30', 'thermometer'],
+        suggestedActionVi: 'Kéo 5 dụng cụ đo vào khay giữa bàn',
+        validationGuard: (instances) => {
+          const pts = instances.map((i) => ({ assetId: i.assetId, xM: i.transform.positionM[0], zM: i.transform.positionM[2] }));
+          const r = evaluateLabIntro(pts);
+          if (r.measuringInTray.length < 5) {
+            const p0 = r.measuringInTray.length;
+            return { isPassed: false, reasonVi: `Mới có ${formatViNumberTrimmed(p0, 0)}/5 dụng cụ đo trong khay giữa bàn — kéo đủ cân, ống đong, lực kế, thước, nhiệt kế vào khay`, reasonKey: 'guard.wf20.s1a', reasonParams: { p0 }, hintVi: 'Kéo từng dụng cụ đo vào vùng giữa bàn' };
+          }
+          return { isPassed: true, reasonVi: 'Đủ 5 dụng cụ đo trong khay: cân (khối lượng), ống đong (thể tích), lực kế (lực), thước (độ dài), nhiệt kế (nhiệt độ)', reasonKey: 'guard.wf20.s1b', reasonParams: {} };
+        },
+      },
+      {
+        stepIndex: 2,
+        stepId: 'WF20-STEP-02',
+        titleVi: 'Bước 2: Giữ lọ hóa chất cách xa đèn cồn',
+        titleEn: 'Step 2: Keep the chemical bottle away from the alcohol burner',
+        instructionVi: 'Kéo lọ muối NaCl ra xa đèn cồn ít nhất 0,50 m trên bàn (quy ước an toàn của bài).',
+        scientificConceptVi: 'Hóa chất để xa nguồn nhiệt tránh cháy, nổ, bay hơi và nhiễm bẩn; đọc nhãn trước khi dùng.',
+        mathFormulaLatex: '$d_{\\text{hóa chất} - \\text{đèn cồn}} \\ge 0{,}50\\ \\text{m}$',
+        requiredArchetypes: ['chemical-sample', 'alcohol-burner'],
+        suggestedActionVi: 'Kéo lọ hóa chất ra xa đèn cồn',
+        validationGuard: (instances) => {
+          const pts = instances.map((i) => ({ assetId: i.assetId, xM: i.transform.positionM[0], zM: i.transform.positionM[2] }));
+          const r = evaluateLabIntro(pts);
+          if (r.chemicalHeatDistanceM === null) {
+            return { isPassed: false, reasonVi: 'Cần lọ hóa chất và đèn cồn trên bàn', reasonKey: 'guard.wf20.s2a', reasonParams: {}, hintVi: 'Đặt lọ NaCl và đèn cồn lên bàn' };
+          }
+          const p0 = Number(r.chemicalHeatDistanceM.toFixed(2));
+          if (!r.chemicalSafe) {
+            return { isPassed: false, reasonVi: `Lọ hóa chất mới cách đèn cồn ${formatViNumberTrimmed(p0, 2)} m, chưa đủ 0,50 m an toàn — kéo ra xa hơn`, reasonKey: 'guard.wf20.s2b', reasonParams: { p0 }, hintVi: 'Kéo lọ NaCl ra xa đèn cồn' };
+          }
+          return { isPassed: true, reasonVi: `Lọ hóa chất cách đèn cồn ${formatViNumberTrimmed(p0, 2)} m, đạt khoảng cách an toàn của bài`, reasonKey: 'guard.wf20.s2c', reasonParams: { p0 } };
+        },
+      },
+    ],
+  },
+
+  // =========================================================================
+  // WF-21: LĂNG KÍNH, TÁN SẮC (KHTN 9 Bài 7, đợt 3B)
+  // Lõi prismOptics một nguồn: D = i1 + i2 − A, A = 60°, n = 1,52.
+  // =========================================================================
+  'WF-21': {
+    workflowId: 'WF-21',
+    titleVi: 'Lăng kính: đo góc lệch và tán sắc ánh sáng trắng',
+    titleEn: 'Prism: measuring deviation and dispersion of white light',
+    curriculumLessonVi: 'KHTN 9 · Bài 7: Lăng kính (neo KNTT CHƯA KIỂM CHỨNG sách in)',
+    subject: 'physics',
+    gradeLevel: 9,
+    descriptionVi: 'Xoay lăng kính A = 60° thay đổi góc tới i₁, đo góc lệch D = i₁ + i₂ − A theo lõi Snell hai mặt và quan sát tán sắc đỏ–tím.',
+    targetCompetenciesVi: ['Đo góc lệch qua lăng kính', 'Tìm góc lệch cực tiểu', 'Tia tím lệch nhiều hơn tia đỏ'],
+    steps: [
+      {
+        stepIndex: 1,
+        stepId: 'WF21-STEP-01',
+        titleVi: 'Bước 1: Đặt góc tới 45° và đọc góc lệch',
+        titleEn: 'Step 1: Set incidence 45° and read the deviation',
+        instructionVi: 'Lăng kính đã bố trí sẵn trên bàn. Xoay giá lăng kính đặt góc tới i₁ trong khoảng 43°–47°, đọc góc lệch D.',
+        scientificConceptVi: 'Khúc xạ ở hai mặt lăng kính: $D = i_1 + i_2 - A$ với A = 60°, n = 1,52.',
+        mathFormulaLatex: '$D = i_1 + i_2 - A$',
+        requiredArchetypes: ['optical-prism'],
+        suggestedActionVi: 'Xoay lăng kính đặt góc tới khoảng 45°',
+        validationGuard: (instances) => {
+          const prm = instances.find((i) => i.assetId === 'OL3D-EQP-PRM-0001');
+          if (!prm) return { isPassed: false, reasonVi: 'Cần lăng kính trên bàn', reasonKey: 'guard.wf21.s1a', reasonParams: {}, hintVi: 'Đặt lăng kính lên bàn' };
+          const i1 = prm.instanceState.incidentAngleDeg ?? 45;
+          const r = prismRay(i1);
+          if (!r || r.deviationDeg === null) {
+            return { isPassed: false, reasonVi: 'Góc tới quá nhỏ: tia bị phản xạ toàn phần ở mặt thứ hai, không có tia ló — tăng góc tới', reasonKey: 'guard.wf21.s1b', reasonParams: {}, hintVi: 'Xoay lăng kính tăng góc tới lên khoảng 45°' };
+          }
+          if (i1 < 43 || i1 > 47) {
+            const p0 = Number(i1.toFixed(0));
+            return { isPassed: false, reasonVi: `Góc tới đang là ${formatViNumberTrimmed(p0, 0)}°, chưa trong khoảng 43°–47° của bước đo này`, reasonKey: 'guard.wf21.s1c', reasonParams: { p0 }, hintVi: 'Xoay giá lăng kính về góc tới khoảng 45°' };
+          }
+          const p0 = Number(i1.toFixed(0)); const p1 = Number(r.deviationDeg.toFixed(1));
+          return { isPassed: true, reasonVi: `i₁ = ${formatViNumberTrimmed(p0, 0)}° cho góc lệch D = ${formatViNumberTrimmed(p1, 1)}° (lõi Snell hai mặt, A = 60°, n = 1,52)`, reasonKey: 'guard.wf21.s1d', reasonParams: { p0, p1 } };
+        },
+      },
+      {
+        stepIndex: 2,
+        stepId: 'WF21-STEP-02',
+        titleVi: 'Bước 2: Xoay tìm góc lệch cực tiểu',
+        titleEn: 'Step 2: Rotate to find minimum deviation',
+        instructionVi: 'Xoay lăng kính chậm qua lại để D nhỏ nhất; D cực tiểu khi i₁ = i₂, khoảng 38,9° với lăng kính này.',
+        scientificConceptVi: 'Góc lệch cực tiểu $D_{min} = 2\\arcsin(n\\sin(A/2)) - A$.',
+        mathFormulaLatex: '$D_{min} = 2\\arcsin\\left(n\\sin\\frac{A}{2}\\right) - A$',
+        requiredArchetypes: ['optical-prism'],
+        suggestedActionVi: 'Xoay lăng kính tới khi góc lệch nhỏ nhất',
+        validationGuard: (instances) => {
+          const prm = instances.find((i) => i.assetId === 'OL3D-EQP-PRM-0001');
+          if (!prm) return { isPassed: false, reasonVi: 'Cần lăng kính trên bàn', reasonKey: 'guard.wf21.s1a', reasonParams: {}, hintVi: 'Đặt lăng kính lên bàn' };
+          const i1 = prm.instanceState.incidentAngleDeg ?? 45;
+          const r = prismRay(i1);
+          if (!r || r.deviationDeg === null) {
+            return { isPassed: false, reasonVi: 'Góc tới quá nhỏ: tia bị phản xạ toàn phần ở mặt thứ hai, không có tia ló — tăng góc tới', reasonKey: 'guard.wf21.s1b', reasonParams: {}, hintVi: 'Xoay lăng kính tăng góc tới lên khoảng 45°' };
+          }
+          const dMin = prismMinDeviationDeg();
+          const p0 = Number(r.deviationDeg.toFixed(1)); const p1 = Number(dMin.toFixed(1));
+          if (r.deviationDeg > dMin + 0.3) {
+            return { isPassed: false, reasonVi: `D đang là ${formatViNumberTrimmed(p0, 1)}°, còn lớn hơn D cực tiểu ${formatViNumberTrimmed(p1, 1)}° — xoay tiếp về phía góc tới khoảng 49°–50°`, reasonKey: 'guard.wf21.s2a', reasonParams: { p0, p1 }, hintVi: 'Xoay lăng kính về góc tới khoảng 49°–50°' };
+          }
+          return { isPassed: true, reasonVi: `D = ${formatViNumberTrimmed(p0, 1)}° đã sát góc lệch cực tiểu ${formatViNumberTrimmed(p1, 1)}° (i₁ ≈ i₂)`, reasonKey: 'guard.wf21.s2b', reasonParams: { p0, p1 } };
+        },
+      },
+      {
+        stepIndex: 3,
+        stepId: 'WF21-STEP-03',
+        titleVi: 'Bước 3: Tán sắc — tia tím lệch hơn tia đỏ',
+        titleEn: 'Step 3: Dispersion — violet deviates more than red',
+        instructionVi: 'Giữ lăng kính có tia ló, so góc lệch tia đỏ và tia tím trong dải quang phổ.',
+        scientificConceptVi: 'Chiết suất tăng từ đỏ đến tím nên tia tím bị lệch nhiều nhất; n đỏ/tím ở đây là giả định mô hình quanh n = 1,52.',
+        mathFormulaLatex: '$n_{đỏ} < n_{tím} \\implies D_{đỏ} < D_{tím}$',
+        requiredArchetypes: ['optical-prism'],
+        suggestedActionVi: 'Giữ góc tới có tia ló và so hai đầu dải màu',
+        validationGuard: (instances) => {
+          const prm = instances.find((i) => i.assetId === 'OL3D-EQP-PRM-0001');
+          if (!prm) return { isPassed: false, reasonVi: 'Cần lăng kính trên bàn', reasonKey: 'guard.wf21.s1a', reasonParams: {}, hintVi: 'Đặt lăng kính lên bàn' };
+          const i1 = prm.instanceState.incidentAngleDeg ?? 45;
+          const disp = prismDispersion(i1);
+          if (disp.spreadDeg === null || !disp.red?.deviationDeg || !disp.violet?.deviationDeg) {
+            return { isPassed: false, reasonVi: 'Chưa có tia ló để thấy dải màu — tăng góc tới cho tia ló ra khỏi lăng kính', reasonKey: 'guard.wf21.s3a', reasonParams: {}, hintVi: 'Xoay lăng kính tăng góc tới' };
+          }
+          const p0 = Number(disp.red.deviationDeg.toFixed(1));
+          const p1 = Number(disp.violet.deviationDeg.toFixed(1));
+          const p2 = Number(disp.spreadDeg.toFixed(1));
+          return { isPassed: true, reasonVi: `Tia đỏ lệch ${formatViNumberTrimmed(p0, 1)}°, tia tím lệch ${formatViNumberTrimmed(p1, 1)}° — dải màu xòe ${formatViNumberTrimmed(p2, 1)}° (n đỏ/tím là giả định mô hình)`, reasonKey: 'guard.wf21.s3b', reasonParams: { p0, p1, p2 } };
+        },
+      },
+    ],
+  },
+
+  // =========================================================================
+  // WF-22: KÍNH LÚP (KHTN 9 Bài 10, đợt 3B)
+  // Lõi magnifierOptics: f = 5 cm, G = Đ/f = 5x, Đ = 25 cm quy ước.
+  // =========================================================================
+  'WF-22': {
+    workflowId: 'WF-22',
+    titleVi: 'Kính lúp: ảnh ảo phóng đại và độ bội giác',
+    titleEn: 'Magnifying glass: virtual magnified image and angular magnification',
+    curriculumLessonVi: 'KHTN 9 · Bài 10: Kính lúp. Bài tập thấu kính (neo KNTT CHƯA KIỂM CHỨNG sách in)',
+    subject: 'physics',
+    gradeLevel: 9,
+    descriptionVi: 'Đặt vật trong khoảng tiêu cự của kính lúp f = 5 cm để được ảnh ảo cùng chiều phóng đại; độ bội giác G = Đ/f = 5x với Đ = 25 cm.',
+    targetCompetenciesVi: ['Điều kiện dùng kính lúp d < f', 'Ảnh ảo cùng chiều, lớn hơn vật', 'Tính G = Đ/f'],
+    steps: [
+      {
+        stepIndex: 1,
+        stepId: 'WF22-STEP-01',
+        titleVi: 'Bước 1: Đặt vật trong khoảng tiêu cự của kính lúp',
+        titleEn: 'Step 1: Place the object inside the focal length',
+        instructionVi: 'Kính lúp đã bố trí sẵn trên bàn. Chỉnh khoảng cách kính–vật d nhỏ hơn tiêu cự f = 5 cm.',
+        scientificConceptVi: 'Kính lúp là thấu kính hội tụ tiêu cự ngắn; vật đặt trong khoảng tiêu cự cho ảnh ảo cùng chiều, lớn hơn vật.',
+        mathFormulaLatex: '$d < f = 5\\ \\text{cm}$',
+        requiredArchetypes: ['magnifying-glass'],
+        suggestedActionVi: 'Chỉnh khoảng cách kính lúp tới vật dưới 5 cm',
+        validationGuard: (instances) => {
+          const mag = instances.find((i) => i.assetId === 'OL3D-EQP-MAG-0001');
+          if (!mag) return { isPassed: false, reasonVi: 'Cần kính lúp trên bàn', reasonKey: 'guard.wf22.s1a', reasonParams: {}, hintVi: 'Đặt kính lúp lên bàn' };
+          const d = mag.instanceState.targetDistanceCm ?? 3.5;
+          const r = magnifierFromObjectDistance(d);
+          if (!r || !r.usable) {
+            const p0 = Number(d.toFixed(1));
+            return { isPassed: false, reasonVi: `Vật đang cách kính ${formatViNumberTrimmed(p0, 1)} cm, ngoài tiêu cự f = 5 cm — không còn ảnh ảo phóng đại, đưa vật lại gần kính`, reasonKey: 'guard.wf22.s1b', reasonParams: { p0 }, hintVi: 'Giảm khoảng cách kính–vật xuống dưới 5 cm' };
+          }
+          const p0 = Number(d.toFixed(1));
+          const p1 = Number(Math.abs(r.virtualImageDistanceCm!).toFixed(1));
+          const p2 = Number(r.linearMagnification!.toFixed(1));
+          return { isPassed: true, reasonVi: `d = ${formatViNumberTrimmed(p0, 1)} cm < f = 5 cm: ảnh ảo cùng phía vật, cách kính ${formatViNumberTrimmed(p1, 1)} cm, phóng đại dài ${formatViNumberTrimmed(p2, 1)} lần`, reasonKey: 'guard.wf22.s1c', reasonParams: { p0, p1, p2 } };
+        },
+      },
+      {
+        stepIndex: 2,
+        stepId: 'WF22-STEP-02',
+        titleVi: 'Bước 2: Tính độ bội giác của kính lúp',
+        titleEn: 'Step 2: Compute the angular magnification',
+        instructionVi: 'Tính độ bội giác G = Đ/f với khoảng nhìn rõ ngắn nhất Đ = 25 cm (quy ước chương trình) và f = 5 cm.',
+        scientificConceptVi: 'Độ bội giác cho biết góc trông ảnh lớn hơn góc trông vật ở cực cận bao nhiêu lần.',
+        mathFormulaLatex: '$G = \\frac{Đ}{f} = \\frac{25}{5} = 5\\text{x}$',
+        requiredArchetypes: ['magnifying-glass'],
+        suggestedActionVi: 'Đọc G từ f của kính lúp',
+        validationGuard: (instances) => {
+          const mag = instances.find((i) => i.assetId === 'OL3D-EQP-MAG-0001');
+          if (!mag) return { isPassed: false, reasonVi: 'Cần kính lúp trên bàn', reasonKey: 'guard.wf22.s1a', reasonParams: {}, hintVi: 'Đặt kính lúp lên bàn' };
+          const d = mag.instanceState.targetDistanceCm ?? 3.5;
+          const r = magnifierFromObjectDistance(d);
+          if (!r || !r.usable) {
+            return { isPassed: false, reasonVi: 'Đặt vật trong khoảng tiêu cự trước rồi mới tính độ bội giác', reasonKey: 'guard.wf22.s2a', reasonParams: {}, hintVi: 'Giảm khoảng cách kính–vật xuống dưới 5 cm' };
+          }
+          const p0 = Number(r.angularMagnification.toFixed(1));
+          return { isPassed: true, reasonVi: `G = Đ/f = 25/5 = ${formatViNumberTrimmed(p0, 1)}x (Đ = 25 cm là quy ước khoảng nhìn rõ ngắn nhất)`, reasonKey: 'guard.wf22.s2b', reasonParams: { p0 } };
+        },
+      },
+    ],
+  },
+
+  // =========================================================================
+  // WF-23: CÔNG VÀ CÔNG SUẤT (KHTN 9 Bài 4, đợt 3B)
+  // Công của trọng lực trên đoạn cổng A→B: A = F·s = mg·Δh, P = A/Δt.
+  // =========================================================================
+  'WF-23': {
+    workflowId: 'WF-23',
+    titleVi: 'Công và công suất của trọng lực trên máng nghiêng',
+    titleEn: 'Work and power of gravity on the inclined track',
+    curriculumLessonVi: 'KHTN 9 · Bài 4: Công và công suất (neo KNTT CHƯA KIỂM CHỨNG sách in)',
+    subject: 'physics',
+    gradeLevel: 9,
+    descriptionVi: 'Thả bi qua hai cổng quang, tính công của trọng lực A = F·s trên đoạn A→B và công suất trung bình P = A/Δt từ Δt đo thật.',
+    targetCompetenciesVi: ['Công A = F·s chỉ thành phần lực dọc dịch chuyển', 'Công suất trung bình P = A/t', 'Đo thời gian bằng cổng quang'],
+    steps: [
+      {
+        stepIndex: 1,
+        stepId: 'WF23-STEP-01',
+        titleVi: 'Bước 1: Bố trí máng nghiêng, 2 cổng quang và viên bi',
+        titleEn: 'Step 1: Set up the inclined track, 2 photogates and the ball',
+        instructionVi: 'Thiết bị đã bố trí sẵn: máng nghiêng, cổng A/B đúng khấc (s = 0,50 m), bi tại điểm thả.',
+        scientificConceptVi: 'Chỉ thành phần trọng lực dọc máng $F = mg\\sin\\theta$ sinh công khi bi dịch chuyển dọc máng.',
+        mathFormulaLatex: '$F = mg\\sin\\theta$',
+        requiredArchetypes: ['inclined-track', 'photogate-sensor', 'solid-sphere'],
+        suggestedActionVi: 'Kiểm tra bi ở điểm thả, 2 cổng đúng khấc A/B',
+        validationGuard: (instances, topology) =>
+          EXPERIMENT_WORKFLOWS['WF-04'].steps[0].validationGuard(instances, topology),
+      },
+      {
+        stepIndex: 2,
+        stepId: 'WF23-STEP-02',
+        titleVi: 'Bước 2: Thả bi và ghi Δt giữa hai cổng',
+        titleEn: 'Step 2: Release the ball and record Δt between the gates',
+        instructionVi: 'Nhấn nút Thả bi; hai cổng ghi Δt là thời gian trọng lực thực hiện công trên đoạn A→B.',
+        scientificConceptVi: 'Công suất trung bình cần thời gian thực hiện công đo thật, không đoán.',
+        mathFormulaLatex: '$P = \\frac{A}{\\Delta t}$',
+        requiredArchetypes: ['inclined-track', 'photogate-sensor'],
+        suggestedActionVi: 'Nhấn nút Thả bi trên máng',
+        validationGuard: (instances, topology) =>
+          EXPERIMENT_WORKFLOWS['WF-04'].steps[1].validationGuard(instances, topology),
+      },
+      {
+        stepIndex: 3,
+        stepId: 'WF23-STEP-03',
+        titleVi: 'Bước 3: Tính công A và công suất trung bình P',
+        titleEn: 'Step 3: Compute work A and average power P',
+        instructionVi: 'Tính A = F·s trên đoạn A→B và P = A/Δt từ Δt cổng quang đo được.',
+        scientificConceptVi: 'Công của trọng lực $A = mg\\Delta h$ không phụ thuộc ma sát; ma sát chỉ làm giảm động năng thu được.',
+        mathFormulaLatex: '$A = F \\cdot s = mg\\Delta h, \\quad P = \\frac{A}{\\Delta t}$',
+        requiredArchetypes: ['inclined-track', 'solid-sphere'],
+        suggestedActionVi: 'Thả bi qua hai cổng rồi đọc A và P',
+        validationGuard: (instances) => {
+          const track = instances.find((i) => i.assetId.includes('TRK') || i.assetId.includes('RAL'));
+          const breaks = track?.instanceState.photogateBreakTimeS;
+          const tA = breaks?.A; const tB = breaks?.B;
+          if (!track || tA == null || tB == null || !(Number(tB) > Number(tA))) {
+            return { isPassed: false, reasonVi: 'Chưa có Δt hợp lệ từ cổng quang — thả bi qua hai cổng trước', reasonKey: 'guard.wf23.s3a', reasonParams: {}, hintVi: 'Nhấn nút Thả bi trên máng' };
+          }
+          const gateA = findPhotogateOnTrack(instances, track, 'photogate-notch-A');
+          const gateB = findPhotogateOnTrack(instances, track, 'photogate-notch-B');
+          const spacingM = gateA && gateB ? measureGateSpacingM(gateA, gateB, track) : PHOTOGATE_NOTCH_B_X_M - PHOTOGATE_NOTCH_A_X_M;
+          const w = workPowerFromPhotogate({ deltaTS: Number(tB) - Number(tA), spacingM, gravityMps2: getGravityMps2() });
+          if (!w) return { isPassed: false, reasonVi: 'Chưa có Δt hợp lệ từ cổng quang — thả bi qua hai cổng trước', reasonKey: 'guard.wf23.s3a', reasonParams: {}, hintVi: 'Nhấn nút Thả bi trên máng' };
+          const p0 = Number((w.forceAlongSlopeN * 1000).toFixed(1));
+          const p1 = Number(w.distanceAlongSlopeM.toFixed(3));
+          const p2 = Number((w.workJ * 1000).toFixed(1));
+          const p3 = Number((w.avgPowerW * 1000).toFixed(1));
+          const p4 = Number(w.deltaTS.toFixed(3));
+          return { isPassed: true, reasonVi: `F dọc máng = ${formatViNumberTrimmed(p0, 1)} mN, s dọc máng = ${formatViNumberTrimmed(p1, 3)} m → công trọng lực A = F·s = ${formatViNumberTrimmed(p2, 1)} mJ; Δt = ${formatViNumberTrimmed(p4, 3)} s nên công suất trung bình P = A/Δt = ${formatViNumberTrimmed(p3, 1)} mW`, reasonKey: 'guard.wf23.s3b', reasonParams: { p0, p1, p2, p3, p4 } };
         },
       },
     ],

@@ -88,10 +88,10 @@ check('WF-19 s3 chua rut fail', !guard('WF-19', 3, [inst('OL3D-EQP-COIL-0001', {
 
 // --- Bố trí sẵn 10 bài ---
 const assets = new Map(MOCK_EQUIPMENT_ASSETS.map((a) => [a.assetId, a]));
-check('10 spec deu co benchLayout', Object.values(KHTN9_LESSON_SPECS).every((s) => s.benchLayout.length >= 2));
-check('mo khoa 2,3,13,14 WF-16..19, con khoa 1,7,10',
+check('14 spec deu co benchLayout', Object.values(KHTN9_LESSON_SPECS).every((s) => s.benchLayout.length >= 2));
+check('mo khoa 2,3,13,14 WF-16..19 (dot 3B mo them 1,4,7,10)',
   [2, 3, 13, 14].map((n) => KHTN9_LESSON_INDEX.find((l) => l.lessonNo === n)?.workflowRef).join(',') === 'WF-16,WF-17,WF-18,WF-19'
-  && [1, 7, 10].every((n) => !KHTN9_LESSON_INDEX.find((l) => l.lessonNo === n)?.workflowRef));
+  && [1, 4, 7, 10].map((n) => KHTN9_LESSON_INDEX.find((l) => l.lessonNo === n)?.workflowRef).join(',') === 'WF-20,WF-23,WF-21,WF-22');
 let layoutBad: string[] = [];
 const ALLOWED_OVERLAP = new Set(['inclined-track|photogate-sensor', 'inclined-track|solid-sphere',
   'optical-bench|optical-lamp', 'frosted-f-object|optical-bench', 'optical-bench|optical-lens', 'optical-bench|optical-screen']);

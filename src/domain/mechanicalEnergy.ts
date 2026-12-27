@@ -55,3 +55,45 @@ export function mechanicalEnergyFromPhotogate(opts: {
     kineticTotalAvgJ: kineticTranslationalJ + kineticRotationalJ,
   };
 }
+
+/**
+ * Đợt 3B KHTN 9 Bài 4 — công và công suất của trọng lực trên đoạn
+ * cổng A→B của máng nghiêng, cùng một nguồn hình học với Bài 2/3.
+ * Thành phần trọng lực dọc máng F = mg·sinθ, quãng đường dọc máng
+ * s = spacing/cosθ, công A = F·s = mg·Δh (Δh = spacing·tanθ),
+ * công suất trung bình P = A/Δt với Δt đo thật bằng cổng quang.
+ * Bỏ qua ma sát lăn trong mô hình này — ghi rõ khi hiển thị, vì
+ * công thật của trọng lực vẫn là mg·Δh bất kể ma sát (ma sát chỉ
+ * ăn vào động năng, không đổi công của trọng lực).
+ */
+export interface WorkPowerResult {
+  forceAlongSlopeN: number;
+  distanceAlongSlopeM: number;
+  heightDropM: number;
+  workJ: number;
+  avgPowerW: number;
+  deltaTS: number;
+}
+
+export function workPowerFromPhotogate(opts: {
+  deltaTS: number;
+  spacingM: number;
+  gravityMps2: number;
+  massKg?: number;
+}): WorkPowerResult | null {
+  const { deltaTS, spacingM, gravityMps2 } = opts;
+  const massKg = opts.massKg ?? STEEL_BALL_MASS_KG;
+  if (!(deltaTS > 0) || !(spacingM > 0) || !(gravityMps2 > 0) || !(massKg > 0)) return null;
+  const forceAlongSlopeN = massKg * gravityMps2 * Math.sin(PHOTOGATE_ANGLE_RAD);
+  const distanceAlongSlopeM = spacingM / Math.cos(PHOTOGATE_ANGLE_RAD);
+  const heightDropM = spacingM * Math.tan(PHOTOGATE_ANGLE_RAD);
+  const workJ = forceAlongSlopeN * distanceAlongSlopeM;
+  return {
+    forceAlongSlopeN,
+    distanceAlongSlopeM,
+    heightDropM,
+    workJ,
+    avgPowerW: workJ / deltaTS,
+    deltaTS,
+  };
+}

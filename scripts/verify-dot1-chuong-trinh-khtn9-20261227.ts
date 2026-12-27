@@ -13,11 +13,11 @@ check('lessonNo 1..51 du, khong trung', KHTN9_LESSON_INDEX.every((l, i) => l.les
 check('lessonId duy nhat', new Set(KHTN9_LESSON_INDEX.map((l) => l.lessonId)).size === 51);
 check('10 chu de, moi bai thuoc chu de co that',
   KHTN9_TOPICS.length === 10 && KHTN9_LESSON_INDEX.every((l) => KHTN9_TOPICS.some((t) => t.topicId === l.topicId)));
-check('readiness 13 ready-now / 15 needs / 23 theory',
-  count('ready-now') === 13 && count('needs-equipment') === 15 && count('theory-model') === 23);
-check('ready-now dung ma tran NGAY 1,2,3,5,6,7,8,9,10,11,12,13,14',
+check('readiness 14 ready-now / 14 needs / 23 theory (dot 3B Bai 4 len ready-now)',
+  count('ready-now') === 14 && count('needs-equipment') === 14 && count('theory-model') === 23);
+check('ready-now 1..14 (dot 3B khap Vat li tru 15/17 thieu thiet bi)',
   KHTN9_LESSON_INDEX.filter((l) => l.readiness === 'ready-now').map((l) => l.lessonNo).join(',')
-    === '1,2,3,5,6,7,8,9,10,11,12,13,14');
+    === '1,2,3,4,5,6,7,8,9,10,11,12,13,14');
 check('neo CHUA KIEM CHUNG sach in ca 51', KHTN9_LESSON_INDEX.every((l) => l.anchorNoteVi.includes('CHƯA KIỂM CHỨNG')));
 check('ready-now pending-teacher-review, con lai draft',
   KHTN9_LESSON_INDEX.every((l) => l.readiness === 'ready-now'
@@ -26,13 +26,13 @@ check('draft khong workflowRef (khong gia chay)',
   KHTN9_LESSON_INDEX.filter((l) => l.status === 'draft').every((l) => !l.workflowRef));
 check('bai chua chay co noteVi ly do',
   KHTN9_LESSON_INDEX.filter((l) => !l.workflowRef).every((l) => Boolean(l.noteVi)));
-check('10 bai co workflow that 2,3,5,6,8,9,11,12,13,14',
-  KHTN9_LESSON_INDEX.filter((l) => l.workflowRef).map((l) => l.lessonNo).join(',') === '2,3,5,6,8,9,11,12,13,14');
-check('workflowRef dung WF-16,17,07,07,06,06,12,13,18,19',
+check('14 bai co workflow that 1..14',
+  KHTN9_LESSON_INDEX.filter((l) => l.workflowRef).map((l) => l.lessonNo).join(',') === '1,2,3,4,5,6,7,8,9,10,11,12,13,14');
+check('workflowRef dung thu tu bai 1..14',
   KHTN9_LESSON_INDEX.filter((l) => l.workflowRef).map((l) => l.workflowRef).join(',')
-    === 'WF-16,WF-17,WF-07,WF-07,WF-06,WF-06,WF-12,WF-13,WF-18,WF-19');
-check('spec du 10, khop index',
-  Object.keys(KHTN9_LESSON_SPECS).length === 10
+    === 'WF-20,WF-16,WF-17,WF-23,WF-07,WF-07,WF-21,WF-06,WF-06,WF-22,WF-12,WF-13,WF-18,WF-19');
+check('spec du 14, khop index',
+  Object.keys(KHTN9_LESSON_SPECS).length === 14
   && KHTN9_LESSON_INDEX.filter((l) => l.workflowRef)
     .every((l) => KHTN9_LESSON_SPECS[l.lessonId]?.workflowRef === l.workflowRef));
 check('spec pending + neo + guardRef + thiet bi',
