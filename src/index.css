@@ -175,6 +175,13 @@
   scrollbar-width: none;
 }
 
+/* 24/12/2026: vệt hướng xoay khung nhìn lóe rồi mờ dần (~600 ms). */
+@keyframes handRotateFlash {
+  0% { opacity: 0; transform: translateY(-50%) scale(0.8); }
+  18% { opacity: 0.95; }
+  100% { opacity: 0; transform: translateY(-50%) scale(1.12); }
+}
+
 @keyframes toastCountdown {
   from {
     width: 100%;

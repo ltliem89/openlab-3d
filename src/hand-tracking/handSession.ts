@@ -69,6 +69,7 @@ import {
   HAND_SHELF_GRAB_RADIUS_M,
   HAND_REGRAB_WINDOW_MS,
   HAND_RELEASE_DECAY_TAU_S,
+  handFuncEnabled,
   heldObjectBenchPoint,
   isShelfZone,
   PULL_REATTACH_DISTANCE_M,
@@ -109,6 +110,8 @@ import {
   evaluateHandWireDrop,
   findHandValvePress,
   handWireHover,
+  handAffordanceTieM,
+  HAND_FUNC_APPROACH_RADIUS_M,
   isHandValveHit,
   pickHandTerminal,
 } from './handWiring';
@@ -403,6 +406,14 @@ export interface HandSessionState {
     startedMs: number;
     fired: boolean;
     lastProgress: number;
+    /** Vòng 4: aim rời hitbox thoáng qua (nhiễu Z sáng kém) thì tạm
+     * dừng đồng hồ dwell tối đa 400 ms liên tục thay vì hủy ngay. */
+    outSinceMs: number | null;
+    pausedMs: number;
+    /** Vòng 4: cao aim lúc bắt đầu dwell + số khung nhấc >35 mm —
+     * nhấc bền vững là cầm thân, hủy dwell thay vì toggle oan. */
+    startHeightM: number;
+    liftStreak: number;
   } | null;
   /**
    * Iron Man Ngày 4 (21/12/2026): vặn núm xoay cổ tay — chụm giữ
@@ -426,13 +437,35 @@ export interface HandSessionState {
    * toàn, reducer không ghi mực nước.
    */
   pourStir: HandPourStirState | null;
+  /**
+   * Vòng 3 (24/12 tối, đo B): chụm trúng hitbox cọc nhưng aim nghiêng
+   * về thân vật (gần tâm vật hơn cọc −16 mm) — ý định chưa rõ cầm
+   * thân hay kéo dây (hình học tĩnh không tách được: thân PSU cách
+   * cọc 31 mm < hitbox r46). Chờ chuyển động: nhấc cao >35 mm = cầm
+   * thân, kéo ngang >45 mm hoặc giữ yên 500 ms = kéo dây, buông =
+   * hủy. Ngoài vùng nghiêng thân, cọc thắng ngay như vòng 2.
+   */
+  funcPending: {
+    anchor: HandTerminalAnchor | null;
+    /** Vòng 4: chờ phân xử van (aim thấp nghiêng thân / tiệm cận trượt hitbox). */
+    valveAnchor?: HandValveAnchor | null;
+    /** Aim nghiêng thân vật: giữ yên lâu hơn (900 ms) mới chốt chức năng,
+     * để nhấc muộn vẫn là cầm thân. */
+    bodyLeaning?: boolean;
+    startedMs: number;
+    startAim: BenchPoint;
+    /** Aim khung trước — phát hiện bước nhảy Z rời rạc qua mapper. */
+    prevAim?: BenchPoint;
+  } | null;
+  /** Vòng 3: aim move gần nhất — tap fallback aim khung chụm. */
+  lastMoveAim: { aim: BenchPoint; atMs: number } | null;
 }
 
 /** Vòng 73: cửa sổ double-tap kệ (khởi điểm 500 ms — chốt từ M3-fetch). */
 export const HAND_SHELF_DOUBLE_TAP_MS = 500;
 
 export function createHandSessionState(): HandSessionState {
-  return { grab: null, rotate: null, drops: {}, lastReleased: null, lastRotateBlockedNotify: null, lastShelfTap: null, buttonDwell: null, sliderDrag: null, affordanceTieLock: false, wireDrag: null, valveDwell: null, knobTwist: null, pointHold: null, pourStir: null };
+  return { grab: null, rotate: null, drops: {}, lastReleased: null, lastRotateBlockedNotify: null, lastShelfTap: null, buttonDwell: null, sliderDrag: null, affordanceTieLock: false, wireDrag: null, valveDwell: null, knobTwist: null, pointHold: null, pourStir: null, funcPending: null, lastMoveAim: null };
 }
 
 // ---------------------------------------------------------------------------
@@ -1290,11 +1323,12 @@ function startValveDwell(
   state: HandSessionState,
   anchor: HandValveAnchor,
   ctx: HandSessionContext,
+  aimHeightM = anchor.heightM,
 ): HandSessionResult {
   return {
     state: {
       ...state,
-      valveDwell: { anchor, startedMs: ctx.nowMs, fired: false, lastProgress: 0 },
+      valveDwell: { anchor, startedMs: ctx.nowMs, fired: false, lastProgress: 0, outSinceMs: null, pausedMs: 0, startHeightM: aimHeightM, liftStreak: 0 },
     },
     effects: [
       {
@@ -1348,7 +1382,8 @@ export function applyHandEvent(
       state.wireDrag ||
       state.valveDwell ||
       state.knobTwist ||
-      state.affordanceTieLock
+      state.affordanceTieLock ||
+      state.funcPending
     ) {
       return { state, effects: [] };
     }
@@ -1358,25 +1393,99 @@ export function applyHandEvent(
     // Nhiều họ cùng trúng: tâm gần nhất thắng rõ (chênh ≥
     // HAND_AFFORDANCE_TIE_M), hòa thì không đoán — khóa tới khi buông.
     // Riêng cọc dây hòa nhau (PSU 17 mm/DMM 24 mm) cũng khóa như vậy.
-    if (!state.grab && !state.rotate) {
+    if (!state.grab && !state.rotate && !event.forceParentGrab) {
+      // Điểm ngắm đầu ngón chụm cho affordance; cầm vật cha vẫn lm9.
+      const aim = event.aimPoint ?? event.point;
       const btn =
         ctx.buttonAnchors && ctx.buttonAnchors.length > 0
-          ? findHandButtonPress(ctx.buttonAnchors, event.point)
+          ? findHandButtonPress(ctx.buttonAnchors, aim)
           : null;
       const sld =
         ctx.sliderAnchors && ctx.sliderAnchors.length > 0
-          ? findHandSliderPress(ctx.sliderAnchors, event.point)
+          ? findHandSliderPress(ctx.sliderAnchors, aim)
           : null;
       const termPick =
         ctx.terminalAnchors && ctx.terminalAnchors.length > 0
-          ? pickHandTerminal(ctx.terminalAnchors, event.point)
+          ? pickHandTerminal(ctx.terminalAnchors, aim)
           : ({ kind: 'none' } as const);
-      const vlv =
+      let vlv =
         ctx.valveAnchors && ctx.valveAnchors.length > 0
-          ? findHandValvePress(ctx.valveAnchors, event.point)
+          ? findHandValvePress(ctx.valveAnchors, aim)
           : null;
+      // Vòng 3: aim dưới khóa >25 mm + sát tâm thân = cầm thân phễu/
+      // bình, không dwell van (aim Z mở làm thân cùng XZ với khóa).
+      if (vlv && handFuncEnabled() && aim.heightM < vlv.heightM - 0.04) {
+        const inst = ctx.instances.find((i) => i.instanceId === vlv!.instanceId);
+        if (inst && Math.hypot(aim.x - inst.transform.positionM[0], aim.z - inst.transform.positionM[2]) < 0.045) {
+          vlv = null;
+        }
+      }
       if (termPick.kind === 'ambiguous' && !btn && !sld && !vlv) {
+        // Vòng 3: thân vật cách đều 2 cọc (PSU/điện trở) → hòa, nhưng
+        // aim nghiêng thân thì chờ phân xử nhấc/kéo thay khóa cứng;
+        // giữ yên/kéo ngang vẫn khóa không đoán (anchor null).
+        if (handFuncEnabled()) {
+          const near = (ctx.terminalAnchors ?? [])
+            .map((a) => ({ a, d: Math.hypot(aim.x - a.x, aim.z - a.z, aim.heightM - a.heightM) }))
+            .sort((x, y) => x.d - y.d)[0];
+          const inst = near
+            ? ctx.instances.find((i) => i.instanceId === near.a.instanceId)
+            : undefined;
+          if (near && inst) {
+            const dBody = Math.hypot(aim.x - inst.transform.positionM[0], aim.z - inst.transform.positionM[2]);
+            if (near.d > dBody - 0.016) {
+              return {
+                state: { ...state, funcPending: { anchor: null, bodyLeaning: true, startedMs: ctx.nowMs, startAim: aim, prevAim: aim } },
+                effects: [],
+              };
+            }
+          }
+        }
         return { state: { ...state, affordanceTieLock: true }, effects: [] };
+      }
+      // Gói chức năng 24/12 tối: chụm trong vùng tiệm cận 60 mm của
+      // van/cọc mà trượt hitbox → KHÔNG cầm vật cha (đúng lỗi user:
+      // định vặn khóa lại nhấc cả vật), khóa tới khi buông, vòng dẫn
+      // đường chỉ điểm đúng để chụm lại.
+      if (handFuncEnabled() && !btn && !sld && !vlv && termPick.kind !== 'hit') {
+        const nearFunc = [...(ctx.valveAnchors ?? []), ...(ctx.terminalAnchors ?? [])].some(
+          (a) =>
+            Math.hypot(aim.x - a.x, aim.z - a.z) <= HAND_FUNC_APPROACH_RADIUS_M &&
+            Math.abs(aim.heightM - a.heightM) <= 0.055,
+        );
+        // Vòng 3: aim nghiêng hẳn về thân vật (gần tâm vật hơn mọi
+        // cọc gần đó −16 mm) là ý định cầm thân — không khóa tiệm cận.
+        const valveBodyLeaning = (ctx.valveAnchors ?? []).some((a) => {
+          const inst = ctx.instances.find((i) => i.instanceId === a.instanceId);
+          return !!inst && aim.heightM < a.heightM - 0.04 &&
+            Math.hypot(aim.x - inst.transform.positionM[0], aim.z - inst.transform.positionM[2]) < 0.045;
+        });
+        const bodyLeaning = valveBodyLeaning || (ctx.terminalAnchors ?? []).some((a) => {
+          const inst = ctx.instances.find((i) => i.instanceId === a.instanceId);
+          if (!inst) return false;
+          const dTerm = Math.hypot(aim.x - a.x, aim.z - a.z, aim.heightM - a.heightM);
+          const dBody = Math.hypot(aim.x - inst.transform.positionM[0], aim.z - inst.transform.positionM[2]);
+          return dTerm <= HAND_FUNC_APPROACH_RADIUS_M && dTerm > dBody - 0.016;
+        });
+        if (nearFunc && !bodyLeaning) {
+          // Vòng 4: chụm tiệm cận van trượt hitbox (σ20 hụt 9,5% khóa
+          // cứng) → chờ phân xử: aim vào hitbox/giữ yên = dwell van,
+          // nhấc = cầm thân. Cọc tiệm cận giữ khóa như cũ.
+          const nearValve = (ctx.valveAnchors ?? [])
+            .filter((a) => Math.hypot(aim.x - a.x, aim.z - a.z) <= HAND_FUNC_APPROACH_RADIUS_M &&
+              Math.abs(aim.heightM - a.heightM) <= 0.055)
+            .sort((a, b) => Math.hypot(aim.x - a.x, aim.z - a.z) - Math.hypot(aim.x - b.x, aim.z - b.z))[0];
+          const nearTerm = (ctx.terminalAnchors ?? []).some((a) =>
+            Math.hypot(aim.x - a.x, aim.z - a.z) <= HAND_FUNC_APPROACH_RADIUS_M &&
+            Math.abs(aim.heightM - a.heightM) <= 0.055);
+          if (nearValve && !nearTerm) {
+            return {
+              state: { ...state, funcPending: { anchor: null, valveAnchor: nearValve, startedMs: ctx.nowMs, startAim: aim, prevAim: aim } },
+              effects: [],
+            };
+          }
+          return { state: { ...state, affordanceTieLock: true }, effects: [] };
+        }
       }
       type Candidate =
         | { kind: 'button'; d: number; anchor: HandButtonAnchor }
@@ -1384,14 +1493,14 @@ export function applyHandEvent(
         | { kind: 'terminal'; d: number; anchor: HandTerminalAnchor }
         | { kind: 'valve'; d: number; anchor: HandValveAnchor };
       const candidates: Candidate[] = [];
-      if (btn) candidates.push({ kind: 'button', d: handAnchorDistanceM(btn, event.point), anchor: btn });
-      if (sld) candidates.push({ kind: 'slider', d: handAnchorDistanceM(sld, event.point), anchor: sld });
+      if (btn) candidates.push({ kind: 'button', d: handAnchorDistanceM(btn, aim), anchor: btn });
+      if (sld) candidates.push({ kind: 'slider', d: handAnchorDistanceM(sld, aim), anchor: sld });
       if (termPick.kind === 'hit') candidates.push({ kind: 'terminal', d: termPick.distanceM, anchor: termPick.anchor });
-      if (vlv) candidates.push({ kind: 'valve', d: handAnchorDistanceM(vlv, event.point), anchor: vlv });
+      if (vlv) candidates.push({ kind: 'valve', d: handAnchorDistanceM(vlv, aim), anchor: vlv });
       if (candidates.length > 0) {
         candidates.sort((a, b) => a.d - b.d);
         const [winner, runnerUp] = candidates;
-        if (runnerUp && runnerUp.d - winner.d < HAND_AFFORDANCE_TIE_M) {
+        if (runnerUp && runnerUp.d - winner.d < handAffordanceTieM()) {
           return { state: { ...state, affordanceTieLock: true }, effects: [] };
         }
         switch (winner.kind) {
@@ -1433,11 +1542,56 @@ export function applyHandEvent(
             return startButtonDwell(state, winner.anchor, ctx);
           }
           case 'slider':
-            return startSliderDrag(state, winner.anchor, event.point, ctx);
-          case 'terminal':
+            return startSliderDrag(state, winner.anchor, aim, ctx);
+          case 'terminal': {
+            if (handFuncEnabled()) {
+              const inst = ctx.instances.find((i) => i.instanceId === winner.anchor.instanceId);
+              if (inst) {
+                const dBody = Math.hypot(
+                  aim.x - inst.transform.positionM[0],
+                  aim.z - inst.transform.positionM[2],
+                );
+                const dTerm3 = Math.hypot(aim.x - winner.anchor.x, aim.z - winner.anchor.z, aim.heightM - winner.anchor.heightM);
+                const centerToTerm = Math.hypot(
+                  inst.transform.positionM[0] - winner.anchor.x,
+                  inst.transform.positionM[2] - winner.anchor.z,
+                );
+                if (
+                  dTerm3 > dBody - 0.016 ||
+                  aim.heightM - winner.anchor.heightM > 0.012 ||
+                  centerToTerm < 0.055
+                ) {
+                  return {
+                    state: {
+                      ...state,
+                      funcPending: {
+                        anchor: winner.anchor,
+                        bodyLeaning: dTerm3 > dBody - 0.016,
+                        startedMs: ctx.nowMs, startAim: aim, prevAim: aim,
+                      },
+                    },
+                    effects: [],
+                  };
+                }
+              }
+            }
             return startWireDrag(state, winner.anchor);
-          case 'valve':
-            return startValveDwell(state, winner.anchor, ctx);
+          }
+          case 'valve': {
+            // Vòng 4: aim trong hitbox van nhưng thấp hơn khóa >10 mm
+            // và sát tâm thân = có thể đang cầm thân phễu/bình (aim
+            // thân lọt hitbox ~9% đo B) → chờ nhấc/giữ yên phân xử.
+            if (handFuncEnabled() && aim.heightM < winner.anchor.heightM - 0.01) {
+              const inst = ctx.instances.find((i) => i.instanceId === winner.anchor.instanceId);
+              if (inst && Math.hypot(aim.x - inst.transform.positionM[0], aim.z - inst.transform.positionM[2]) < 0.045) {
+                return {
+                  state: { ...state, funcPending: { anchor: null, valveAnchor: winner.anchor, bodyLeaning: true, startedMs: ctx.nowMs, startAim: aim, prevAim: aim } },
+                  effects: [],
+                };
+              }
+            }
+            return startValveDwell(state, winner.anchor, ctx, aim.heightM);
+          }
         }
       }
       if (termPick.kind === 'ambiguous') {
@@ -1582,6 +1736,83 @@ export function applyHandEvent(
   }
 
   if (event.type === 'move') {
+    const aim = event.aimPoint ?? event.point;
+    state = { ...state, lastMoveAim: { aim, atMs: ctx.nowMs } };
+    // Vòng 3: giải quyết chờ phân xử cầm thân vs kéo dây theo chuyển
+    // động đầu tiên rõ ràng sau chụm.
+    if (state.funcPending) {
+      let pending = state.funcPending;
+      // Vòng 4 (đo B vòng 3): khi nhấc thân, aim Z nhảy rời rạc
+      // 0 → −50 mm trong MỘT khung qua mapper (vùng dính/đóng băng
+      // Z) — bước nhảy một khung chủ đạo Z + đang nâng không phải
+      // kéo ngang: dời mốc startAim theo bước nhảy để pull không
+      // tính nó. Kéo dây thật là chuyển động ngang bền vững nhiều
+      // khung; kéo nhanh bị dời mốc thì chốt giữ-yên vẫn mở kéo dây.
+      const prevAim = pending.prevAim ?? pending.startAim;
+      const stepX = aim.x - prevAim.x;
+      const stepZ = aim.z - prevAim.z;
+      // Aim Z còn dao động 0 ↔ −50 mm khung-kề-khung (DepthTrust
+      // đóng/mở) nên dời mốc cả hai chiều nhảy, không đòi đang nâng.
+      if (Math.abs(stepZ) > 0.028 && Math.abs(stepZ) > 2 * Math.abs(stepX)) {
+        pending = {
+          ...pending,
+          startAim: { ...pending.startAim, x: pending.startAim.x + stepX, z: pending.startAim.z + stepZ },
+        };
+      }
+      pending = { ...pending, prevAim: aim };
+      const liftM = aim.heightM - pending.startAim.heightM;
+      const pullM = Math.hypot(aim.x - pending.startAim.x, aim.z - pending.startAim.z);
+      if (liftM > 0.035 && liftM >= pullM) {
+        return applyHandEvent(
+          { ...state, funcPending: null },
+          { type: 'grab', point: event.point, aimPoint: aim, forceParentGrab: true },
+          ctx,
+        );
+      }
+      const holdMs = pending.bodyLeaning ? 900 : pending.valveAnchor ? 600 : 500;
+      if (pending.valveAnchor) {
+        const freshValve =
+          ctx.valveAnchors?.find(
+            (a) => a.valveId === pending.valveAnchor!.valveId && a.instanceId === pending.valveAnchor!.instanceId,
+          ) ?? pending.valveAnchor;
+        const inHit = isHandValveHit(freshValve, aim) && aim.heightM >= freshValve.heightM - 0.01;
+        if (inHit && !pending.bodyLeaning) {
+          return startValveDwell({ ...state, funcPending: null }, freshValve, ctx, aim.heightM);
+        }
+        if (inHit && ctx.nowMs - pending.startedMs >= 250) {
+          return startValveDwell({ ...state, funcPending: null }, freshValve, ctx, aim.heightM);
+        }
+        if (ctx.nowMs - pending.startedMs >= holdMs) {
+          if (
+            Math.hypot(aim.x - freshValve.x, aim.z - freshValve.z) <= HAND_FUNC_APPROACH_RADIUS_M &&
+            Math.abs(aim.heightM - freshValve.heightM) <= 0.08
+          ) {
+            return startValveDwell({ ...state, funcPending: null }, freshValve, ctx, aim.heightM);
+          }
+          return { state: { ...state, funcPending: null, affordanceTieLock: true }, effects: [] };
+        }
+        return { state: { ...state, funcPending: pending }, effects: [] };
+      }
+      // Đang nhấc rõ (lift >20 mm) thì không chốt kéo dây theo pull
+      // ngang lẫn theo giờ — chờ lift >35 mm chốt cầm thân; trần
+      // cứng hold+700 ms tránh treo chờ vô hạn.
+      const elapsedMs = ctx.nowMs - pending.startedMs;
+      if (
+        (pullM > 0.045 && liftM <= 0.02) ||
+        (elapsedMs >= holdMs && liftM <= 0.015) ||
+        elapsedMs >= holdMs + 700
+      ) {
+        if (!pending.anchor) {
+          return { state: { ...state, funcPending: null, affordanceTieLock: true }, effects: [] };
+        }
+        const fresh =
+          ctx.terminalAnchors?.find(
+            (a) => a.instanceId === pending.anchor!.instanceId && a.terminalId === pending.anchor!.terminalId,
+          ) ?? pending.anchor;
+        return startWireDrag({ ...state, funcPending: null }, fresh);
+      }
+      return { state: { ...state, funcPending: pending }, effects: [] };
+    }
     // Iron Man Ngày 4: đang vặn núm — mỗi khung là 1 mẫu góc lăn;
     // nhảy nấc khi tích lũy đủ 30°, clutch đổi trạng thái mới phát
     // effect nhãn. Không commit vị trí vật cha (khóa họ cử chỉ).
@@ -1628,7 +1859,7 @@ export function applyHandEvent(
             a.buttonId === dwell.anchor.buttonId &&
             a.instanceId === dwell.anchor.instanceId,
         ) ?? dwell.anchor;
-      if (!isHandButtonHit(fresh, event.point)) {
+      if (!isHandButtonHit(fresh, aim)) {
         return {
           state: { ...state, buttonDwell: null, affordanceTieLock: true },
           effects: [
@@ -1705,9 +1936,9 @@ export function applyHandEvent(
         event.point,
       );
       const distM = Math.hypot(
-        event.point.x - drag.startPoint.x,
-        event.point.heightM - drag.startPoint.heightM,
-        event.point.z - drag.startPoint.z,
+        aim.x - drag.startPoint.x,
+        aim.heightM - drag.startPoint.heightM,
+        aim.z - drag.startPoint.z,
       );
       const committed = drag.committed || distM > HAND_SLIDER_TAP_CANCEL_M;
       if (value === drag.lastValue && committed === drag.committed) {
@@ -1745,7 +1976,7 @@ export function applyHandEvent(
       const hover = handWireHover(
         freshSource,
         ctx.terminalAnchors ?? [],
-        event.point,
+        aim,
       );
       const key = wireHoverKey(hover);
       if (key === drag.lastHoverKey) return { state, effects: [] };
@@ -1774,7 +2005,34 @@ export function applyHandEvent(
         ctx.valveAnchors?.find(
           (a) => a.valveId === dwell.anchor.valveId && a.instanceId === dwell.anchor.instanceId,
         ) ?? dwell.anchor;
-      if (!isHandValveHit(fresh, event.point)) {
+      if (handFuncEnabled() && aim.heightM - dwell.startHeightM > 0.035) {
+        if (dwell.liftStreak + 1 >= 2) {
+          const cleared = applyHandEvent(
+            { ...state, valveDwell: null },
+            { type: 'grab', point: event.point, aimPoint: aim, forceParentGrab: true },
+            ctx,
+          );
+          return {
+            state: cleared.state,
+            effects: [
+              { kind: 'dispatch-valve-dwell', valveId: dwell.anchor.valveId, instanceId: dwell.anchor.instanceId, progress: null },
+              ...cleared.effects,
+            ],
+          };
+        }
+        return { state: { ...state, valveDwell: { ...dwell, liftStreak: dwell.liftStreak + 1 } }, effects: [] };
+      }
+      if (!isHandValveHit(fresh, aim)) {
+        // Vòng 4: rời hitbox thoáng qua do nhiễu Z (sáng kém hoàn
+        // thành dwell chỉ ~35% đo B) → tạm dừng đồng hồ tối đa
+        // 250 ms liên tục; rời xa hẳn hoặc quá grace mới hủy.
+        const far =
+          Math.hypot(aim.x - fresh.x, aim.z - fresh.z) > 0.12 ||
+          Math.abs(aim.heightM - fresh.heightM) > 0.12;
+        const outSinceMs = dwell.outSinceMs ?? ctx.nowMs;
+        if (!far && handFuncEnabled() && ctx.nowMs - outSinceMs <= 400) {
+          return { state: { ...state, valveDwell: { ...dwell, outSinceMs } }, effects: [] };
+        }
         return {
           state: { ...state, valveDwell: null, affordanceTieLock: true },
           effects: [
@@ -1787,10 +2045,11 @@ export function applyHandEvent(
           ],
         };
       }
-      const progress = (ctx.nowMs - dwell.startedMs) / HAND_BUTTON_DWELL_MS;
+      const pausedMs = dwell.pausedMs + (dwell.outSinceMs != null ? ctx.nowMs - dwell.outSinceMs : 0);
+      const progress = (ctx.nowMs - dwell.startedMs - pausedMs) / HAND_BUTTON_DWELL_MS;
       if (progress >= 1) {
         return {
-          state: { ...state, valveDwell: { ...dwell, fired: true, lastProgress: 1 } },
+          state: { ...state, valveDwell: { ...dwell, fired: true, lastProgress: 1, outSinceMs: null, pausedMs } },
           effects: [
             { kind: 'dispatch-valve-dwell', valveId: dwell.anchor.valveId, instanceId: dwell.anchor.instanceId, progress: 1 },
             { kind: 'dispatch-valve-toggle', valveId: dwell.anchor.valveId, instanceId: dwell.anchor.instanceId },
@@ -1801,7 +2060,7 @@ export function applyHandEvent(
       const clamped = Math.max(0, progress);
       if (clamped - dwell.lastProgress < 0.02) return { state, effects: [] };
       return {
-        state: { ...state, valveDwell: { ...dwell, lastProgress: clamped } },
+        state: { ...state, valveDwell: { ...dwell, lastProgress: clamped, outSinceMs: null, pausedMs } },
         effects: [
           {
             kind: 'dispatch-valve-dwell',
@@ -2085,8 +2344,13 @@ export function applyHandEvent(
       state.wireDrag ||
       state.valveDwell ||
       state.knobTwist ||
-      state.affordanceTieLock
+      state.affordanceTieLock ||
+      state.funcPending
     ) {
+      // Vòng 3: snap/hit lúc buông dùng aim đầu ngón nhất quán với
+      // grab/move (trước đây event.point lm9 lệch ~100 mm làm nối
+      // dây sai cọc). Chờ phân xử buông = hủy, không nối/cầm.
+      const aim = event.aimPoint ?? event.point;
       const effects: HandSessionEffect[] = [];
       // Iron Man Ngày 4: kết thúc vặn núm. Chưa nhảy nấc nào mà giữ
       // đủ dwell + buông trên núm = bấm +1 như dwell cũ (parity);
@@ -2104,7 +2368,7 @@ export function applyHandEvent(
           twist.intent !== 'drag' &&
           ctx.nowMs - twist.startedMs >= HAND_BUTTON_DWELL_MS &&
           anchor !== null &&
-          isHandButtonHit(anchor, event.point)
+          isHandButtonHit(anchor, aim)
         ) {
           effects.push({
             kind: 'dispatch-button-press',
@@ -2135,7 +2399,7 @@ export function applyHandEvent(
           const drop = evaluateHandWireDrop(
             freshSource,
             ctx.terminalAnchors ?? [],
-            event.point,
+            aim,
           );
           if (drop.action === 'connect') {
             effects.push({
@@ -2181,8 +2445,8 @@ export function applyHandEvent(
           ) ?? dwell.anchor;
         if (
           event.type === 'release' &&
-          ctx.nowMs - dwell.startedMs >= HAND_BUTTON_DWELL_MS &&
-          isHandValveHit(fresh, event.point)
+          ctx.nowMs - dwell.startedMs - dwell.pausedMs >= HAND_BUTTON_DWELL_MS &&
+          isHandValveHit(fresh, aim)
         ) {
           effects.push({
             kind: 'dispatch-valve-toggle',
@@ -2211,7 +2475,7 @@ export function applyHandEvent(
         if (
           event.type === 'release' &&
           ctx.nowMs - dwell.startedMs >= HAND_BUTTON_DWELL_MS &&
-          isHandButtonHit(fresh, event.point)
+          isHandButtonHit(fresh, aim)
         ) {
           effects.push({
             kind: 'dispatch-button-press',
@@ -2244,6 +2508,7 @@ export function applyHandEvent(
           valveDwell: null,
           knobTwist: null,
           affordanceTieLock: false,
+          funcPending: null,
         },
         effects,
       };
@@ -2330,6 +2595,25 @@ export function applyHandEvent(
   }
 
   if (event.type === 'tap') {
+    let aim = event.aimPoint ?? event.point;
+    // Vòng 3: tap phát lúc ngón đã mở, aim khung buông nhảy khỏi
+    // hitbox (tap van 0% đo B). Panel cấp aim khung chụm; phòng khi
+    // aim đó vẫn trượt mà aim move ≤350 ms trước trúng van/cọc/nút
+    // thì dùng aim khung chụm đó.
+    {
+      const hitNow =
+        (ctx.valveAnchors?.length ? findHandValvePress(ctx.valveAnchors, aim) : null) ||
+        (ctx.terminalAnchors?.length ? pickHandTerminal(ctx.terminalAnchors, aim).kind === 'hit' : false) ||
+        (ctx.buttonAnchors?.length ? findHandButtonPress(ctx.buttonAnchors, aim) : null);
+      const recent = state.lastMoveAim;
+      if (!hitNow && recent && ctx.nowMs - recent.atMs <= 350) {
+        const hitRecent =
+          (ctx.valveAnchors?.length ? findHandValvePress(ctx.valveAnchors, recent.aim) : null) ||
+          (ctx.terminalAnchors?.length ? pickHandTerminal(ctx.terminalAnchors, recent.aim).kind === 'hit' : false) ||
+          (ctx.buttonAnchors?.length ? findHandButtonPress(ctx.buttonAnchors, recent.aim) : null);
+        if (hitRecent) aim = recent.aim;
+      }
+    }
     // GĐ1 14/12/2026 + Ngày 3: affordance đang giữ quyền thì tap
     // không cướp (panel không phát tap khi đang holding; guard phòng
     // lệch trạng thái).
@@ -2339,7 +2623,8 @@ export function applyHandEvent(
       state.wireDrag ||
       state.valveDwell ||
       state.knobTwist ||
-      state.affordanceTieLock
+      state.affordanceTieLock ||
+      state.funcPending
     ) {
       return { state, effects: [] };
     }
@@ -2349,11 +2634,11 @@ export function applyHandEvent(
     if (!state.grab) {
       const vlv =
         ctx.valveAnchors && ctx.valveAnchors.length > 0
-          ? findHandValvePress(ctx.valveAnchors, event.point)
+          ? findHandValvePress(ctx.valveAnchors, aim)
           : null;
       const termPick =
         ctx.terminalAnchors && ctx.terminalAnchors.length > 0
-          ? pickHandTerminal(ctx.terminalAnchors, event.point)
+          ? pickHandTerminal(ctx.terminalAnchors, aim)
           : ({ kind: 'none' } as const);
       if (vlv && termPick.kind !== 'hit') {
         return {
@@ -2363,7 +2648,16 @@ export function applyHandEvent(
           ],
         };
       }
-      if (termPick.kind === 'hit' && termPick.anchor.wiredToKeys.length > 0 && !vlv) {
+      const tapBodyLeaning =
+        termPick.kind === 'hit' &&
+        handFuncEnabled() &&
+        (() => {
+          const inst = ctx.instances.find((i) => i.instanceId === termPick.anchor.instanceId);
+          if (!inst) return false;
+          const dBody = Math.hypot(aim.x - inst.transform.positionM[0], aim.z - inst.transform.positionM[2]);
+          return Math.hypot(aim.x - termPick.anchor.x, aim.z - termPick.anchor.z, aim.heightM - termPick.anchor.heightM) > dBody - 0.016;
+        })();
+      if (termPick.kind === 'hit' && termPick.anchor.wiredToKeys.length > 0 && !vlv && !tapBodyLeaning) {
         return {
           state,
           effects: [
@@ -2381,7 +2675,7 @@ export function applyHandEvent(
     // đang rảnh (không cầm vật); đang cầm thì chụm/buông là grab/drop,
     // máy ý định không phát 'tap' nên không bao giờ bấm nút khi đang cầm.
     if (!state.grab && ctx.buttonAnchors && ctx.buttonAnchors.length > 0) {
-      const btn = findHandButtonPress(ctx.buttonAnchors, event.point);
+      const btn = findHandButtonPress(ctx.buttonAnchors, aim);
       if (btn) {
         return {
           state,
@@ -2411,7 +2705,7 @@ export function applyHandEvent(
       if (
         !state.grab &&
         ctx.buttonAnchors &&
-        isNearHandButton(ctx.buttonAnchors, event.point)
+        isNearHandButton(ctx.buttonAnchors, aim)
       ) {
         return {
           state,

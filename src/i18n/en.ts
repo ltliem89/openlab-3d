@@ -340,6 +340,7 @@ export const STRINGS_EN = {
     handCalibTooClose: 'Calibration points too close — move your hand nearer / farther and try again',
     handCalibrating: 'Calibrating — hold your hand still…',
     handCalibrated: 'Hand calibrated ✓',
+    handCalibDepthWarn: 'Hand depth reference is off — tap Calibrate hand to hit valves/terminals accurately',
     handCalibHint: 'Not calibrated — tap ‘Calibrate (1/2)’ then ‘(2/2)’ so the hand covers the whole bench accurately',
     handCalibUnstable: 'Hand not steady — hold it still and tap again',
     handCalibLost: 'Hand lost during calibration — tap again to retry',
@@ -381,6 +382,8 @@ export const STRINGS_EN = {
     // Round 60 (staging tray + hand snap ring): one-word tray label + hold-still hint.
     stagingTrayLabel: 'Wait',
     handHoldStillHint: 'Hold still, then release',
+    handValveApproach: 'Valve tap — pinch and hold to open/close',
+    handTerminalApproach: '{name} — pinch, hold, then drag the wire',
     // GĐ1 14/12/2026: intent-pilot labels + clutch rest (viewport).
     handIntentVerbGrab: 'grab',
     handIntentVerbPress: 'press',

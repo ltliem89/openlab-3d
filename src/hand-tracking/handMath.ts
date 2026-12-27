@@ -283,6 +283,104 @@ export function clearHandAgilityCache(): void {
 }
 
 /**
+ * 24/12/2026 tối (tay thật: không điều khiển được chức năng trên vật,
+ * xoay 2 tay chậm, tay vào trong giật) — cờ rollback gói chức năng:
+ * hitbox van/cọc lớn hơn + vòng tiệm cận, xoay khung nhanh hơn + vệt
+ * hướng lóe mờ, tiền lọc Z chuẩn hoá dt. Mặc định BẬT; đặt
+ * localStorage 'openlab:hand-func' = 'off' về hành vi bản live
+ * 56b895e5. Cache 500 ms như cờ agility.
+ */
+export const HAND_FUNC_STORAGE_KEY = 'openlab:hand-func';
+let handFuncCache: { value: boolean; atMs: number } | null = null;
+export function handFuncEnabled(nowMs: number = Date.now()): boolean {
+  if (handFuncCache && nowMs - handFuncCache.atMs < 500) return handFuncCache.value;
+  let value = true;
+  try {
+    value = globalThis.localStorage?.getItem(HAND_FUNC_STORAGE_KEY) !== 'off';
+  } catch { value = true; }
+  handFuncCache = { value, atMs: nowMs };
+  return value;
+}
+export function clearHandFuncCache(): void { handFuncCache = null; }
+
+/**
+ * Cổng nhắc hiệu chuẩn sâu (vòng 2, đo B: chưa hiệu chuẩn lệch cỡ
+ * tay 25% → lỗi Z −161/+146 mm, van 0%): chưa có mốc hiệu chuẩn
+ * (nút 2 điểm / cá nhân) mà cỡ tay trung vị lệch mốc mặc định
+ * |ln(s/sRefMặcĐịnh)| > 0,18 (≈20%) thì phải nhắc hiệu chuẩn thay
+ * vì im lặng cướp cầm. Đã hiệu chuẩn → không nhắc.
+ */
+export function depthCalibrationReminderNeeded(input: {
+  calibrated: boolean;
+  medianSizeRatio: number;
+}): boolean {
+  if (input.calibrated) return false;
+  if (!Number.isFinite(input.medianSizeRatio) || input.medianSizeRatio <= 0) return false;
+  return Math.abs(Math.log(input.medianSizeRatio)) > 0.18;
+}
+
+/**
+ * Điểm ngắm affordance (kiểm định D 24/12 tối, P0-1): người dùng ngắm
+ * bằng ĐẦU NGÓN chụm, còn điểm logic cầm vật là gốc ngón giữa lm9 —
+ * lệch hệ thống 27–54 mm ngang, ~40 mm cao, lớn hơn hitbox van/cọc
+ * nên chụm đúng khóa vẫn trượt sang cầm vật cha. Trung điểm lm4/lm8
+ * chiếu qua CÙNG mapper benchPointFromHand cho điểm ngắm affordance;
+ * điểm cầm/đặt vật lm9 giữ nguyên. Thiếu landmark → null (caller
+ * dùng điểm lm9 như cũ).
+ */
+export function pinchAimLandmark(
+  lm: readonly Landmark[] | null | undefined,
+): Landmark | null {
+  const a = lm?.[4];
+  const b = lm?.[8];
+  if (!a || !b) return null;
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: ((a.z ?? 0) + (b.z ?? 0)) / 2 };
+}
+
+/**
+ * Điểm ngắm đầu ngón trên bàn (vòng 3, 24/12 tối — jack DMM): offset
+ * aim−lm9 cộng vào điểm lm9 đã lọc. Riêng Z: khi DepthTrust đóng băng
+ * CHỈ vì cổ tay sát mép khung (out-of-frame — ngắm jack thấp, đầu
+ * ngón vẫn trong khung), aim lấy Z từ cỡ tay không đóng băng; điểm
+ * cầm vật lm9 vẫn đóng băng như cũ. Lý do đóng băng khác (nhảy cỡ/
+ * xoay cạnh/tỉ lệ) giữ đóng băng cả aim. Cờ hand-func tắt → aim=point.
+ */
+export function pinchAimBenchPoint(args: {
+  point: BenchPoint;
+  raw: BenchPoint;
+  aimLm: Landmark;
+  sizePx: number;
+  sRef: number;
+  lastZ: number;
+  trusted: boolean;
+  trustReason: DepthTrustReason;
+  palmNormalAbsZ: number;
+  depthCal?: DepthCalibrationTwoPoint;
+}): BenchPoint {
+  if (!handFuncEnabled()) return args.point;
+  const aimRaw = benchPointFromHand(args.aimLm, args.sizePx, args.sRef, args.lastZ, !args.trusted, {
+    depthCal: args.depthCal,
+    trustReason: args.trustReason,
+    palmNormalAbsZ: args.palmNormalAbsZ,
+  });
+  // Chỉ mở Z aim khi đóng băng out-of-frame làm Z kẹt xa Z cỡ tay
+  // >40 mm (jack DMM); gần thì giữ đóng băng tránh nhiễu cỡ tay.
+  if (!args.trusted && args.trustReason === 'out-of-frame') {
+    const unfrozen = benchPointFromHand(args.aimLm, args.sizePx, args.sRef, args.lastZ, false, {
+      depthCal: args.depthCal,
+      trustReason: 'ok',
+      palmNormalAbsZ: args.palmNormalAbsZ,
+    });
+    if (Math.abs(unfrozen.z - aimRaw.z) > 0.04) aimRaw.z = unfrozen.z;
+  }
+  return {
+    x: args.point.x + (aimRaw.x - args.raw.x),
+    z: args.point.z + (aimRaw.z - args.raw.z),
+    heightM: args.point.heightM + (aimRaw.heightM - args.raw.heightM),
+  };
+}
+
+/**
  * Ánh xạ landmark 9 (MCP ngón giữa — điểm neo con trỏ) sang mặt bàn.
  * @deprecated GĐ1 (Iron Man): mapping cũ bị đổi chỗ (ảnh y → bench Z, cỡ tay
  * → độ cao — ngược trực giác). Dùng `benchPointFromHand` thay thế. Giữ lại
@@ -1295,7 +1393,13 @@ export function stepHandPoint(
     hist.push(raw.z);
     if (hist.length > 3) hist.shift();
     const sorted = [...hist].sort((a, b) => a - b);
-    const med = sorted[Math.floor(sorted.length / 2)];
+    const medRaw = sorted[Math.floor(sorted.length / 2)];
+    // Median mềm (gói chức năng): median-3 cứng tạo bậc thang đứng-yên
+    // rồi nhảy 2 bước khi tay vào đều; kéo 60% về raw trong trần
+    // 15 mm giữ giết gai 1 khung mà bước đều hơn.
+    const med = handFuncEnabled()
+      ? medRaw + clamp(raw.z - medRaw, -0.015, 0.015) * 0.6
+      : medRaw;
     if (filters.zEma === null || filters.zEma === undefined) {
       filters.zEma = med;
     } else {
@@ -1305,7 +1409,20 @@ export function stepHandPoint(
       // 50,7→34,6 mm seed lệch, rung Z yên giảm); đánh đổi đẩy sâu
       // nhanh máy nặng t90 628→747 ms ẢO — đã thử tăng α theo chuỗi
       // bền chiều/lệch lớn đều phá lại bước Z chậm nên không giữ.
-      const alpha = clamp(0.25 + gap / 0.14, 0.25, 0.55);
+      // 24/12 tối (tay thật: vào trong giật): α cố định theo khung
+      // làm bước Z nhảy theo fps (10 fps bước gấp ~3 lần 30 fps
+      // cùng tốc độ tay) + median-3 tạo bậc thang. Gói chức năng:
+      // α chuẩn hoá dt thật, α=1−exp(−dt/τ), τ thích ứng độ lệch
+      // (vòng 2 đo: τ 95→38 cho lệch bước p95 7,8/8,9 mm ở 15/10 fps
+      // FAIL ≤6; τ 60→18 ms + trần α 0,85 đuổi kịp ramp đều hơn,
+      // p95 5,9/5,7 mm — mượt khi vào trong là bước ĐỀU, không phải
+      // lọc nặng gây đứng-rồi-nhảy bù). Cờ tắt giữ α cũ.
+      const alpha = handFuncEnabled()
+        ? Math.min(
+            0.85,
+            1 - Math.exp(-clamp(dtMs, 8, 120) / clamp(60 - gap * 420, 18, 60)),
+          )
+        : clamp(0.25 + gap / 0.14, 0.25, 0.55);
       filters.zEma = alpha * med + (1 - alpha) * filters.zEma;
     }
     rawZ = filters.zEma;
@@ -3259,11 +3376,23 @@ export const HAND_VIEWPORT_ROTATE_CONFIRM_MS = 130;
 export const HAND_VIEWPORT_ROTATE_STOP_MS = 100;
 /** Hệ số tốc độ (thiết kế §2.4): ω = 330°/s trên 1 đơn vị P (tính trên |signal| − vùng chết). 12/12/2026 (lệnh user 23:05 11/12, làn D): gấp đôi độ nhạy quay khung nhìn 2 tay (150 → 300). 13/12/2026 (làn 1): 300 → 330 cùng vùng chết 0,04 — P = 0,16 (±5 cm) từ 32 → ~40°/s, P = 0,25 từ 59 → ~69°/s, trần 120°/s giữ nguyên. */
 export const HAND_VIEWPORT_ROTATE_K_DEG_PER_S = 330;
+/** 24/12 tối tay thật "xoay còn chậm": P điển hình 0,16 chỉ
+ * 330×0,12≈40°/s. Gói chức năng vòng 2: ω bão hòa mềm 120·tanh(1000·(|P|−0,04)/120) (P=0,16→~91°/s ≥ ngưỡng B 85, P=0,25→~109°/s không chạm biên ±120° sớm phá chống lật — K tuyến tính 760 đã thử, FAIL lật/grace);
+ * ngưỡng vào 0,12 + xác nhận 130 ms GIỮ NGUYÊN (không nới cổng oan). */
+export const HAND_VIEWPORT_ROTATE_K_FUNC_DEG_PER_S = 760;
+export function handViewportRotateK(): number {
+  return handFuncEnabled() ? HAND_VIEWPORT_ROTATE_K_FUNC_DEG_PER_S : HAND_VIEWPORT_ROTATE_K_DEG_PER_S;
+}
 /** Tốc độ tối đa (thiết kế §2.4, G12): 120°/s — tính theo dt THỰC
  *  (ở 15 fps là 8°/khung, không phải 4°/khung cố định — kẹp theo khung
  *  làm máy yếu xoay chậm một nửa). 12/12/2026 (làn D): gấp đôi trần
  *  60 → 120°/s cùng hệ số K ở trên. */
 export const HAND_VIEWPORT_ROTATE_MAX_DEG_PER_S = 120;
+/** Trần tốc độ gói chức năng 200°/s (đẩy dứt khoát mới chạm). */
+export const HAND_VIEWPORT_ROTATE_MAX_FUNC_DEG_PER_S = 200;
+export function handViewportRotateMaxDegPerS(): number {
+  return handFuncEnabled() ? HAND_VIEWPORT_ROTATE_MAX_FUNC_DEG_PER_S : HAND_VIEWPORT_ROTATE_MAX_DEG_PER_S;
+}
 /** Giới hạn góc (thiết kế §3.3, Q2): ±120°/phiên so với home phiên.
  *  Tracker kẹp tích lũy của mình; viewport kẹp lại theo home goal
  *  (xem LabViewport3D handleHandViewportRotate + clampViewportRotateDelta). */
@@ -3456,7 +3585,7 @@ export interface TwoHandViewportRotateUpdate {
  */
 export class TwoHandViewportRotateTracker {
   private state: TwoHandViewportRotateState = 'idle';
-  private pFilter = new OneEuroFilter(1.6, 1.2, 1.5, 5);
+  private pFilter = new OneEuroFilter(2.0, 1.6, 1.8, 6); // vòng 2: lọc P nhanh hơn cắt delta đầu, enter/confirm giữ nguyên
   private intentSinceMs = 0;
   // V56-fix (đòn 3): grace intent — intent sống qua 1 khung tụt (tín hiệu
   // < ENTER hoặc mất pose/trust thoáng qua); khung tụt thứ 2 liên tiếp mới
@@ -3787,11 +3916,13 @@ export class TwoHandViewportRotateTracker {
     // V56-fix (đòn 1): nhân hệ số suy giảm máy chậm vào ω TRƯỚC kẹp
     // 120°/s — máy median 54 ms (k = 0,6) quay chậm lại thay vì bị giết
     // phiên như kill-switch G12 cũ.
+    const excess = Math.max(0, signalAbs - HAND_VIEWPORT_ROTATE_DEADZONE);
+    const omegaRaw = handFuncEnabled()
+      ? 120 * Math.tanh((1000 * excess) / 120)
+      : handViewportRotateK() * excess;
     const omegaDegPerS = Math.min(
-      HAND_VIEWPORT_ROTATE_K_DEG_PER_S *
-        (signalAbs - HAND_VIEWPORT_ROTATE_DEADZONE) *
-        clamp(speedScale ?? 1, 0, 1),
-      HAND_VIEWPORT_ROTATE_MAX_DEG_PER_S,
+      omegaRaw * clamp(speedScale ?? 1, 0, 1),
+      handViewportRotateMaxDegPerS(),
     );
     const dtS = Math.min(Math.max(1, dtMs), 100) / 1000;
     const rawDelta =

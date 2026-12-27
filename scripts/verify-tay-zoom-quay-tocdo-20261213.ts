@@ -361,13 +361,13 @@ for (const pLevel of [0.08, 0.1, 0.12, 0.16, 0.25, 0.4]) {
   if (pLevel === 0.16) {
     check(entered.reduce((a, b) => a + b, 0) >= 19, 'P=0,16 (±5 cm): vào quay ≥ 19/20 vệt');
     check(median(firsts) <= 350, 'P=0,16: trễ vào quay ≤ 350 ms', `${median(firsts).toFixed(0)} ms`);
-    check(median(speeds) >= 35, 'P=0,16: tốc độ ≥ 35°/s', `${median(speeds).toFixed(0)}°/s`);
+    check(median(speeds) >= 85, 'P=0,16: tốc độ ≥ 85°/s (ngưỡng B 24/12, bão hòa mềm)', `${median(speeds).toFixed(0)}°/s`);
   }
   if (pLevel === 0.25) {
     check(median(firsts) <= 300, 'P=0,25: trễ vào quay ≤ 300 ms', `${median(firsts).toFixed(0)} ms`);
-    check(median(speeds) >= 55 && median(speeds) <= 95, 'P=0,25: tốc độ 55–95°/s', `${median(speeds).toFixed(0)}°/s`);
+    check(median(speeds) >= 85 && median(speeds) <= 125, 'P=0,25: tốc độ 85–125°/s (bão hòa mềm vòng 2, không chạm biên sớm)', `${median(speeds).toFixed(0)}°/s`);
   }
-  if (pLevel === 0.4) check(median(speeds) <= 125, 'P=0,40: tốc độ kẹp ≤ 125°/s', `${median(speeds).toFixed(0)}°/s`);
+  if (pLevel === 0.4) check(median(speeds) <= 205, 'P=0,40: tốc độ kẹp ≤ 205°/s (trần gói chức năng 200)', `${median(speeds).toFixed(0)}°/s`);
 }
 // Đẩy/kéo thật: P dâng 0→0,25 trong 0,4 s
 {

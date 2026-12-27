@@ -137,6 +137,13 @@ import type {
   HandValveAnchor,
   HandWireHover,
 } from '../hand-tracking/handWiring';
+import {
+  HAND_FUNC_APPROACH_RADIUS_M,
+  handTerminalGrabRadiusM,
+  handValveHitRadiusM,
+  handAffordanceTieM,
+} from '../hand-tracking/handWiring';
+import { handFuncEnabled } from '../hand-tracking/handMath';
 // Ngày 5: mực nước đã biết (thiếu = Chưa đo) + miệng-trên-miệng.
 import { knownLiquidMl, mouthOverReceiverM } from '../hand-tracking/handPourStir';
 // GĐ1 14/12/2026 (làn C): lớp ý định thí điểm WF-08/01/12 — module
@@ -2730,6 +2737,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     spreadScale2: number;
     lastSeen2Ms: number;
     heldPoint: BenchPoint | null;
+    aimPoint: BenchPoint | null;
     // GĐ4: đo độ trễ tay→vật đầu-cuối — cursorSeq tăng mỗi sự kiện cursor;
     // cursorReceivedAtMs = frameAtMs panel dispatch (performance.now);
     // latencySeqApplied = seq đã đo độ trễ ở lần render trước.
@@ -2755,6 +2763,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     spreadScale2: 1,
     lastSeen2Ms: 0,
     heldPoint: null,
+    aimPoint: null,
     cursorSeq: 0,
     cursorReceivedAtMs: 0,
     latencySeqApplied: 0,
@@ -2808,6 +2817,14 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     atEdge: boolean;
   } | null>(null);
   const viewportRotateChipTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 24/12 tối: vệt cung hướng xoay lóe ~600 ms khi bắt đầu/đổi chiều
+  // (user yêu cầu), tự mờ biến mất, không phải nhãn chữ thường trực.
+  const [viewportRotateFlash, setViewportRotateFlash] = useState<{
+    dir: 'left' | 'right';
+    key: number;
+  } | null>(null);
+  const viewportRotateFlashDirRef = useRef<'left' | 'right' | null>(null);
+  const viewportRotateActiveUntilRef = useRef(0);
   // Vòng 67: trạng thái cạnh LIVE của viewport (tính tại nhịp sync) + flash
   // 1,5 s sau tap + mức exploded + FX bền (vòng flash/xung dây/vòng cung).
   const liveEdgeResultRef = useRef<LiveEdgeResult>({
@@ -6223,40 +6240,46 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
 
         // A. Smooth Camera Preset Interpolation
         if (cameraGoalPosRef.current && cameraGoalTargetRef.current) {
+          // 24/12 tối: đang xoay khung bằng tay thì damp λ16 (λ10 cộng
+          // trễ ~100 ms làm xoay ì); ngoài phiên xoay giữ λ10 cũ.
+          const camDampLambda =
+            handFuncEnabled() && performance.now() < viewportRotateActiveUntilRef.current
+              ? 16
+              : 10;
           camera.position.x = THREE.MathUtils.damp(
             camera.position.x,
             cameraGoalPosRef.current.x,
-            10,
+            camDampLambda,
             dt,
           );
           camera.position.y = THREE.MathUtils.damp(
             camera.position.y,
             cameraGoalPosRef.current.y,
-            10,
+            camDampLambda,
             dt,
           );
           camera.position.z = THREE.MathUtils.damp(
             camera.position.z,
             cameraGoalPosRef.current.z,
-            10,
+            camDampLambda,
             dt,
           );
           orbit.target.x = THREE.MathUtils.damp(
             orbit.target.x,
             cameraGoalTargetRef.current.x,
-            10,
+            camDampLambda,
             dt,
           );
           orbit.target.y = THREE.MathUtils.damp(
             orbit.target.y,
             cameraGoalTargetRef.current.y,
-            10,
+            camDampLambda,
             dt,
           );
           orbit.target.z = THREE.MathUtils.damp(
             orbit.target.z,
             cameraGoalTargetRef.current.z,
-            10,
+            camDampLambda,
             dt,
           );
 
@@ -8115,9 +8138,64 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           // Vòng 60 (B4+B5): một hint duy nhất trên activeDockHint — giữ-yên
           // khi vòng snap đang hiện (verdict dock), ngược lại tên vật ứng
           // cử; chuột đang kéo thì không ghi (chuột thắng).
+          // 24/12 tối: điểm chức năng (van/cọc dây) phải NHÌN THẤY khi
+          // tay tới gần — vòng sáng tiệm cận + 1 nhãn dẫn khi vào vùng
+          // trúng. Trước đây vòng chỉ hiện sau khi đã dwell/kéo dây nên
+          // người dùng không biết chụm vào đâu, toàn cầm vật cha.
+          let funcApproachHint: string | null = null;
+          let funcApproachShown = false;
+          if (
+            handFuncEnabled() &&
+            !snapHeldId &&
+            candPoint &&
+            handSeenNow &&
+            !dragStateRef.current.isDragging &&
+            !handWireDragRef.current &&
+            !handValveDwellRef.current
+          ) {
+            const aimPt = hc.aimPoint ?? candPoint;
+            let best: { kind: 'valve' | 'terminal'; x: number; heightM: number; z: number; d: number; hitR: number; label: string } | null = null;
+            let secondTerminalD = Number.POSITIVE_INFINITY;
+            for (const a of handValveAnchorsRef.current) {
+              const d = Math.hypot(aimPt.x - a.x, aimPt.z - a.z);
+              if (d <= HAND_FUNC_APPROACH_RADIUS_M && Math.abs(aimPt.heightM - a.heightM) <= 0.07 && (!best || d < best.d)) {
+                best = { kind: 'valve', x: a.x, heightM: a.heightM, z: a.z, d, hitR: handValveHitRadiusM(), label: translate(langRef.current, 'layout.handValveApproach') };
+              }
+            }
+            for (const a of handTerminalAnchorsRef.current) {
+              const d = Math.hypot(aimPt.x - a.x, aimPt.z - a.z);
+              if (d <= HAND_FUNC_APPROACH_RADIUS_M && Math.abs(aimPt.heightM - a.heightM) <= 0.07) {
+                if (!best || d < best.d) {
+                  if (best?.kind === 'terminal') secondTerminalD = best.d;
+                  best = { kind: 'terminal', x: a.x, heightM: a.heightM, z: a.z, d, hitR: handTerminalGrabRadiusM(), label: translate(langRef.current, 'layout.handTerminalApproach', { name: a.labelShortVi }) };
+                } else if (d < secondTerminalD) {
+                  secondTerminalD = d;
+                }
+              }
+            }
+            const terminalAmbiguous =
+              best?.kind === 'terminal' && secondTerminalD - best.d < handAffordanceTieM();
+            const approachRing = gd1WireRingRef.current;
+            if (best && approachRing) {
+              const mat = approachRing.material as THREE.MeshBasicMaterial;
+              const inHit = best.d <= best.hitR;
+              mat.color.setHex(terminalAmbiguous ? 0xf59e0b : inHit ? 0x22d3ee : 0xfacc15);
+              const pulse = 1 + 0.18 * Math.sin(now * 0.012);
+              const r = Math.max(0.02, best.hitR) * pulse;
+              approachRing.scale.set(r, 1, r);
+              approachRing.position.set(best.x, BENCH_SURFACE_Y + best.heightM + 0.002, best.z);
+              approachRing.visible = true;
+              funcApproachShown = true;
+              needsMoreFrames = true;
+              if (inHit && !terminalAmbiguous) funcApproachHint = best.label;
+              else if (terminalAmbiguous) funcApproachHint = translate(langRef.current, 'layout.handWireAmbiguous');
+            }
+          }
           let handHint: string | null = null;
           if (!dragStateRef.current.isDragging) {
-            if (snapHeldId && snapState.verdict) {
+            if (funcApproachHint) {
+              handHint = funcApproachHint;
+            } else if (snapHeldId && snapState.verdict) {
               handHint = translate(langRef.current, 'layout.handHoldStillHint');
             } else if (candidate) {
               handHint =
@@ -8266,7 +8344,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               );
               wireRing.visible = true;
               needsMoreFrames = true;
-            } else if (wireRing) {
+            } else if (wireRing && !funcApproachShown) {
               wireRing.visible = false;
             }
             const valveDwell = handValveDwellRef.current;
@@ -12651,6 +12729,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         landmarks2?: Landmark[] | null;
         spreadScale2?: number;
         heldPoint?: BenchPoint | null;
+        aimPoint?: BenchPoint | null;
         // GĐ1 (làn B2): fine/clutch từ HandCursorDetail.
         fineMode?: boolean;
         clutchActive?: boolean;
@@ -12707,6 +12786,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       prev.spreadScale2 = d.spreadScale2 ?? 1;
       if (d.point2) prev.lastSeen2Ms = performance.now();
       prev.heldPoint = d.heldPoint ?? null;
+      prev.aimPoint = d.aimPoint ?? null;
       prev.fineMode = d.fineMode === true;
       prev.clutchActive = d.clutchActive === true;
       // GĐ4: mốc đo độ trễ tay→vật — dùng frameAtMs của panel khi có (đo
@@ -13286,6 +13366,12 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       );
       cameraGoalTargetRef.current = target.clone();
       home.accumulatedDeg += appliedDeg;
+      viewportRotateActiveUntilRef.current = performance.now() + 250;
+      const flashDir = appliedDeg > 0 ? 'left' : 'right';
+      if (handFuncEnabled() && viewportRotateFlashDirRef.current !== flashDir) {
+        viewportRotateFlashDirRef.current = flashDir;
+        setViewportRotateFlash({ dir: flashDir, key: performance.now() });
+      }
       setViewportRotateChip({
         dir: home.accumulatedDeg > 0 ? 'left' : 'right',
         deg: Math.round(Math.abs(home.accumulatedDeg)),
@@ -13299,6 +13385,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       // sau ~1 s (người dùng kịp đọc góc cuối). Timeout cũ bị hủy khi có
       // phiên xoay mới (handler trên không xóa timeout — chip mới ghi đè).
       viewportRotateHomeRef.current = null;
+      viewportRotateFlashDirRef.current = null;
       if (viewportRotateChipTimeoutRef.current !== null) {
         clearTimeout(viewportRotateChipTimeoutRef.current);
       }
@@ -16906,6 +16993,29 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
               )}
               {viewportRotateChip.atEdge ? ` · ${t('layout.handViewportRotateEdgeShort')}` : ''}
             </div>
+          </div>
+        )}
+
+        {viewportRotateFlash && (
+          <div
+            key={viewportRotateFlash.key}
+            aria-hidden
+            className="absolute top-1/2 z-30 pointer-events-none text-violet-300"
+            style={{
+              [viewportRotateFlash.dir === 'right' ? 'right' : 'left']: '18px',
+              animation: 'handRotateFlash 600ms ease-out forwards',
+            } as React.CSSProperties}
+          >
+            <svg width="72" height="72" viewBox="0 0 72 72" fill="none">
+              <path
+                d={viewportRotateFlash.dir === 'right' ? 'M18 10 A30 30 0 1 1 10 44' : 'M54 10 A30 30 0 1 0 62 44'}
+                stroke="currentColor" strokeWidth="6" strokeLinecap="round"
+              />
+              <path
+                d={viewportRotateFlash.dir === 'right' ? 'M8 30 L10 48 L26 40 Z' : 'M64 30 L62 48 L46 40 Z'}
+                fill="currentColor"
+              />
+            </svg>
           </div>
         )}
 

@@ -18,7 +18,7 @@
 //   0,28 m tự chọn terminal" sang tay.
 // - Hover chỉ tô màu/nhãn, không bao giờ tự nối; mất dấu = hủy kéo.
 // ---------------------------------------------------------------------------
-import type { BenchPoint } from './handMath';
+import { handFuncEnabled, type BenchPoint } from './handMath';
 import { HAND_AFFORDANCE_TIE_M } from './handButtons';
 
 /** Cờ rollback nối dây bằng tay: false = không cấp neo cọc cho tay. */
@@ -36,6 +36,41 @@ export const HAND_WIRE_SNAP_RADIUS_M = 0.03;
 export const HAND_VALVE_HIT_RADIUS_M = 0.026;
 /** Cửa sổ cao hitbox van (m). */
 export const HAND_VALVE_HALF_HEIGHT_M = 0.02;
+
+/**
+ * 24/12/2026 tối (tay thật: di chuyển được vật nhưng không điều
+ * khiển được khóa van/nối dây): hitbox cũ cọc r20 mm / van r26 mm,
+ * cửa cao ±20–25 mm — nhỏ hơn nhiễu Z tay thật + người dùng không
+ * nhìn thấy điểm trúng (vòng chỉ hiện SAU khi đã dwell/kéo dây) nên
+ * chụm toàn trúng vật cha. Gói chức năng (cờ openlab:hand-func):
+ * cọc r46 mm, dính dây r48 mm, van r68 mm (vòng 4; vòng 2 r58 σ20 van hụt khóa tiệm cận 9,5% đo B vòng 3), cửa cao ±50 mm;
+ * phân xử gần-tâm + hòa không đoán GIỮ NGUYÊN (cọc PSU 17 mm
+ * vẫn không bị đoán nhầm), affordance thắng cầm vật cha trong vùng
+ * chức năng là chủ ý. Cờ tắt về đúng số cũ.
+ */
+export function handTerminalGrabRadiusM(): number {
+  return handFuncEnabled() ? 0.046 : HAND_TERMINAL_GRAB_RADIUS_M;
+}
+export function handTerminalHalfHeightM(): number {
+  return handFuncEnabled() ? 0.05 : HAND_TERMINAL_HALF_HEIGHT_M;
+}
+export function handWireSnapRadiusM(): number {
+  return handFuncEnabled() ? 0.048 : HAND_WIRE_SNAP_RADIUS_M;
+}
+export function handValveHitRadiusM(): number {
+  return handFuncEnabled() ? 0.068 : HAND_VALVE_HIT_RADIUS_M;
+}
+export function handValveHalfHeightM(): number {
+  return handFuncEnabled() ? 0.05 : HAND_VALVE_HALF_HEIGHT_M;
+}
+/** Bán kính tiệm cận hiện vòng sáng dẫn tay tới điểm chức năng. */
+export const HAND_FUNC_APPROACH_RADIUS_M = 0.075;
+/** Biên hòa affordance gói chức năng: 5 mm khóa 24% lượt ngắm σ10
+ *  giữa 2 cọc cách 17 mm (đo B 24/12 tối) — 1,0 mm (vòng 2, hòa σ10 7,5%→; 0,8 mm sai cọc 6% nên không giữ) + vòng vàng dẫn
+ *  đường khi hòa thay im lặng; gần-tâm vẫn thắng, hòa thật không đoán. */
+export function handAffordanceTieM(): number {
+  return handFuncEnabled() ? 0.001 : HAND_AFFORDANCE_TIE_M;
+}
 
 /** Neo cọc nối dây — viewport tính từ bảng terminal + yaw instance. */
 export interface HandTerminalAnchor {
@@ -82,16 +117,16 @@ export type HandTerminalPick =
 export function pickHandTerminal(
   anchors: readonly HandTerminalAnchor[],
   point: BenchPoint,
-  radiusM: number = HAND_TERMINAL_GRAB_RADIUS_M,
+  radiusM: number = handTerminalGrabRadiusM(),
 ): HandTerminalPick {
   const near = anchors
-    .filter((a) => Math.abs(point.heightM - a.heightM) <= HAND_TERMINAL_HALF_HEIGHT_M)
+    .filter((a) => Math.abs(point.heightM - a.heightM) <= handTerminalHalfHeightM())
     .map((a) => ({ a, d: distXZ(a, point) }))
     .filter((c) => c.d <= radiusM)
     .sort((p, q) => p.d - q.d);
   if (near.length === 0) return { kind: 'none' };
   const [first, second] = near;
-  if (second && second.d - first.d < HAND_AFFORDANCE_TIE_M) {
+  if (second && second.d - first.d < handAffordanceTieM()) {
     return { kind: 'ambiguous', anchors: [first.a, second.a] };
   }
   return { kind: 'hit', anchor: first.a, distanceM: first.d };
@@ -105,9 +140,9 @@ export function findHandValvePress(
   let best: HandValveAnchor | null = null;
   let bestD = Number.POSITIVE_INFINITY;
   for (const a of anchors) {
-    if (Math.abs(point.heightM - a.heightM) > HAND_VALVE_HALF_HEIGHT_M) continue;
+    if (Math.abs(point.heightM - a.heightM) > handValveHalfHeightM()) continue;
     const d = distXZ(a, point);
-    if (d <= HAND_VALVE_HIT_RADIUS_M && d < bestD) {
+    if (d <= handValveHitRadiusM() && d < bestD) {
       best = a;
       bestD = d;
     }
@@ -117,8 +152,8 @@ export function findHandValvePress(
 
 export function isHandValveHit(anchor: HandValveAnchor, point: BenchPoint): boolean {
   return (
-    distXZ(anchor, point) <= HAND_VALVE_HIT_RADIUS_M &&
-    Math.abs(point.heightM - anchor.heightM) <= HAND_VALVE_HALF_HEIGHT_M
+    distXZ(anchor, point) <= handValveHitRadiusM() &&
+    Math.abs(point.heightM - anchor.heightM) <= handValveHalfHeightM()
   );
 }
 
@@ -141,7 +176,7 @@ export function handWireHover(
   const candidates = anchors.filter(
     (a) => !(a.instanceId === source.instanceId && a.terminalId === source.terminalId),
   );
-  const pick = pickHandTerminal(candidates, point, HAND_WIRE_SNAP_RADIUS_M);
+  const pick = pickHandTerminal(candidates, point, handWireSnapRadiusM());
   if (pick.kind === 'none') return { kind: 'none' };
   if (pick.kind === 'ambiguous') return { kind: 'ambiguous', anchors: pick.anchors };
   const target = pick.anchor;

@@ -346,6 +346,7 @@ export const STRINGS_VI = {
     handCalibTooClose: 'Hai vị trí hiệu chuẩn quá gần nhau — đưa tay gần hơn / xa hơn rồi thử lại',
     handCalibrating: 'Đang hiệu chuẩn — giữ tay yên…',
     handCalibrated: 'Đã hiệu chuẩn tay ✓',
+    handCalibDepthWarn: 'Tay lệch mốc sâu — bấm Hiệu chuẩn tay để chạm đúng khóa/cọc',
     handCalibHint: 'Chưa hiệu chuẩn — bấm ‘Hiệu chuẩn (1/2)’ rồi ‘(2/2)’ để tay đi khắp bàn chính xác hơn',
     handCalibUnstable: 'Tay chưa ổn định — giữ tay yên rồi bấm lại',
     handCalibLost: 'Mất dấu tay trong lúc hiệu chuẩn — bấm lại để thử lại',
@@ -387,6 +388,8 @@ export const STRINGS_VI = {
     // Vòng 60 (khu vực chờ + vòng snap tay): nhãn khay 1 từ + hint giữ-yên-lúc-buông.
     stagingTrayLabel: 'Chờ',
     handHoldStillHint: 'Giữ yên rồi buông',
+    handValveApproach: 'Khóa van — chụm giữ để mở/đóng',
+    handTerminalApproach: '{name} — chụm giữ rồi kéo dây',
     // GĐ1 14/12/2026: nhãn ý định thí điểm + clutch nghỉ tay (viewport).
     handIntentVerbGrab: 'cầm lấy',
     handIntentVerbPress: 'bấm nút',

@@ -82,6 +82,10 @@ import {
   makeHandPointFilters,
   palmLandmarksInFrame,
   palmNormalAbsZ,
+  pinchAimLandmark,
+  pinchAimBenchPoint,
+  handFuncEnabled,
+  depthCalibrationReminderNeeded,
   rotateAngleFromHands,
   SHELF_Z_M,
   spanBetweenLm9,
@@ -188,6 +192,8 @@ export type HandEvent =
   | {
       type: 'move';
       point: BenchPoint;
+      /** Điểm ngắm đầu ngón chụm (lm4/lm8) — chỉ hit-test affordance. */
+      aimPoint?: BenchPoint;
       /** Iron Man Ngày 4: mẫu góc lăn cổ tay tay dẫn/chính (vặn núm). */
       knob?: HandKnobSample;
       /** Iron Man Ngày 4: verdict pose chỉ tay khi tay rảnh. */
@@ -197,13 +203,16 @@ export type HandEvent =
       type: 'grab';
       point: BenchPoint;
       rawPoint?: BenchPoint;
+      aimPoint?: BenchPoint;
+      /** Vòng 3: session tự phát khi phân xử chờ kết luận cầm thân vật. */
+      forceParentGrab?: boolean;
       /** Iron Man Ngày 4: mẫu góc lăn lúc chụm (mốc θ₀ vặn núm). */
       knob?: HandKnobSample;
     }
-  | { type: 'release'; point: BenchPoint; velocity: HandVelocity }
-  | { type: 'place'; point: BenchPoint }
-  | { type: 'tracking-lost'; point: BenchPoint }
-  | { type: 'tap'; point: BenchPoint }
+  | { type: 'release'; point: BenchPoint; aimPoint?: BenchPoint; velocity: HandVelocity }
+  | { type: 'place'; point: BenchPoint; aimPoint?: BenchPoint }
+  | { type: 'tracking-lost'; point: BenchPoint; aimPoint?: BenchPoint }
+  | { type: 'tap'; point: BenchPoint; aimPoint?: BenchPoint }
   // Vòng 30b (GĐ5b, G8): xoay 2 tay — App quyết đích + tích lũy yaw
   // (panel chỉ gửi delta); 'rotate-end' = kết thúc xoay, App commit góc cuối.
   | { type: 'rotate'; deltaYawRad: number; pointA: BenchPoint; pointB: BenchPoint }
@@ -232,6 +241,8 @@ export interface HandCursorDetail {
   /** 11/12/2026 (làn 4): k = s/sRef tay 2 (như spreadScale). */
   spreadScale2?: number;
   heldPoint: BenchPoint | null;
+  /** Điểm ngắm đầu ngón chụm tay chính — vòng tiệm cận affordance. */
+  aimPoint?: BenchPoint | null;
   /** GĐ1 14/12/2026 (mục 3): đang đặt chính xác (fine) — heldPoint đã
    *  là điểm hiệu dụng 0,35× nên vật/bóng đáp đúng ngay cả khi viewport
    *  chưa đọc cờ này. ĐIỂM NỐI VIEWPORT (làn khác): đọc fineMode để tô
@@ -348,6 +359,10 @@ interface HandSlotState {
   depthTrust: DepthTrustTracker;
   /** Vòng 47: điểm khung trước có đang dính kệ không (hysteresis thoát kệ). */
   shelfSnapped: boolean;
+  /** Vòng 3: aim đầu ngón khung gần nhất + aim lúc đang chụm (tap dùng
+   *  aim khung chụm, không phải khung ngón đã mở). */
+  lastAimPoint: BenchPoint | null;
+  pinchAimPoint: BenchPoint | null;
 }
 
 function newHandSlotState(): HandSlotState {
@@ -360,6 +375,8 @@ function newHandSlotState(): HandSlotState {
     lastFrameMs: 0,
     depthTrust: new DepthTrustTracker(),
     shelfSnapped: false,
+    lastAimPoint: null,
+    pinchAimPoint: null,
   };
 }
 
@@ -768,6 +785,8 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     // Vòng 49: 2 bước — step 1 lưu mốc gần (sNear), step 2 lưu mốc xa.
     calib: { active: false, step: 1 as 1 | 2, samples: [] as number[], sNear: null as number | null },
     lastCalibLine: '',
+    depthWarnSamples: [] as number[],
+    depthWarnShown: false,
     // GĐ3: cầm 2 tay + zoom — tracker thuần (xem handMath).
     zoom: new TwoHandZoomTracker(),
     grab2: new TwoHandGrabTracker(),
@@ -892,6 +911,8 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
     st.viewportSlowStopHintShown = false;
     // V56-fix (đòn 2): phiên camera mới → thu hồ sơ tay lại từ đầu.
     st.handProfile = null;
+    st.depthWarnSamples = [];
+    st.depthWarnShown = false;
     st.profileSamplesLeft = [];
     st.profileSamplesRight = [];
     st.profileCollecting = true;
@@ -1119,6 +1140,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       opts: { calibrate: boolean; speedScale: number; side: HandSide | null },
     ): {
       point: BenchPoint;
+      aimPoint: BenchPoint;
       rawPoint: BenchPoint;
       pose: FingerPose;
       ratio: number;
@@ -1156,6 +1178,29 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       // Vòng 49 (NCKH #3 §5.2): 2 bước — bước 1 lưu mốc gần (sNear, đồng
       // thời làm sRef fallback 1 điểm), bước 2 xác nhận mốc xa → depthCal.
       // Mốc xa không đạt (quá gần/không ổn định) thì giữ bước 2 để thử lại.
+      // Cổng nhắc hiệu chuẩn sâu (vòng 2): chưa hiệu chuẩn mà cỡ tay
+      // trung vị 60 khung lệch mốc mặc định >~20% → nhắc 1 lần/phiên
+      // qua dòng hiệu chuẩn sẵn có (không nhãn 3D mới, không toast).
+      if (opts.calibrate && handFuncEnabled() && !st.depthWarnShown) {
+        const calibrated =
+          st.sRef !== null || st.depthCal !== null || personalSizeRatioRef.current !== null;
+        if (!calibrated && Number.isFinite(sizePx) && sizePx > 0) {
+          st.depthWarnSamples.push(sizePx / (DEFAULT_HAND_SIZE_REF_RATIO * vw));
+          if (st.depthWarnSamples.length >= 60) {
+            const sorted = [...st.depthWarnSamples].sort((a, b) => a - b);
+            const medianRatio = sorted[Math.floor(sorted.length / 2)];
+            st.depthWarnSamples = [];
+            if (depthCalibrationReminderNeeded({ calibrated, medianSizeRatio: medianRatio })) {
+              st.depthWarnShown = true;
+              const s = translate(langRef.current, 'layout.handCalibDepthWarn');
+              st.lastCalibLine = s;
+              setCalibLine(s);
+            }
+          }
+        } else {
+          st.depthWarnSamples = [];
+        }
+      }
       if (opts.calibrate && st.calib.active) {
         if (Number.isFinite(sizePx) && sizePx > 0) st.calib.samples.push(sizePx);
         if (st.calib.samples.length >= HAND_CALIBRATION_FRAMES) {
@@ -1243,6 +1288,18 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
         opts.speedScale,
       );
       const point = stepped.point;
+      // Điểm ngắm affordance: trung điểm đầu ngón chụm qua cùng mapper
+      // (không dính kệ), cộng offset vào điểm lm9 đã lọc — không lọc
+      // lần hai, không đổi điểm cầm vật. Cờ tắt → aim = point.
+      let aimPoint = point;
+      const aimLm = handFuncEnabled() ? pinchAimLandmark(lm) : null;
+      if (aimLm) {
+        aimPoint = pinchAimBenchPoint({
+          point, raw, aimLm, sizePx, sRef, lastZ: slot.lastZ,
+          trusted: trust.trusted, trustReason: trust.reason,
+          palmNormalAbsZ: nz, depthCal: st.depthCal ?? undefined,
+        });
+      }
       slot.lastClamped = stepped.clamped;
       slot.lastZ = point.z;
       slot.lastFrameMs = nowMs;
@@ -1264,7 +1321,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
       const depthRef = profileSRef !== null && profileSRef > 0 ? profileSRef : sRefMid;
       const depthLogRatio =
         Number.isFinite(sizePx) && sizePx > 0 && depthRef > 0 ? Math.log(sizePx / depthRef) : 0;
-      return { point, rawPoint: raw, pose, ratio, depthLogRatio, sizePx, trusted: trust.trusted, spreadScale: handAvatarSpreadScale(sizePx, sRefMid) };
+      return { point, aimPoint, rawPoint: raw, pose, ratio, depthLogRatio, sizePx, trusted: trust.trusted, spreadScale: handAvatarSpreadScale(sizePx, sRefMid) };
     };
 
     controller
@@ -1503,7 +1560,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 for (const res of [resA, resB]) {
                   for (const em of res.emits) {
                     if (em.type === 'tracking-lost' && st.holding && st.grabMode === 'single') {
-                      emitHandEvent({ type: 'tracking-lost', point: em.point });
+                      emitHandEvent({ type: 'tracking-lost', point: em.point, aimPoint: (st.guideSlot === 'A' ? st.slotA : st.slotB).lastAimPoint ?? undefined });
                       st.lostShown = true;
                       const s = translate(langRef.current, 'layout.handLost');
                       if (s !== st.lastStatus) {
@@ -3017,6 +3074,21 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
             // Vòng 47: vào bằng grabPinch (P1) + kèm điểm thô cho 'grab'
             // (findNearest đánh giá 2 ứng viên — vật kệ bằng điểm đã dính,
             // vật bàn bằng điểm thô).
+            // Vòng 3: lưu aim đầu ngón từng slot; đang chụm (ratio ≤
+            // pinchOn) thì cập nhật pinchAimPoint liên tục — tap phát
+            // lúc ngón đã mở dùng aim khung chụm cuối, release snap
+            // dây dùng aim thay vì lm9.
+            for (const [slotState, res, ratio] of [
+              [st.slotA, resA, ratioA],
+              [st.slotB, resB, ratioB],
+            ] as const) {
+              if (res) {
+                slotState.lastAimPoint = res.aimPoint;
+                if (Number.isFinite(ratio) && ratio <= calibRef.current.pinchOn) {
+                  slotState.pinchAimPoint = res.aimPoint;
+                }
+              }
+            }
             const outA = st.slotA.intent.update({
               hasHand: lm9A !== null,
               pose: poseA,
@@ -3151,6 +3223,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                 emitHandEvent({
                   type: 'release',
                   point: em.point,
+                  aimPoint: (slot === 'A' ? st.slotA : st.slotB).pinchAimPoint ?? (slot === 'A' ? st.slotA : st.slotB).lastAimPoint ?? undefined,
                   velocity: st.velocity.velocity(),
                 });
                 endHold();
@@ -3159,13 +3232,14 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                   type: 'grab',
                   point: em.point,
                   rawPoint: em.rawPoint,
+                  aimPoint: slot === 'A' ? resA?.aimPoint : resB?.aimPoint,
                   knob: knobSampleFor(slot),
                 });
               } else if (em.type === 'place') {
-                emitHandEvent({ type: 'place', point: em.point });
+                emitHandEvent({ type: 'place', point: em.point, aimPoint: (slot === 'A' ? st.slotA : st.slotB).lastAimPoint ?? undefined });
                 endHold();
               } else if (em.type === 'tap') {
-                emitHandEvent({ type: 'tap', point: em.point });
+                emitHandEvent({ type: 'tap', point: em.point, aimPoint: (slot === 'A' ? st.slotA : st.slotB).pinchAimPoint ?? (slot === 'A' ? resA?.aimPoint : resB?.aimPoint) });
               } else if (em.type === 'tracking-lost') {
                 emitHandEvent({ type: 'tracking-lost', point: em.point });
                 endHold();
@@ -3308,6 +3382,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
               emitHandEvent({
                 type: 'move',
                 point: movePoint,
+                aimPoint: moveSlot === 'A' ? resA?.aimPoint : resB?.aimPoint,
                 knob: knobSampleFor(moveSlot),
                 pointPose: pointVerdictFor(moveSlot),
               });
@@ -3385,6 +3460,7 @@ export function HandCameraPanel({ onHandEvent, onError, shelfXs }: Props) {
                   landmarks2: lmB,
                   spreadScale2: resB?.spreadScale ?? 1,
                   heldPoint: isHolding ? guidePoint : null,
+                  aimPoint: resA?.aimPoint ?? resB?.aimPoint ?? null,
                   fineMode: st.fineMode,
                   clutchActive: st.clutchActive,
                 },

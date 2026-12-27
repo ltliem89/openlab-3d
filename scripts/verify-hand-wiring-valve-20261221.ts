@@ -105,11 +105,16 @@ function ctx(nowMs: number, withAnchors = true): HandSessionContext {
 const pt = (x: number, z: number, heightM = 0.02): BenchPoint => ({ x, z, heightM });
 const has = (fx: HandSessionEffect[], kind: HandSessionEffect['kind']) =>
   fx.some((e) => e.kind === kind);
+// Vòng 3: cọc vật nhỏ chờ phân xử — panel cấp move giữ yên 500ms → kéo dây
+const settle = (state: ReturnType<typeof createHandSessionState>, point: BenchPoint, c: ReturnType<typeof ctx>) =>
+  state.funcPending
+    ? applyHandEvent(state, { type: 'move', point, aimPoint: point }, { ...c, nowMs: c.nowMs + 550 })
+    : { state, effects: [] as HandSessionEffect[] };
 
 // --- Luật dây cơ bản ---------------------------------------------------
 {
   let s = createHandSessionState();
-  let r = applyHandEvent(s, { type: 'grab', point: pt(0, 0) }, ctx(0));
+  let r = settle(applyHandEvent(s, { type: 'grab', point: pt(0, 0) }, ctx(0)).state, pt(0, 0), ctx(0));
   check('chụm trên cọc PSU+ bắt đầu kéo dây, không cầm vật cha',
     r.state.wireDrag?.source.terminalId === 'pos' && r.state.grab === null);
   s = r.state;
@@ -129,18 +134,18 @@ const has = (fx: HandSessionEffect[], kind: HandSessionEffect['kind']) =>
 }
 {
   // Thả ngoài 30 mm: không nối, không fallback thiết bị gần nhất.
-  let s = applyHandEvent(createHandSessionState(), { type: 'grab', point: pt(0, 0) }, ctx(0)).state;
+  let s = settle(applyHandEvent(createHandSessionState(), { type: 'grab', point: pt(0, 0) }, ctx(0)).state, pt(0, 0), ctx(0)).state;
   const r = applyHandEvent(s, { type: 'release', point: pt(0.245, 0.05, 0.006), velocity: { x: 0, y: 0, z: 0 } }, ctx(100));
   check('buông ngoài 30 mm (gần tâm điện trở): không nối, không fallback 0,28 m',
     !has(r.effects, 'dispatch-wire-connect'));
-  s = applyHandEvent(createHandSessionState(), { type: 'grab', point: pt(0, 0) }, ctx(0)).state;
+  s = settle(applyHandEvent(createHandSessionState(), { type: 'grab', point: pt(0, 0) }, ctx(0)).state, pt(0, 0), ctx(0)).state;
   const lost = applyHandEvent(s, { type: 'tracking-lost', point: pt(0.2, 0, 0.006) }, ctx(100));
   check('mất dấu giữa kéo dây: hủy, không tạo dây',
     !has(lost.effects, 'dispatch-wire-connect') && lost.state.wireDrag === null);
 }
 {
   // Cùng thiết bị + trùng dây bị reject; tap cọc có dây tháo dây.
-  let s = applyHandEvent(createHandSessionState(), { type: 'grab', point: pt(0, 0) }, ctx(0)).state;
+  let s = settle(applyHandEvent(createHandSessionState(), { type: 'grab', point: pt(0, 0) }, ctx(0)).state, pt(0, 0), ctx(0)).state;
   let r = applyHandEvent(s, { type: 'release', point: pt(0.017, 0), velocity: { x: 0, y: 0, z: 0 } }, ctx(100));
   check('kéo PSU+ sang PSU− cùng thiết bị: reject, không nối',
     !has(r.effects, 'dispatch-wire-connect') && has(r.effects, 'notify'));
@@ -148,7 +153,7 @@ const has = (fx: HandSessionEffect[], kind: HandSessionEffect['kind']) =>
     t.instanceId === 'psu' && t.terminalId === 'pos' ? { ...t, wiredToKeys: ['res:a'] } : t,
   );
   const ctxW = { ...ctx(0), terminalAnchors: wired };
-  s = applyHandEvent(createHandSessionState(), { type: 'grab', point: pt(0, 0) }, ctxW).state;
+  s = settle(applyHandEvent(createHandSessionState(), { type: 'grab', point: pt(0, 0) }, ctxW).state, pt(0, 0), ctxW).state;
   r = applyHandEvent(s, { type: 'release', point: pt(0.2, 0, 0.006), velocity: { x: 0, y: 0, z: 0 } }, ctxW);
   check('dây trùng cặp đã có: reject, không tạo dây thứ hai',
     !has(r.effects, 'dispatch-wire-connect'));
@@ -280,7 +285,8 @@ function wireTrials(withAnchors: boolean, n: number): WireTrial {
   for (let i = 0; i < n; i += 1) {
     const [src, dst] = pairs[i % pairs.length];
     let s = createHandSessionState();
-    let r = applyHandEvent(s, { type: 'grab', point: noisy(pt(src.x, src.z, src.heightM)) }, ctx(0, withAnchors));
+    const grabPt = noisy(pt(src.x, src.z, src.heightM));
+    let r = settle(applyHandEvent(s, { type: 'grab', point: grabPt }, ctx(0, withAnchors)).state, grabPt, ctx(0, withAnchors));
     s = r.state;
     if (!s.wireDrag) { out.missed += 1; continue; }
     if (s.wireDrag.source.instanceId !== src.instanceId || s.wireDrag.source.terminalId !== src.terminalId) {
