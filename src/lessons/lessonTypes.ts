@@ -37,11 +37,26 @@ export type GuardExpr =
   | { op: 'any'; children: GuardExpr[] }
   | { op: 'guardRef'; ref: string };
 
+/**
+ * Bố trí sẵn trên bàn khi chọn bài (chỉ đạo user 27/12/2026 21:23):
+ * đúng thiết bị của bài, vị trí hợp lý, học sinh chỉ kéo thả/thao tác.
+ * positionM là [x, z] trên mặt bàn (m, tâm bàn 0,0; bàn 2,4×0,975 m).
+ * attach: gắn vào thiết bị đích theo slot sẵn có (vd cổng quang vào
+ * khấc máng) — vẫn kéo ra được theo cơ chế sẵn có.
+ */
+export interface BenchLayoutItem {
+  assetId: string;
+  archetype: string;
+  positionM: [number, number];
+  attach?: { toAssetId: string; slot: string };
+}
+
 export interface LessonSpec {
   lessonId: string;
   workflowRef: string;
   objectivesVi: string[];
   equipmentArchetypes: string[];
+  benchLayout: BenchLayoutItem[];
   steps: { stepId: string; guard: GuardExpr }[];
   scoring: { toleranceFromInstrumentError: true; noteVi: string };
   status: LessonStatus;

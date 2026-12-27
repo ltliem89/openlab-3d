@@ -7,8 +7,10 @@ import type { LessonIndexEntry, LessonTopic } from './lessonTypes';
  * bài chưa đủ lõi status draft, không giả vờ chạy (không workflowRef).
  * readiness: ready-now 13 bài NGAY của ma trận, needs-equipment 15 bài
  * GẦN thuần, theory-model 23 bài KHÁI NIỆM/TRÌNH BÀY (gồm 28/31/42).
- * Chỉ 6 bài có workflow thật đỡ đúng lõi: 5,6 (WF-07), 8,9 (WF-06),
- * 11 (WF-12), 12 (WF-13). Số bài cũ trong workflow lệch ma trận mới,
+ * 10 bài có workflow thật đỡ đúng lõi: 5,6 (WF-07), 8,9 (WF-06),
+ * 11 (WF-12), 12 (WF-13), đợt 2 thêm 2 (WF-16), 3 (WF-17), 13 (WF-18),
+ * 14 (WF-19) kèm bố trí sẵn thiết bị trên bàn. Còn khóa: 1,7,10.
+ * Số bài cũ trong workflow lệch ma trận mới,
  * chờ giáo viên chốt.
  */
 export const KHTN9_TOPICS: LessonTopic[] = [
@@ -28,8 +30,8 @@ const ANCHOR = 'Neo KNTT CHƯA KIỂM CHỨNG sách in';
 
 export const KHTN9_LESSON_INDEX: LessonIndexEntry[] = [
   { program:'KHTN', grade:9, lessonId:'khtn9-bai01-nhan-biet-dung-cu-hoa-chat', topicId:'khtn9-mo-dau', lessonNo:1, titleVi:'Nhận biết dụng cụ, hóa chất. Thuyết trình', kind:'lab', readiness:'ready-now', status:'pending-teacher-review', noteVi:'Thiết bị sẵn trong catalog, workflow an toàn chưa nối', anchorNoteVi:ANCHOR },
-  { program:'KHTN', grade:9, lessonId:'khtn9-bai02-dong-nang-the-nang', topicId:'khtn9-co', lessonNo:2, titleVi:'Động năng. Thế năng', kind:'lab', readiness:'ready-now', status:'pending-teacher-review', noteVi:'Máng/cổng quang sẵn, workflow năng lượng chưa nối', anchorNoteVi:ANCHOR },
-  { program:'KHTN', grade:9, lessonId:'khtn9-bai03-co-nang', topicId:'khtn9-co', lessonNo:3, titleVi:'Cơ năng', kind:'lab', readiness:'ready-now', status:'pending-teacher-review', noteVi:'Thiết bị sẵn, workflow cơ năng chưa nối', anchorNoteVi:ANCHOR },
+  { program:'KHTN', grade:9, lessonId:'khtn9-bai02-dong-nang-the-nang', topicId:'khtn9-co', lessonNo:2, titleVi:'Động năng. Thế năng', kind:'lab', readiness:'ready-now', workflowRef:'WF-16', status:'pending-teacher-review', anchorNoteVi:ANCHOR },
+  { program:'KHTN', grade:9, lessonId:'khtn9-bai03-co-nang', topicId:'khtn9-co', lessonNo:3, titleVi:'Cơ năng', kind:'lab', readiness:'ready-now', workflowRef:'WF-17', status:'pending-teacher-review', anchorNoteVi:ANCHOR },
   { program:'KHTN', grade:9, lessonId:'khtn9-bai04-cong-cong-suat', topicId:'khtn9-co', lessonNo:4, titleVi:'Công và công suất', kind:'lab', readiness:'needs-equipment', status:'draft', noteVi:'Cần thêm thiết bị/chất, chưa mô phỏng', anchorNoteVi:ANCHOR },
   { program:'KHTN', grade:9, lessonId:'khtn9-bai05-khuc-xa-anh-sang', topicId:'khtn9-anh-sang', lessonNo:5, titleVi:'Khúc xạ ánh sáng', kind:'lab', readiness:'ready-now', workflowRef:'WF-07', status:'pending-teacher-review', anchorNoteVi:ANCHOR },
   { program:'KHTN', grade:9, lessonId:'khtn9-bai06-phan-xa-toan-phan', topicId:'khtn9-anh-sang', lessonNo:6, titleVi:'Phản xạ toàn phần', kind:'lab', readiness:'ready-now', workflowRef:'WF-07', status:'pending-teacher-review', anchorNoteVi:ANCHOR },
@@ -39,8 +41,8 @@ export const KHTN9_LESSON_INDEX: LessonIndexEntry[] = [
   { program:'KHTN', grade:9, lessonId:'khtn9-bai10-kinh-lup', topicId:'khtn9-anh-sang', lessonNo:10, titleVi:'Kính lúp. Bài tập thấu kính', kind:'lab', readiness:'ready-now', status:'pending-teacher-review', noteVi:'Thấu kính sẵn, workflow kính lúp chưa nối', anchorNoteVi:ANCHOR },
   { program:'KHTN', grade:9, lessonId:'khtn9-bai11-dien-tro-dinh-luat-ohm', topicId:'khtn9-dien', lessonNo:11, titleVi:'Điện trở. Định luật Ohm', kind:'lab', readiness:'ready-now', workflowRef:'WF-12', status:'pending-teacher-review', anchorNoteVi:ANCHOR },
   { program:'KHTN', grade:9, lessonId:'khtn9-bai12-mach-noi-tiep-song-song', topicId:'khtn9-dien', lessonNo:12, titleVi:'Đoạn mạch nối tiếp, song song', kind:'lab', readiness:'ready-now', workflowRef:'WF-13', status:'pending-teacher-review', anchorNoteVi:ANCHOR },
-  { program:'KHTN', grade:9, lessonId:'khtn9-bai13-nang-luong-dong-dien-cong-suat', topicId:'khtn9-dien', lessonNo:13, titleVi:'Năng lượng của dòng điện, công suất điện', kind:'lab', readiness:'ready-now', status:'pending-teacher-review', noteVi:'Solver mạch sẵn, workflow công suất chưa nối', anchorNoteVi:ANCHOR },
-  { program:'KHTN', grade:9, lessonId:'khtn9-bai14-cam-ung-dien-tu', topicId:'khtn9-dien', lessonNo:14, titleVi:'Cảm ứng điện từ. Tạo dòng điện xoay chiều', kind:'lab', readiness:'ready-now', status:'pending-teacher-review', noteVi:'Cuộn dây/nam châm sẵn, workflow cảm ứng chưa nối', anchorNoteVi:ANCHOR },
+  { program:'KHTN', grade:9, lessonId:'khtn9-bai13-nang-luong-dong-dien-cong-suat', topicId:'khtn9-dien', lessonNo:13, titleVi:'Năng lượng của dòng điện, công suất điện', kind:'lab', readiness:'ready-now', workflowRef:'WF-18', status:'pending-teacher-review', anchorNoteVi:ANCHOR },
+  { program:'KHTN', grade:9, lessonId:'khtn9-bai14-cam-ung-dien-tu', topicId:'khtn9-dien', lessonNo:14, titleVi:'Cảm ứng điện từ. Tạo dòng điện xoay chiều', kind:'lab', readiness:'ready-now', workflowRef:'WF-19', status:'pending-teacher-review', anchorNoteVi:ANCHOR },
   { program:'KHTN', grade:9, lessonId:'khtn9-bai15-tac-dung-dong-xoay-chieu', topicId:'khtn9-dien', lessonNo:15, titleVi:'Tác dụng của dòng điện xoay chiều', kind:'lab', readiness:'needs-equipment', status:'draft', noteVi:'Cần thêm thiết bị/chất, chưa mô phỏng', anchorNoteVi:ANCHOR },
   { program:'KHTN', grade:9, lessonId:'khtn9-bai16-vong-nang-luong-trai-dat', topicId:'khtn9-nang-luong-trai-dat', lessonNo:16, titleVi:'Vòng năng lượng trên Trái Đất. Năng lượng hóa thạch', kind:'theory-only', readiness:'theory-model', status:'draft', noteVi:'Lý thuyết/mô hình tương tác, chưa mô phỏng', anchorNoteVi:ANCHOR },
   { program:'KHTN', grade:9, lessonId:'khtn9-bai17-nang-luong-tai-tao', topicId:'khtn9-nang-luong-trai-dat', lessonNo:17, titleVi:'Năng lượng tái tạo', kind:'lab', readiness:'needs-equipment', status:'draft', noteVi:'Cần thêm thiết bị/chất, chưa mô phỏng', anchorNoteVi:ANCHOR },

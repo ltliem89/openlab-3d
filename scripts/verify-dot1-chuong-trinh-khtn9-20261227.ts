@@ -26,13 +26,13 @@ check('draft khong workflowRef (khong gia chay)',
   KHTN9_LESSON_INDEX.filter((l) => l.status === 'draft').every((l) => !l.workflowRef));
 check('bai chua chay co noteVi ly do',
   KHTN9_LESSON_INDEX.filter((l) => !l.workflowRef).every((l) => Boolean(l.noteVi)));
-check('6 bai co workflow that 5,6,8,9,11,12',
-  KHTN9_LESSON_INDEX.filter((l) => l.workflowRef).map((l) => l.lessonNo).join(',') === '5,6,8,9,11,12');
-check('workflowRef dung WF-07,07,06,06,12,13',
+check('10 bai co workflow that 2,3,5,6,8,9,11,12,13,14',
+  KHTN9_LESSON_INDEX.filter((l) => l.workflowRef).map((l) => l.lessonNo).join(',') === '2,3,5,6,8,9,11,12,13,14');
+check('workflowRef dung WF-16,17,07,07,06,06,12,13,18,19',
   KHTN9_LESSON_INDEX.filter((l) => l.workflowRef).map((l) => l.workflowRef).join(',')
-    === 'WF-07,WF-07,WF-06,WF-06,WF-12,WF-13');
-check('spec du 6, khop index',
-  Object.keys(KHTN9_LESSON_SPECS).length === 6
+    === 'WF-16,WF-17,WF-07,WF-07,WF-06,WF-06,WF-12,WF-13,WF-18,WF-19');
+check('spec du 10, khop index',
+  Object.keys(KHTN9_LESSON_SPECS).length === 10
   && KHTN9_LESSON_INDEX.filter((l) => l.workflowRef)
     .every((l) => KHTN9_LESSON_SPECS[l.lessonId]?.workflowRef === l.workflowRef));
 check('spec pending + neo + guardRef + thiet bi',

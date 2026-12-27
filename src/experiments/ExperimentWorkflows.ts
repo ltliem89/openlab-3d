@@ -1,5 +1,5 @@
 /**
- * OPENLAB 3D — MASTER EXPERIMENT WORKFLOWS DEFINITIONS (WF-01 .. WF-15)
+ * OPENLAB 3D — MASTER EXPERIMENT WORKFLOWS DEFINITIONS (WF-01 .. WF-19)
  * Standards: SGK KHTN 6, 7, 8, 9 Bộ GD&ĐT & Master Spec v3.0.0
  * Architecture: Finite-State Machine (FSM), Precondition Guards, AR Neural Guides
  */
@@ -108,6 +108,8 @@ import {
 // (resolver + heldInstanceId đi qua tham số topology — chốt bước 0).
 import { benchFreeLanes } from '../three-runtime/gauzeSnap';
 // Vòng 76 (B1): hằng khấc/thả của V75 (module thuần) — một nguồn s duy nhất.
+import { mechanicalEnergyFromPhotogate } from '../domain/mechanicalEnergy';
+import { inductionFromMagnetSpeedCmS } from '../domain/inductionCore';
 import {
   PHOTOGATE_NOTCH_A_X_M,
   PHOTOGATE_NOTCH_B_X_M,
@@ -2019,6 +2021,305 @@ export const EXPERIMENT_WORKFLOWS: Record<string, ExperimentWorkflowDefinition> 
           if (match === undefined) return { isPassed: false, reasonVi: `Số đọc pH = ${formatViNumberTrimmed(v, 2)} không khớp mẫu nào (Axit 2,90 / Nước cất 7,00 / Kiềm 11,50)`, reasonKey: 'guard.wf15.s3d', reasonParams: { p0: v }, hintVi: 'Bấm nút chọn mẫu đo trong module máy đo pH' };
           const label = match === 2.9 ? 'Axit CH₃COOH' : match === 7.0 ? 'Nước cất (trung tính)' : 'Dung dịch Kiềm';
           return { isPassed: true, reasonVi: `Đã chọn mẫu đo: ${label} — pH = ${formatViNumberTrimmed(v, 2)} (CHỌN BẰNG NÚT PRESET trong module máy đo pH, chưa phải nhúng đầu dò vào mẫu thật; muốn đo thật cần thêm cơ chế nhúng đầu dò vào ống mẫu)`, reasonKey: 'guard.wf15.s3e', reasonParams: { p0: label, p1: v } };
+        },
+      },
+    ],
+  },
+
+  // =========================================================================
+  // WF-16: ĐỘNG NĂNG, THẾ NĂNG (KHTN 9 Bài 2, đợt 2 27/12/2026)
+  // Tái dùng bố trí/thả bi cổng quang của WF-04; năng lượng tính từ
+  // Δt đo thật + hình học máng qua lõi mechanicalEnergy một nguồn.
+  // =========================================================================
+  'WF-16': {
+    workflowId: 'WF-16',
+    titleVi: 'Động năng, thế năng của viên bi lăn trên máng nghiêng',
+    titleEn: 'Kinetic and potential energy of a ball rolling down an inclined track',
+    curriculumLessonVi: 'KHTN 9 · Bài 2: Động năng. Thế năng (neo KNTT CHƯA KIỂM CHỨNG sách in)',
+    subject: 'physics',
+    gradeLevel: 9,
+    descriptionVi: 'Thả viên bi thép 33 g trên máng nghiêng, hai cổng quang đo Δt để tính tốc độ trung bình, từ đó tính động năng $W_đ = \\frac{1}{2}mv^2$ và độ giảm thế năng $\\Delta W_t = mg\\Delta h$.',
+    targetCompetenciesVi: ['Đo tốc độ bằng cổng quang', 'Tính động năng và thế năng từ số đo', 'Phân biệt tốc độ trung bình với tốc độ tức thời'],
+    steps: [
+      {
+        stepIndex: 1,
+        stepId: 'WF16-STEP-01',
+        titleVi: 'Bước 1: Bố trí máng nghiêng, 2 cổng quang và viên bi',
+        titleEn: 'Step 1: Set up the inclined track, 2 photogates and the ball',
+        instructionVi: 'Thiết bị đã bố trí sẵn trên bàn: máng nghiêng, cổng quang A/B kẹp đúng khấc (s = 0,50 m), viên bi thép tại điểm thả, cân và thước bên cạnh.',
+        scientificConceptVi: 'Thế năng trọng trường $W_t = mgh$ phụ thuộc khối lượng và độ cao; động năng $W_đ = \\frac{1}{2}mv^2$ phụ thuộc khối lượng và tốc độ.',
+        mathFormulaLatex: '$W_t = mgh, \\quad W_đ = \\frac{1}{2}mv^2$',
+        requiredArchetypes: ['inclined-track', 'photogate-sensor', 'solid-sphere'],
+        suggestedActionVi: 'Kiểm tra bi ở điểm thả, 2 cổng đúng khấc A/B',
+        validationGuard: (instances, topology) =>
+          EXPERIMENT_WORKFLOWS['WF-04'].steps[0].validationGuard(instances, topology),
+      },
+      {
+        stepIndex: 2,
+        stepId: 'WF16-STEP-02',
+        titleVi: 'Bước 2: Thả bi và ghi Δt bằng cổng quang',
+        titleEn: 'Step 2: Release the ball and record Δt with the photogates',
+        instructionVi: 'Nhấn nút Thả bi trên máng; hai cổng tự ghi t_A, t_B và Δt.',
+        scientificConceptVi: 'Tốc độ trung bình giữa hai cổng $v = s/\\Delta t$ là số đo thật để tính động năng.',
+        mathFormulaLatex: '$v = \\frac{s}{\\Delta t}$',
+        requiredArchetypes: ['inclined-track', 'photogate-sensor'],
+        suggestedActionVi: 'Nhấn nút Thả bi trên máng',
+        validationGuard: (instances, topology) =>
+          EXPERIMENT_WORKFLOWS['WF-04'].steps[1].validationGuard(instances, topology),
+      },
+      {
+        stepIndex: 3,
+        stepId: 'WF16-STEP-03',
+        titleVi: 'Bước 3: Tính động năng và độ giảm thế năng',
+        titleEn: 'Step 3: Compute kinetic energy and potential-energy drop',
+        instructionVi: 'Từ Δt đo được, tính v trung bình, $W_đ = \\frac{1}{2}mv^2$ (m = 33 g) và $\\Delta W_t = mg\\Delta h$ từ điểm thả tới cổng B.',
+        scientificConceptVi: 'Bi lăn còn có động năng quay và v ở đây là tốc độ trung bình giữa hai cổng, nên $W_đ$ tịnh tiến nhỏ hơn $\\Delta W_t$ — chênh lệch không phải số đo sai.',
+        mathFormulaLatex: '$W_đ = \\frac{1}{2}mv^2, \\quad \\Delta W_t = mg\\Delta h$',
+        requiredArchetypes: ['inclined-track', 'solid-sphere'],
+        suggestedActionVi: 'Thả bi qua hai cổng rồi đọc Wđ và ΔWt',
+        validationGuard: (instances) => {
+          const track = instances.find((i) => i.assetId.includes('TRK') || i.assetId.includes('RAL'));
+          const breaks = track?.instanceState.photogateBreakTimeS;
+          const tA = breaks?.A; const tB = breaks?.B;
+          if (!track || tA == null || tB == null || !(Number(tB) > Number(tA))) {
+            return { isPassed: false, reasonVi: 'Chưa có Δt hợp lệ từ cổng quang — thả bi qua hai cổng trước', reasonKey: 'guard.wf16.s3a', reasonParams: {}, hintVi: 'Nhấn nút Thả bi trên máng' };
+          }
+          const gateA = findPhotogateOnTrack(instances, track, 'photogate-notch-A');
+          const gateB = findPhotogateOnTrack(instances, track, 'photogate-notch-B');
+          const spacingM = gateA && gateB ? measureGateSpacingM(gateA, gateB, track) : PHOTOGATE_NOTCH_B_X_M - PHOTOGATE_NOTCH_A_X_M;
+          const e = mechanicalEnergyFromPhotogate({ deltaTS: Number(tB) - Number(tA), spacingM, gravityMps2: getGravityMps2() });
+          if (!e) return { isPassed: false, reasonVi: 'Chưa có Δt hợp lệ từ cổng quang — thả bi qua hai cổng trước', reasonKey: 'guard.wf16.s3a', reasonParams: {}, hintVi: 'Nhấn nút Thả bi trên máng' };
+          const v = Number(e.velocityAvgMps.toFixed(2));
+          const wdMj = Number((e.kineticTranslationalJ * 1000).toFixed(1));
+          const wtMj = Number((e.potentialDropJ * 1000).toFixed(1));
+          const dhCm = Number((e.heightDropM * 100).toFixed(1));
+          return { isPassed: true, reasonVi: `v trung bình = ${formatViNumberTrimmed(v, 2)} m/s, Wđ = ½mv² = ${formatViNumberTrimmed(wdMj, 1)} mJ (m = 33 g); Δh thả→B = ${formatViNumberTrimmed(dhCm, 1)} cm, ΔWt = mgΔh = ${formatViNumberTrimmed(wtMj, 1)} mJ. Wđ nhỏ hơn ΔWt vì v là tốc độ trung bình giữa hai cổng và bi lăn còn động năng quay`, reasonKey: 'guard.wf16.s3b', reasonParams: { p0: v, p1: wdMj, p2: dhCm, p3: wtMj } };
+        },
+      },
+    ],
+  },
+
+  // =========================================================================
+  // WF-17: CƠ NĂNG (KHTN 9 Bài 3, đợt 2 27/12/2026)
+  // =========================================================================
+  'WF-17': {
+    workflowId: 'WF-17',
+    titleVi: 'Cơ năng và sự chuyển hóa thế năng thành động năng',
+    titleEn: 'Mechanical energy and conversion of potential to kinetic energy',
+    curriculumLessonVi: 'KHTN 9 · Bài 3: Cơ năng (neo KNTT CHƯA KIỂM CHỨNG sách in)',
+    subject: 'physics',
+    gradeLevel: 9,
+    descriptionVi: 'So sánh cơ năng của viên bi tại điểm thả (toàn thế năng) với động năng khi lăn xuống máng, đo bằng cổng quang.',
+    targetCompetenciesVi: ['Cơ năng W = Wđ + Wt', 'Chuyển hóa thế năng thành động năng', 'Cơ năng không tự tăng'],
+    steps: [
+      {
+        stepIndex: 1,
+        stepId: 'WF17-STEP-01',
+        titleVi: 'Bước 1: Bố trí máng nghiêng, 2 cổng quang và viên bi',
+        titleEn: 'Step 1: Set up the inclined track, 2 photogates and the ball',
+        instructionVi: 'Thiết bị đã bố trí sẵn: máng, cổng A/B đúng khấc, bi tại điểm thả (Wđ = 0, cơ năng toàn là thế năng).',
+        scientificConceptVi: 'Cơ năng $W = W_đ + W_t$; tại điểm thả bi đứng yên nên $W = W_t$.',
+        mathFormulaLatex: '$W = W_đ + W_t$',
+        requiredArchetypes: ['inclined-track', 'photogate-sensor', 'solid-sphere'],
+        suggestedActionVi: 'Kiểm tra bi ở điểm thả, 2 cổng đúng khấc A/B',
+        validationGuard: (instances, topology) =>
+          EXPERIMENT_WORKFLOWS['WF-04'].steps[0].validationGuard(instances, topology),
+      },
+      {
+        stepIndex: 2,
+        stepId: 'WF17-STEP-02',
+        titleVi: 'Bước 2: Thả bi và ghi Δt bằng cổng quang',
+        titleEn: 'Step 2: Release the ball and record Δt with the photogates',
+        instructionVi: 'Nhấn nút Thả bi; thế năng giảm dần, động năng tăng dần khi bi lăn xuống.',
+        scientificConceptVi: 'Chuyển hóa năng lượng: $W_t$ giảm, $W_đ$ tăng.',
+        mathFormulaLatex: '$W_t \\to W_đ$',
+        requiredArchetypes: ['inclined-track', 'photogate-sensor'],
+        suggestedActionVi: 'Nhấn nút Thả bi trên máng',
+        validationGuard: (instances, topology) =>
+          EXPERIMENT_WORKFLOWS['WF-04'].steps[1].validationGuard(instances, topology),
+      },
+      {
+        stepIndex: 3,
+        stepId: 'WF17-STEP-03',
+        titleVi: 'Bước 3: So sánh cơ năng trước và sau',
+        titleEn: 'Step 3: Compare mechanical energy before and after',
+        instructionVi: 'Đối chiếu cơ năng tại điểm thả với động năng (tịnh tiến + quay) theo v trung bình giữa hai cổng.',
+        scientificConceptVi: 'Cơ năng không tự tăng; phần chênh gồm động năng quay của bi lăn và việc v đo là tốc độ trung bình, chưa phải tốc độ tại cổng B. Ma sát thật ngoài đời còn làm cơ năng giảm thêm — mô hình máng này chưa đo ma sát.',
+        mathFormulaLatex: '$W_{sau} \\le W_{trước}$',
+        requiredArchetypes: ['inclined-track', 'solid-sphere'],
+        suggestedActionVi: 'Thả bi qua hai cổng rồi đọc so sánh cơ năng',
+        validationGuard: (instances) => {
+          const track = instances.find((i) => i.assetId.includes('TRK') || i.assetId.includes('RAL'));
+          const breaks = track?.instanceState.photogateBreakTimeS;
+          const tA = breaks?.A; const tB = breaks?.B;
+          if (!track || tA == null || tB == null || !(Number(tB) > Number(tA))) {
+            return { isPassed: false, reasonVi: 'Chưa có Δt hợp lệ từ cổng quang — thả bi qua hai cổng trước', reasonKey: 'guard.wf17.s3a', reasonParams: {}, hintVi: 'Nhấn nút Thả bi trên máng' };
+          }
+          const gateA = findPhotogateOnTrack(instances, track, 'photogate-notch-A');
+          const gateB = findPhotogateOnTrack(instances, track, 'photogate-notch-B');
+          const spacingM = gateA && gateB ? measureGateSpacingM(gateA, gateB, track) : PHOTOGATE_NOTCH_B_X_M - PHOTOGATE_NOTCH_A_X_M;
+          const e = mechanicalEnergyFromPhotogate({ deltaTS: Number(tB) - Number(tA), spacingM, gravityMps2: getGravityMps2() });
+          if (!e) return { isPassed: false, reasonVi: 'Chưa có Δt hợp lệ từ cổng quang — thả bi qua hai cổng trước', reasonKey: 'guard.wf17.s3a', reasonParams: {}, hintVi: 'Nhấn nút Thả bi trên máng' };
+          if (e.kineticTotalAvgJ > e.mechanicalAtReleaseJ * 1.02) {
+            return { isPassed: false, reasonVi: 'Động năng tính được lớn hơn cơ năng ban đầu — số đo Δt bất thường, thả lại', reasonKey: 'guard.wf17.s3c', reasonParams: {}, hintVi: 'Thả lại viên bi và kiểm tra hai cổng đúng khấc' };
+          }
+          const w0 = Number((e.mechanicalAtReleaseJ * 1000).toFixed(1));
+          const wd = Number((e.kineticTranslationalJ * 1000).toFixed(1));
+          const wq = Number((e.kineticRotationalJ * 1000).toFixed(1));
+          return { isPassed: true, reasonVi: `Cơ năng tại điểm thả W = Wt = ${formatViNumberTrimmed(w0, 1)} mJ; khi lăn xuống Wđ tịnh tiến = ${formatViNumberTrimmed(wd, 1)} mJ + động năng quay = ${formatViNumberTrimmed(wq, 1)} mJ (theo v trung bình giữa hai cổng). Thế năng đã chuyển hóa thành động năng, cơ năng không tự tăng`, reasonKey: 'guard.wf17.s3b', reasonParams: { p0: w0, p1: wd, p2: wq } };
+        },
+      },
+    ],
+  },
+
+  // =========================================================================
+  // WF-18: NĂNG LƯỢNG DÒNG ĐIỆN, CÔNG SUẤT ĐIỆN (KHTN 9 Bài 13)
+  // Tái dùng mạch đèn WF-05 đã reconcile; P = U·I từ U/I nhánh đèn.
+  // Chưa có định mức bóng trong catalog nên không chấm quá định mức.
+  // =========================================================================
+  'WF-18': {
+    workflowId: 'WF-18',
+    titleVi: 'Công suất điện và điện năng của bóng đèn',
+    titleEn: 'Electric power and electrical energy of a lamp',
+    curriculumLessonVi: 'KHTN 9 · Bài 13: Năng lượng của dòng điện, công suất điện (neo KNTT CHƯA KIỂM CHỨNG sách in)',
+    subject: 'physics',
+    gradeLevel: 9,
+    descriptionVi: 'Mắc mạch đèn có khóa K, ampe kế nối tiếp, vôn kế song song; tính công suất $P = UI$ và điện năng $A = Pt$.',
+    targetCompetenciesVi: ['Mắc ampe kế/vôn kế đúng cách', 'Tính P = UI từ số đo', 'Tính điện năng A = Pt và đổi ra kWh'],
+    steps: [
+      {
+        stepIndex: 1,
+        stepId: 'WF18-STEP-01',
+        titleVi: 'Bước 1: Mắc ampe kế nối tiếp, vôn kế song song với bóng đèn',
+        titleEn: 'Step 1: Connect ammeter in series, voltmeter in parallel with the lamp',
+        instructionVi: 'Thiết bị đã bố trí sẵn trên bàn. Nối dây: PSU(+) → khóa K → ampe kế → bóng đèn → PSU(−); vôn kế nối qua hai đầu bóng đèn. Khóa K để mở khi nối dây.',
+        scientificConceptVi: 'Công suất điện $P = UI$ cần U trên tải và I qua tải đo đúng vị trí.',
+        mathFormulaLatex: '$P = U \\cdot I$',
+        requiredArchetypes: ['optical-power-supply', 'switch-spst', 'digital-multimeter', 'incandescent-lamp-socket'],
+        suggestedActionVi: 'Nối dây mạch đèn, ampe kế nối tiếp, vôn kế song song bóng',
+        validationGuard: (instances, topology) => {
+          const a = EXPERIMENT_WORKFLOWS['WF-05'].steps[1].validationGuard(instances, topology);
+          if (!a.isPassed) return a;
+          return EXPERIMENT_WORKFLOWS['WF-05'].steps[2].validationGuard(instances, topology);
+        },
+      },
+      {
+        stepIndex: 2,
+        stepId: 'WF18-STEP-02',
+        titleVi: 'Bước 2: Đóng khóa K, bật nguồn, đọc U và I',
+        titleEn: 'Step 2: Close switch K, turn on supply, read U and I',
+        instructionVi: 'Đóng khóa K, bật nguồn PSU chọn nấc điện áp, bóng sáng, đọc U trên bóng và I qua bóng.',
+        scientificConceptVi: 'Đèn sáng mạnh/yếu theo công suất thật $P = UI$ của nó.',
+        mathFormulaLatex: '$U = IR_{bóng}$',
+        requiredArchetypes: ['switch-spst', 'incandescent-lamp-socket'],
+        suggestedActionVi: 'Đóng khóa K và bật nguồn PSU',
+        validationGuard: (instances, topology) =>
+          EXPERIMENT_WORKFLOWS['WF-05'].steps[3].validationGuard(instances, topology),
+      },
+      {
+        stepIndex: 3,
+        stepId: 'WF18-STEP-03',
+        titleVi: 'Bước 3: Tính công suất P và điện năng A',
+        titleEn: 'Step 3: Compute power P and electrical energy A',
+        instructionVi: 'Tính $P = UI$ của bóng, điện năng trong 60 giây $A = P \\cdot 60$ và điện năng trong 1 giờ đổi ra kWh.',
+        scientificConceptVi: 'Điện năng $A = Pt$; 1 kWh là điện năng của thiết bị 1 kW dùng trong 1 giờ.',
+        mathFormulaLatex: '$P = UI, \\quad A = Pt$',
+        requiredArchetypes: ['incandescent-lamp-socket', 'digital-multimeter'],
+        suggestedActionVi: 'Đọc P và A tính từ U, I của bóng đèn',
+        validationGuard: (instances, topology) => {
+          const closed = EXPERIMENT_WORKFLOWS['WF-05'].steps[3].validationGuard(instances, topology);
+          if (!closed.isPassed) return closed;
+          const lamp = instances.find((i) => i.assetId === 'OL3D-EQP-SOC-0001');
+          const u = lamp?.instanceState.branchVoltageV;
+          const i = lamp?.instanceState.branchCurrentA;
+          if (typeof u !== 'number' || typeof i !== 'number' || !(u > 0) || !(i > 0)) {
+            return { isPassed: false, reasonVi: 'Chưa có U, I của bóng đèn từ mạch — đóng khóa K, bật nguồn trước', reasonKey: 'guard.wf18.s3a', reasonParams: {}, hintVi: 'Đóng khóa K, bật nguồn PSU cho bóng sáng' };
+          }
+          const pW = u * i;
+          const a60J = pW * 60;
+          const kwh = pW / 1000;
+          const p0 = Number(u.toFixed(2)); const p1 = Number(i.toFixed(2));
+          const p2 = Number(pW.toFixed(2)); const p3 = Number(a60J.toFixed(0));
+          const p4 = Number(kwh.toFixed(4));
+          return { isPassed: true, reasonVi: `U bóng = ${formatViNumberTrimmed(p0, 2)} V, I = ${formatViNumberTrimmed(p1, 2)} A → P = UI = ${formatViNumberTrimmed(p2, 2)} W; điện năng trong 60 s A = Pt = ${formatViNumberTrimmed(p3, 0)} J; dùng liên tục 1 giờ tốn ${formatViNumberTrimmed(p4, 4)} kWh (R bóng 12 Ω là giả định mô phỏng, chưa có định mức bóng để chấm quá tải)`, reasonKey: 'guard.wf18.s3b', reasonParams: { p0, p1, p2, p3, p4 } };
+        },
+      },
+    ],
+  },
+
+  // =========================================================================
+  // WF-19: CẢM ỨNG ĐIỆN TỪ (KHTN 9 Bài 14, đợt 2 27/12/2026)
+  // Một nguồn ℰ = −N·kΦ·v qua lõi inductionCore; kΦ là giả định mô hình.
+  // =========================================================================
+  'WF-19': {
+    workflowId: 'WF-19',
+    titleVi: 'Hiện tượng cảm ứng điện từ với cuộn dây và nam châm',
+    titleEn: 'Electromagnetic induction with a coil and magnet',
+    curriculumLessonVi: 'KHTN 9 · Bài 14: Cảm ứng điện từ. Tạo dòng điện xoay chiều (neo KNTT CHƯA KIỂM CHỨNG sách in)',
+    subject: 'physics',
+    gradeLevel: 9,
+    descriptionVi: 'Cuộn dây 500 vòng có 2 LED ngược cực và điện kế: nam châm đứng yên không có dòng cảm ứng, đưa vào/rút ra nhanh LED sáng đổi màu theo chiều.',
+    targetCompetenciesVi: ['Điều kiện xuất hiện dòng điện cảm ứng', 'Chiều dòng cảm ứng đổi theo chiều biến thiên từ thông', 'ℰ tỉ lệ với tốc độ biến thiên từ thông'],
+    steps: [
+      {
+        stepIndex: 1,
+        stepId: 'WF19-STEP-01',
+        titleVi: 'Bước 1: Nam châm đứng yên — không có dòng cảm ứng',
+        titleEn: 'Step 1: Magnet stationary — no induced current',
+        instructionVi: 'Thiết bị đã bố trí sẵn: cuộn dây và điện kế trên bàn. Giữ nam châm đứng yên (vận tốc 0), quan sát hai LED tắt, kim điện kế ở 0.',
+        scientificConceptVi: 'Từ thông không biến thiên thì $\\mathcal{E} = -N\\Delta\\Phi/\\Delta t = 0$.',
+        mathFormulaLatex: '$\\Delta\\Phi = 0 \\implies \\mathcal{E} = 0$',
+        requiredArchetypes: ['induction-coil-led', 'galvanometer'],
+        suggestedActionVi: 'Giữ nam châm đứng yên, quan sát LED và điện kế',
+        validationGuard: (instances) => {
+          const coil = instances.find((i) => i.assetId === 'OL3D-EQP-COIL-0001');
+          const galv = instances.find((i) => i.assetId === 'OL3D-EQP-GLV-0001');
+          if (!coil || !galv) return { isPassed: false, reasonVi: 'Cần cuộn dây và điện kế trên bàn', reasonKey: 'guard.wf19.s1a', reasonParams: {}, hintVi: 'Đặt cuộn dây cảm ứng và điện kế lên bàn' };
+          const v = coil.instanceState.magnetSpeedCmS ?? 0;
+          if (Math.abs(v) > 5) return { isPassed: false, reasonVi: 'Nam châm đang chuyển động — đưa vận tốc về 0 để kiểm tra trường hợp đứng yên', reasonKey: 'guard.wf19.s1b', reasonParams: {}, hintVi: 'Kéo thanh trượt vận tốc nam châm về 0 hoặc bấm nút nam châm đứng yên' };
+          return { isPassed: true, reasonVi: 'Nam châm đứng yên: từ thông không biến thiên, ℰ = 0, hai LED tắt, không có dòng điện cảm ứng', reasonKey: 'guard.wf19.s1c', reasonParams: {} };
+        },
+      },
+      {
+        stepIndex: 2,
+        stepId: 'WF19-STEP-02',
+        titleVi: 'Bước 2: Đưa nam châm vào cuộn dây thật nhanh',
+        titleEn: 'Step 2: Push the magnet into the coil quickly',
+        instructionVi: 'Đưa nam châm vào lòng cuộn dây nhanh (vận tốc ít nhất 45 cm/s bằng thanh trượt hoặc nút đưa nam châm lại gần), quan sát LED đỏ sáng.',
+        scientificConceptVi: 'Từ thông tăng, suất điện động cảm ứng $\\mathcal{E} = -N\\Delta\\Phi/\\Delta t$ đủ lớn làm LED đỏ sáng.',
+        mathFormulaLatex: '$\\mathcal{E} = -N\\frac{\\Delta\\Phi}{\\Delta t}$',
+        requiredArchetypes: ['induction-coil-led'],
+        suggestedActionVi: 'Đưa nam châm vào cuộn dây thật nhanh',
+        validationGuard: (instances) => {
+          const coil = instances.find((i) => i.assetId === 'OL3D-EQP-COIL-0001');
+          if (!coil) return { isPassed: false, reasonVi: 'Cần cuộn dây và điện kế trên bàn', reasonKey: 'guard.wf19.s1a', reasonParams: {}, hintVi: 'Đặt cuộn dây cảm ứng và điện kế lên bàn' };
+          const v = coil.instanceState.magnetSpeedCmS ?? 0;
+          const r = inductionFromMagnetSpeedCmS(v);
+          if (v <= 5) return { isPassed: false, reasonVi: 'Nam châm chưa đưa vào — tăng vận tốc đưa vào thật nhanh', reasonKey: 'guard.wf19.s2a', reasonParams: {}, hintVi: 'Kéo thanh trượt vận tốc nam châm lên ít nhất 45 cm/s' };
+          if (r.led !== 'red') { const p0 = Number(Math.abs(r.emfV).toFixed(2)); return { isPassed: false, reasonVi: `Đưa vào còn chậm: |ℰ| = ${formatViNumberTrimmed(p0, 2)} V chưa đủ ngưỡng sáng LED 1,65 V — đưa nhanh hơn`, reasonKey: 'guard.wf19.s2b', reasonParams: { p0 }, hintVi: 'Tăng vận tốc đưa nam châm vào lên ít nhất 45 cm/s' }; }
+          const p0 = Number(v.toFixed(0)); const p1 = Number(Math.abs(r.emfV).toFixed(2));
+          return { isPassed: true, reasonVi: `Đưa nam châm vào với v = ${formatViNumberTrimmed(p0, 0)} cm/s: từ thông tăng, |ℰ| = ${formatViNumberTrimmed(p1, 2)} V, LED đỏ sáng (ℰ tính theo lõi mô hình N = 500 vòng, hệ số từ thông là giả định)`, reasonKey: 'guard.wf19.s2c', reasonParams: { p0, p1 } };
+        },
+      },
+      {
+        stepIndex: 3,
+        stepId: 'WF19-STEP-03',
+        titleVi: 'Bước 3: Rút nam châm ra thật nhanh — dòng đổi chiều',
+        titleEn: 'Step 3: Pull the magnet out quickly — current reverses',
+        instructionVi: 'Rút nam châm ra xa cuộn dây nhanh (vận tốc âm, độ lớn ít nhất 45 cm/s), quan sát LED xanh sáng thay LED đỏ.',
+        scientificConceptVi: 'Từ thông giảm, chiều dòng điện cảm ứng đổi ngược so với khi đưa vào.',
+        mathFormulaLatex: '$\\Delta\\Phi < 0 \\implies \\mathcal{E}$ đổi dấu',
+        requiredArchetypes: ['induction-coil-led'],
+        suggestedActionVi: 'Rút nam châm ra xa cuộn dây thật nhanh',
+        validationGuard: (instances) => {
+          const coil = instances.find((i) => i.assetId === 'OL3D-EQP-COIL-0001');
+          if (!coil) return { isPassed: false, reasonVi: 'Cần cuộn dây và điện kế trên bàn', reasonKey: 'guard.wf19.s1a', reasonParams: {}, hintVi: 'Đặt cuộn dây cảm ứng và điện kế lên bàn' };
+          const v = coil.instanceState.magnetSpeedCmS ?? 0;
+          const r = inductionFromMagnetSpeedCmS(v);
+          if (v >= -5) return { isPassed: false, reasonVi: 'Nam châm chưa rút ra — kéo vận tốc xuống âm thật nhanh', reasonKey: 'guard.wf19.s3a', reasonParams: {}, hintVi: 'Kéo thanh trượt vận tốc nam châm xuống ít nhất −45 cm/s' };
+          if (r.led !== 'green') { const p0 = Number(Math.abs(r.emfV).toFixed(2)); return { isPassed: false, reasonVi: `Rút ra còn chậm: |ℰ| = ${formatViNumberTrimmed(p0, 2)} V chưa đủ ngưỡng sáng LED 1,65 V — rút nhanh hơn`, reasonKey: 'guard.wf19.s3b', reasonParams: { p0 }, hintVi: 'Giảm vận tốc nam châm xuống ít nhất −45 cm/s' }; }
+          const p0 = Number(Math.abs(v).toFixed(0)); const p1 = Number(Math.abs(r.emfV).toFixed(2));
+          return { isPassed: true, reasonVi: `Rút nam châm ra với |v| = ${formatViNumberTrimmed(p0, 0)} cm/s: từ thông giảm, |ℰ| = ${formatViNumberTrimmed(p1, 2)} V, LED xanh sáng — dòng điện cảm ứng đã đổi chiều so với khi đưa vào`, reasonKey: 'guard.wf19.s3c', reasonParams: { p0, p1 } };
         },
       },
     ],

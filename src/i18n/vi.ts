@@ -714,6 +714,30 @@ export const STRINGS_VI = {
       s3e: `Đã chọn mẫu đo: {p0} — pH = {p1} (CHỌN BẰNG NÚT PRESET trong module máy đo pH, chưa phải nhúng đầu dò vào mẫu thật; muốn đo thật cần thêm cơ chế nhúng đầu dò vào ống mẫu)`,
       s3g: 'Chưa chuẩn bị đủ 3 ống mẫu (axit / nước cất / kiềm) — làm xong bước 1 trước',
     },
+    wf16: {
+      s3a: 'Chưa có Δt hợp lệ từ cổng quang — thả bi qua hai cổng trước',
+      s3b: `v trung bình = {p0} m/s, Wđ = ½mv² = {p1} mJ (m = 33 g); Δh thả→B = {p2} cm, ΔWt = mgΔh = {p3} mJ. Wđ nhỏ hơn ΔWt vì v là tốc độ trung bình giữa hai cổng và bi lăn còn động năng quay`,
+    },
+    wf17: {
+      s3a: 'Chưa có Δt hợp lệ từ cổng quang — thả bi qua hai cổng trước',
+      s3b: `Cơ năng tại điểm thả W = Wt = {p0} mJ; khi lăn xuống Wđ tịnh tiến = {p1} mJ + động năng quay = {p2} mJ (theo v trung bình giữa hai cổng). Thế năng đã chuyển hóa thành động năng, cơ năng không tự tăng`,
+      s3c: 'Động năng tính được lớn hơn cơ năng ban đầu — số đo Δt bất thường, thả lại',
+    },
+    wf18: {
+      s3a: 'Chưa có U, I của bóng đèn từ mạch — đóng khóa K, bật nguồn trước',
+      s3b: `U bóng = {p0} V, I = {p1} A → P = UI = {p2} W; điện năng trong 60 s A = Pt = {p3} J; dùng liên tục 1 giờ tốn {p4} kWh (R bóng 12 Ω là giả định mô phỏng, chưa có định mức bóng để chấm quá tải)`,
+    },
+    wf19: {
+      s1a: 'Cần cuộn dây và điện kế trên bàn',
+      s1b: 'Nam châm đang chuyển động — đưa vận tốc về 0 để kiểm tra trường hợp đứng yên',
+      s1c: 'Nam châm đứng yên: từ thông không biến thiên, ℰ = 0, hai LED tắt, không có dòng điện cảm ứng',
+      s2a: 'Nam châm chưa đưa vào — tăng vận tốc đưa vào thật nhanh',
+      s2b: `Đưa vào còn chậm: |ℰ| = {p0} V chưa đủ ngưỡng sáng LED 1,65 V — đưa nhanh hơn`,
+      s2c: `Đưa nam châm vào với v = {p0} cm/s: từ thông tăng, |ℰ| = {p1} V, LED đỏ sáng (ℰ tính theo lõi mô hình N = 500 vòng, hệ số từ thông là giả định)`,
+      s3a: 'Nam châm chưa rút ra — kéo vận tốc xuống âm thật nhanh',
+      s3b: `Rút ra còn chậm: |ℰ| = {p0} V chưa đủ ngưỡng sáng LED 1,65 V — rút nhanh hơn`,
+      s3c: `Rút nam châm ra với |v| = {p0} cm/s: từ thông giảm, |ℰ| = {p1} V, LED xanh sáng — dòng điện cảm ứng đã đổi chiều so với khi đưa vào`,
+    },
   },
   solver: {
     // Vòng 14 (1f): solver.resistive.* + solver.multi.* đã XOÁ cùng 2 solver

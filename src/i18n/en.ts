@@ -708,6 +708,30 @@ export const STRINGS_EN = {
       s3e: 'Sample selected: {p0} — pH = {p1} (CHOSEN WITH THE PRESET BUTTONS in the pH meter module, not by dipping the probe into a real sample; true measurement needs a probe-dipping mechanism)',
       s3g: 'The 3 sample tubes (acid / distilled water / alkali) are not ready yet — finish step 1 first',
     },
+    wf16: {
+      s3a: 'No valid photogate Δt yet — release the ball through both gates first',
+      s3b: `average v = {p0} m/s, KE = ½mv² = {p1} mJ (m = 33 g); Δh release→B = {p2} cm, ΔPE = mgΔh = {p3} mJ. KE is smaller than ΔPE because v is the average speed between the gates and the rolling ball also has rotational kinetic energy`,
+    },
+    wf17: {
+      s3a: 'No valid photogate Δt yet — release the ball through both gates first',
+      s3b: `Mechanical energy at release W = PE = {p0} mJ; rolling down, translational KE = {p1} mJ + rotational KE = {p2} mJ (from the average speed between the gates). Potential energy has converted to kinetic energy; mechanical energy does not increase by itself`,
+      s3c: 'Computed kinetic energy exceeds the initial mechanical energy — abnormal Δt, release again',
+    },
+    wf18: {
+      s3a: 'No lamp U, I from the circuit yet — close switch K and turn on the supply first',
+      s3b: `Lamp U = {p0} V, I = {p1} A → P = UI = {p2} W; energy in 60 s A = Pt = {p3} J; one hour of continuous use costs {p4} kWh (lamp R 12 Ω is a simulation assumption; no lamp rating yet to grade overload)`,
+    },
+    wf19: {
+      s1a: 'Coil and galvanometer needed on the bench',
+      s1b: 'Magnet is moving — bring its speed back to 0 to check the stationary case',
+      s1c: 'Magnet stationary: flux does not change, ℰ = 0, both LEDs off, no induced current',
+      s2a: 'Magnet not pushed in yet — increase the inward speed quickly',
+      s2b: `Pushed in too slowly: |ℰ| = {p0} V below the 1.65 V LED threshold — push faster`,
+      s2c: `Magnet pushed in at v = {p0} cm/s: flux increases, |ℰ| = {p1} V, red LED on (ℰ from the model core N = 500 turns, flux coefficient is an assumption)`,
+      s3a: 'Magnet not pulled out yet — drag the speed negative quickly',
+      s3b: `Pulled out too slowly: |ℰ| = {p0} V below the 1.65 V LED threshold — pull faster`,
+      s3c: `Magnet pulled out at |v| = {p0} cm/s: flux decreases, |ℰ| = {p1} V, green LED on — the induced current has reversed compared with pushing in`,
+    },
   },
   solver: {
     // Vòng 14 (1f): solver.resistive.* + solver.multi.* deleted with the two

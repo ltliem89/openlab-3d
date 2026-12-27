@@ -25,11 +25,12 @@ function assert(condition: boolean, msg: string) {
 }
 
 // 1. Verify 15 Workflows Exist
-console.log('--- 1. Testing Workflow Definitions (WF-01 .. WF-15) ---');
+console.log('--- 1. Testing Workflow Definitions (WF-01 .. WF-19) ---');
 const expectedWorkflows = [
   'WF-01', 'WF-02', 'WF-03', 'WF-04', 'WF-05',
   'WF-06', 'WF-07', 'WF-08', 'WF-09', 'WF-10',
-  'WF-11', 'WF-12', 'WF-13', 'WF-14', 'WF-15'
+  'WF-11', 'WF-12', 'WF-13', 'WF-14', 'WF-15',
+  'WF-16', 'WF-17', 'WF-18', 'WF-19'
 ];
 
 // Một công thức hợp lệ: đúng 1 đoạn LaTeX $...$ (không rỗng, có dấu $ đóng)
@@ -45,7 +46,7 @@ function isLatexFormatted(f: string): boolean {
   return !f.slice(close + 1).includes('$');
 }
 
-assert(Object.keys(EXPERIMENT_WORKFLOWS).length === 15, `Found exactly 15 workflows (got ${Object.keys(EXPERIMENT_WORKFLOWS).length})`);
+assert(Object.keys(EXPERIMENT_WORKFLOWS).length === 19, `Found exactly 19 workflows (got ${Object.keys(EXPERIMENT_WORKFLOWS).length})`);
 
 for (const wfId of expectedWorkflows) {
   const wf = EXPERIMENT_WORKFLOWS[wfId];

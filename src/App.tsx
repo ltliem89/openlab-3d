@@ -29,7 +29,7 @@ import {
 import type { ExplorerTabId } from './components/panels/AssetExplorerPanel';
 import { SceneHierarchyPanel } from './components/panels/SceneHierarchyPanel';
 // Vòng 9 (2a): App đọc ngôn ngữ hiện tại để hiển thị dữ liệu song ngữ.
-import { useLanguage, translate } from './i18n/LanguageContext'; import { lessonPickerEnabled } from './lessons/lessonTypes'; // Đợt 1 KHTN9: cờ rollback ẩn cả nút Chọn bài (nợ P2 đợt 0).
+import { useLanguage, translate } from './i18n/LanguageContext'; import { lessonPickerEnabled, type LessonSpec } from './lessons/lessonTypes'; // Đợt 1 KHTN9: cờ rollback ẩn cả nút Chọn bài (nợ P2 đợt 0).
 // Vòng 6 (D): 3 panel lớn chỉ tải khi hiển thị, giảm tiếp chunk chính.
 const AssetExplorerPanel = lazy(() =>
   import('./components/panels/AssetExplorerPanel').then((m) => ({
@@ -1388,6 +1388,7 @@ export default function App() {
       assetId: string,
       customPosM?: [number, number, number],
       directAssetOverride?: AssetDefinition,
+      options?: { silent?: boolean },
     ) => {
       const asset =
         directAssetOverride ??
@@ -1456,7 +1457,7 @@ export default function App() {
         const newInstance: SceneInstance = {
           instanceId: `inst-${asset.slug.slice(0, 10)}-${Date.now()
             .toString(36)
-            .slice(-4)}`,
+            .slice(-4)}-${existingCount}-${Math.random().toString(36).slice(2, 6)}`,
           assetId: asset.assetId,
           assetVersion: asset.assetVersion || '1.0.0',
           customLabel:
@@ -1547,7 +1548,7 @@ export default function App() {
         asset.materialCategory === 'borosilicate-glass' ? 'glass-clink' : 'wood-place',
         { intensity: 0.9 },
       );
-      notify(`Đã đặt "${asset.name.vi}" vào bàn gỗ thí nghiệm.`, 'success');
+      if (!options?.silent) notify(`Đã đặt "${asset.name.vi}" vào bàn gỗ thí nghiệm.`, 'success');
     },
     [assetsMap, notify],
   );
@@ -1564,6 +1565,91 @@ export default function App() {
       notify(`Đã thêm ${assetIds.length} thiết bị vào bàn thí nghiệm.`, 'success');
     },
     [handleAddAssetToScene, notify],
+  );
+
+
+  // Đợt 2 KHTN 9 (user chốt 27/12 21:23): chọn bài là bàn có sẵn đúng
+  // thiết bị của bài, bố trí sẵn vị trí, học sinh chỉ kéo thả/thao tác.
+  // Thay toàn bộ thiết bị trên bàn (modal đã xác nhận nếu bàn đang có
+  // đồ), giữ nguyên khu trưng bày, xóa dây nối của bộ cũ. Thiết bị
+  // trên kệ được lấy xuống đúng vị trí bố trí qua handleAddAssetToScene.
+  const handleLoadLessonBench = useCallback(
+    (spec: LessonSpec) => {
+      const missing = spec.benchLayout.filter(
+        (item) => !assetsMap.has(item.assetId)
+          && !htmlEquipmentModuleRegistry.getModule(item.assetId),
+      );
+      if (missing.length > 0) {
+        notify('Danh mục thiết bị chưa nạp xong — chờ một chút rồi chọn lại bài.', 'info');
+        return;
+      }
+      setScene((prev) => ({
+        ...prev,
+        sceneRevision: prev.sceneRevision + 1,
+        updatedAt: new Date().toISOString(),
+        instances: prev.instances.filter(
+          (inst) => inst.instanceState.attachmentSlot === 'shelf',
+        ),
+        circuitWires: [],
+      }));
+      setSelectedInstanceId(null);
+      spec.benchLayout.forEach((item) => {
+        handleAddAssetToScene(
+          item.assetId,
+          [item.positionM[0], 0, item.positionM[1]],
+          undefined,
+          { silent: true },
+        );
+      });
+      // Gắn thiết bị vào slot bố trí sẵn (cổng quang vào khấc máng):
+      // resolve theo assetId trên bàn sau khi đã đặt đủ bộ.
+      const attaches = spec.benchLayout.filter((item) => item.attach);
+      if (attaches.length > 0) {
+        setScene((prev) => ({
+          ...prev,
+          sceneRevision: prev.sceneRevision + 1,
+          instances: prev.instances.map((inst) => {
+            const item = attaches.find(
+              (a) => a.assetId === inst.assetId
+                && inst.instanceState.attachmentSlot !== 'shelf',
+            );
+            if (!item?.attach) return inst;
+            const target = prev.instances.find(
+              (t) => t.assetId === item.attach!.toAssetId
+                && t.instanceState.attachmentSlot !== 'shelf',
+            );
+            if (!target) return inst;
+            return {
+              ...inst,
+              transform: {
+                ...inst.transform,
+                positionM: [
+                  target.transform.positionM[0]
+                    + (item.positionM[0]
+                      - (spec.benchLayout.find(
+                        (b) => b.assetId === item.attach!.toAssetId,
+                      )?.positionM[0] ?? item.positionM[0])),
+                  inst.transform.positionM[1],
+                  target.transform.positionM[2],
+                ],
+              },
+              instanceState: {
+                ...inst.instanceState,
+                attachedToInstanceId: target.instanceId,
+                attachmentSlot: item.attach.slot as typeof inst.instanceState.attachmentSlot,
+              },
+            };
+          }),
+        }));
+      }
+      window.dispatchEvent(
+        new CustomEvent('openlab:start-workflow', {
+          detail: { workflowId: spec.workflowRef },
+        }),
+      );
+      setShowLessonPicker(false);
+    },
+    [assetsMap, handleAddAssetToScene, notify],
   );
 
   // Place all missing required equipment for the active experiment
@@ -2648,8 +2734,13 @@ export default function App() {
         }
 
         // 7. Electromagnetic Induction & Galvanometer (P05):
+        // Đợt 2 KHTN 9: lệch kim/LED suy từ magnetSpeedCmS (một nguồn
+        // với guard WF-19 + profile), thanh trượt hay nút HUD đều đúng.
         if (arch === 'induction-coil-led') {
-          const defl = inst.instanceState.galvanometerDeflection ?? 0.0;
+          const speedCmS = inst.instanceState.magnetSpeedCmS;
+          const defl = typeof speedCmS === 'number'
+            ? Math.max(-0.9, Math.min(0.9, (speedCmS / 50) * 0.9))
+            : inst.instanceState.galvanometerDeflection ?? 0.0;
           return {
             ...inst,
             instanceState: {
@@ -6411,6 +6502,9 @@ export default function App() {
                 instanceState: {
                   ...item.instanceState,
                   galvanometerDeflection: defl,
+                  ...(itemArch === 'induction-coil-led'
+                    ? { magnetSpeedCmS: defl > 0 ? 45 : defl < 0 ? -45 : 0 }
+                    : {}),
                 },
               };
             }
@@ -8361,12 +8455,11 @@ export default function App() {
           <LessonPickerModal
             isOpen={showLessonPicker}
             onClose={() => setShowLessonPicker(false)}
-            onSelectWorkflow={(workflowId) => {
-              window.dispatchEvent(
-                new CustomEvent('openlab:start-workflow', { detail: { workflowId } }),
-              );
-              setShowLessonPicker(false);
-            }}
+            benchHasEquipment={scene.instances.some(
+              (inst) => inst.visible
+                && inst.instanceState.attachmentSlot !== 'shelf',
+            )}
+            onSelectLesson={handleLoadLessonBench}
           />
         </Suspense>
       )}

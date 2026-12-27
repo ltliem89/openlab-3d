@@ -1,5 +1,6 @@
 import { DeviceControlProfile } from './DeviceControlProfile';
 import { SEPARATORY_FUNNEL_LAYERS_ML } from '../domain/valveTransition';
+import { inductionFromMagnetSpeedCmS } from '../domain/inductionCore';
 
 /**
  * BỘ ĐẶC TẢ ĐIỀU KHIỂN CHI TIẾT 36 THIẾT BỊ OPENLAB 3D (ĐẦY ĐỦ 100%)
@@ -2137,15 +2138,19 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
       { key: 'activeLed', labelVi: 'Đèn phát sáng', unit: '' },
     ],
     safetyRules: ['Dòng điện cảm ứng chỉ sinh ra trong thời gian từ thông đang biến thiên.'],
-    testCases: [{ id: 'TC-COIL-01', name: 'Faraday test', expected: 'v > 0 -> LED Đỏ sáng, v = 0 -> Tắt' }],
+    testCases: [{ id: 'TC-COIL-01', name: 'Faraday test', expected: 'v ≥ 45 cm/s -> LED Đỏ sáng, v ≤ −45 cm/s -> LED Xanh, v = 0 -> Tắt' }],
+    // Đợt 2 KHTN 9: một nguồn ℰ = −N·kΦ·v qua inductionCore (trước
+    // đây profile tự tính 12,5·v mV, lệch solver Faraday −4·v V).
     evaluateOutputs: (state) => {
       const v = state.magnetSpeedCmS ?? 0;
-      const emf = Number((v * 12.5).toFixed(1));
-      let led = 'Không sáng (Từ thông không biến thiên)';
-      if (v > 5) led = '🔴 LED Đỏ phát sáng (Cực Bắc đi vào lòng cuộn dây)';
-      else if (v < -5) led = '🟢 LED Xanh phát sáng (Cực Bắc rút ra xa cuộn dây)';
+      const r = inductionFromMagnetSpeedCmS(v);
+      const led = r.led === 'red'
+        ? '🔴 LED Đỏ phát sáng (Cực Bắc đi vào lòng cuộn dây)'
+        : r.led === 'green'
+          ? '🟢 LED Xanh phát sáng (Cực Bắc rút ra xa cuộn dây)'
+          : 'Không sáng (ℰ chưa đủ ngưỡng LED hoặc từ thông không biến thiên)';
       return {
-        inducedVoltageMv: emf,
+        inducedVoltageMv: Number((r.emfV * 1000).toFixed(1)),
         activeLed: led,
       };
     },
