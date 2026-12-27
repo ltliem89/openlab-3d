@@ -116,7 +116,7 @@ export function GuideNextActionCard({
         role="status"
         aria-label={t('guide.doneStepPill', doneStep)}
       >
-        <span className="text-xs text-emerald-300 font-bold leading-snug truncate">
+        <span className="text-xs text-emerald-300 font-bold leading-snug whitespace-normal break-words">
           {t('guide.doneStepPill', doneStep)}
         </span>
         <span className="text-[10px] text-slate-400 shrink-0">▾</span>
@@ -140,7 +140,7 @@ export function GuideNextActionCard({
         role="status"
       >
         <span
-          className={`text-xs font-bold leading-snug truncate ${
+          className={`text-xs font-bold leading-snug whitespace-normal break-words ${
             action.isCompleted ? 'text-emerald-300' : 'text-cyan-200'
           }`}
         >
@@ -228,9 +228,6 @@ export function GuideNextActionCard({
       </div>
       <div className="text-xs text-slate-300 leading-snug mt-0.5">
         <RichMathText text={instruction} />
-      </div>
-      <div className="text-[11px] text-slate-400 leading-snug mt-1.5 border-t border-white/10 pt-1.5">
-        {t('guide.keysHelp')}
       </div>
       {hintText ? (
         <div className="text-xs text-amber-300 leading-snug mt-1.5 border-t border-white/15 pt-1.5">

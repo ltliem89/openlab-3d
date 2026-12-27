@@ -22,10 +22,18 @@ export interface LessonPickerModalProps {
 export const LessonPickerModal: React.FC<LessonPickerModalProps> = ({ isOpen, onClose, benchHasEquipment, onSelectLesson }) => {
   const [grade, setGrade] = useState<number>(9);
   const [topicId, setTopicId] = useState<string>('all');
+  // Đợt 3A tương tác dễ: mặc định chỉ bài làm được ngay + tìm kiếm;
+  // nhãn kỹ thuật/neo sách nằm trong thông tin giáo viên.
+  const [onlyRunnable, setOnlyRunnable] = useState(true);
+  const [query, setQuery] = useState('');
   const [pending, setPending] = useState<{ lessonId: string; titleVi: string } | null>(null);
   const lessons = useMemo(
-    () => KHTN9_LESSON_INDEX.filter((l) => l.grade === grade && (topicId === 'all' || l.topicId === topicId)),
-    [grade, topicId],
+    () => KHTN9_LESSON_INDEX.filter((l) =>
+      l.grade === grade
+      && (topicId === 'all' || l.topicId === topicId)
+      && (!onlyRunnable || Boolean(l.workflowRef))
+      && (query.trim() === '' || `bài ${l.lessonNo} ${l.titleVi}`.toLowerCase().includes(query.trim().toLowerCase()))),
+    [grade, topicId, onlyRunnable, query],
   );
   if (!isOpen || !lessonPickerEnabled()) return null;
 
@@ -54,13 +62,15 @@ export const LessonPickerModal: React.FC<LessonPickerModalProps> = ({ isOpen, on
           <button type="button" onClick={onClose} aria-label="Đóng"
             className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer"><X className="w-5 h-5" /></button>
         </div>
-        <div className="px-5 py-3 flex gap-2 flex-wrap">
-          {[9].map((g) => (
-            <button key={g} type="button" onClick={() => setGrade(g)}
-              className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer ${grade === g ? 'bg-sky-500' : 'bg-white/10'}`}>
-              KHTN {g}
-            </button>
-          ))}
+        <div className="px-5 py-3 flex gap-2 flex-wrap items-center">
+          <input value={query} onChange={(e) => setQuery(e.target.value)}
+            placeholder="Tìm bài…" aria-label="Tìm bài"
+            className="px-3 py-1.5 rounded-lg bg-white/10 text-white placeholder:text-white/50 outline-none" />
+          <button type="button" onClick={() => setOnlyRunnable((v) => !v)}
+            className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer ${onlyRunnable ? 'bg-emerald-500' : 'bg-white/10'}`}>
+            Bài làm được ngay
+          </button>
+          <span className="text-sm text-white/70">KHTN {grade}</span>
           <button type="button" onClick={() => setTopicId('all')}
             className={`px-3 py-1.5 rounded-lg cursor-pointer ${topicId === 'all' ? 'bg-sky-500' : 'bg-white/10'}`}>Mọi chủ đề</button>
           {KHTN9_TOPICS.map((t) => (
@@ -70,7 +80,7 @@ export const LessonPickerModal: React.FC<LessonPickerModalProps> = ({ isOpen, on
         </div>
         {pending && (
           <div className="mx-5 mb-3 px-4 py-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-sm flex flex-wrap items-center gap-2">
-            <span className="flex-1">Bàn đang có thiết bị. Chọn “{pending.titleVi}” sẽ thay bằng bộ thiết bị bố trí sẵn của bài này (khu trưng bày giữ nguyên).</span>
+            <span className="flex-1">Thay thiết bị trên bàn bằng bộ của bài “{pending.titleVi}”?</span>
             <button type="button" onClick={() => void pick(pending.lessonId, pending.titleVi)}
               className="px-3 py-1.5 rounded-lg bg-amber-500 font-bold cursor-pointer">Thay bộ thiết bị</button>
             <button type="button" onClick={() => setPending(null)}
@@ -83,15 +93,20 @@ export const LessonPickerModal: React.FC<LessonPickerModalProps> = ({ isOpen, on
             const readinessVi = l.readiness === 'ready-now' ? 'Mô phỏng được ngay'
               : l.readiness === 'needs-equipment' ? 'Cần thêm thiết bị' : 'Lý thuyết/mô hình';
             return (
-            <button key={l.lessonId} type="button" disabled={!runnable}
-              onClick={() => void pick(l.lessonId, l.titleVi)}
-              className={`text-left px-4 py-3 rounded-xl border border-white/10 ${runnable ? 'bg-white/5 hover:bg-white/10 cursor-pointer' : 'bg-white/[0.02] opacity-60 cursor-not-allowed'}`}>
-              <div className="font-bold">Bài {l.lessonNo}. {l.titleVi}</div>
-              <div className="text-xs text-white/60">
-                {readinessVi}{runnable ? ' · thiết bị bố trí sẵn trên bàn' : ' · chưa chạy được'} · {l.anchorNoteVi} · {l.status === 'draft' ? 'bản nháp' : 'chờ giáo viên duyệt'}
-                {l.noteVi ? ` · ${l.noteVi}` : ''}
-              </div>
-            </button>
+            <div key={l.lessonId} className="rounded-xl border border-white/10 bg-white/5 px-4 py-3">
+              <button type="button" disabled={!runnable}
+                onClick={() => void pick(l.lessonId, l.titleVi)}
+                className={`text-left w-full ${runnable ? 'cursor-pointer' : 'cursor-not-allowed'}`}>
+                <div className="font-bold">Bài {l.lessonNo}. {l.titleVi}</div>
+                <div className={`text-[13px] ${runnable ? 'text-emerald-300' : 'text-white/60'}`}>
+                  {runnable ? 'Làm thí nghiệm ngay · thiết bị bố trí sẵn' : 'Sắp có'}
+                </div>
+              </button>
+              <details className="mt-1 text-xs text-white/50">
+                <summary className="cursor-pointer">Thông tin giáo viên</summary>
+                <div>{readinessVi} · {l.anchorNoteVi} · {l.status === 'draft' ? 'bản nháp' : 'chờ giáo viên duyệt'}{l.noteVi ? ` · ${l.noteVi}` : ''}</div>
+              </details>
+            </div>
             );
           })}
           {lessons.length === 0 && <div className="text-white/60 text-sm">Chưa có bài mẫu cho lựa chọn này.</div>}

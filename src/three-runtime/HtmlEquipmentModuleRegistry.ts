@@ -147,12 +147,22 @@ function inferProceduralArchetypeFromIdOrSlug(
 
   return 'digital-multimeter';
 }
-import {
-  MULTI_SOURCE_EQUIPMENT_DOSSIERS,
-  EQUIPMENT_FUNCTIONAL_AND_ENV_AUDITS,
+// Đợt 3A máy yếu: dossier nạp lười — chỉ import type tĩnh, dữ liệu
+// dynamic-import khi thật sự ghi hồ sơ module (không preload ban đầu).
+import type {
   MultiSourceEquipmentDossier,
   FunctionalEnvironmentalAuditSpec,
 } from '../data/multiSourceEquipmentDossier';
+function writeDossierLazy(assetId: string, dossier: MultiSourceEquipmentDossier): void {
+  void import('../data/multiSourceEquipmentDossier').then((m) => {
+    m.MULTI_SOURCE_EQUIPMENT_DOSSIERS[assetId] = { ...dossier, assetId };
+  }).catch(() => {});
+}
+function writeAuditLazy(assetId: string, audit: FunctionalEnvironmentalAuditSpec): void {
+  void import('../data/multiSourceEquipmentDossier').then((m) => {
+    m.EQUIPMENT_FUNCTIONAL_AND_ENV_AUDITS[assetId] = { ...audit, assetId };
+  }).catch(() => {});
+}
 
 import {
   localDiskLibraryEngine,
@@ -1160,18 +1170,8 @@ class HtmlEquipmentModuleRegistryImpl {
       }
       this.modules.set(entry.assetId, finalPkg);
       this.productOverrides.set(entry.assetId, mergedAsset);
-      if (finalPkg.dossier) {
-        MULTI_SOURCE_EQUIPMENT_DOSSIERS[entry.assetId] = {
-          ...finalPkg.dossier,
-          assetId: entry.assetId,
-        };
-      }
-      if (finalPkg.audit360) {
-        EQUIPMENT_FUNCTIONAL_AND_ENV_AUDITS[entry.assetId] = {
-          ...finalPkg.audit360,
-          assetId: entry.assetId,
-        };
-      }
+      if (finalPkg.dossier) writeDossierLazy(entry.assetId, finalPkg.dossier);
+      if (finalPkg.audit360) writeAuditLazy(entry.assetId, finalPkg.audit360);
       return true;
     } else if (entry.assetSnapshot) {
       this.productOverrides.set(entry.assetId, entry.assetSnapshot);
@@ -1470,18 +1470,8 @@ class HtmlEquipmentModuleRegistryImpl {
     this.modules.set(finalAssetId, finalPkg);
     this.productOverrides.set(finalAssetId, finalPkg.asset);
 
-    if (finalPkg.dossier) {
-      MULTI_SOURCE_EQUIPMENT_DOSSIERS[finalAssetId] = {
-        ...finalPkg.dossier,
-        assetId: finalAssetId,
-      };
-    }
-    if (finalPkg.audit360) {
-      EQUIPMENT_FUNCTIONAL_AND_ENV_AUDITS[finalAssetId] = {
-        ...finalPkg.audit360,
-        assetId: finalAssetId,
-      };
-    }
+    if (finalPkg.dossier) writeDossierLazy(finalAssetId, finalPkg.dossier);
+    if (finalPkg.audit360) writeAuditLazy(finalAssetId, finalPkg.audit360);
 
     // Tự động lưu vào Thư viện ổ cứng kiểu Arduino (C:\Users\ltlie\Documents\libraries3DLab)
     if (!options?.skipDiskSave) {

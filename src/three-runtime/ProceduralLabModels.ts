@@ -2441,7 +2441,16 @@ function buildOpticalRiderSaddle(
 
 
 
-function createGlassMaterial(isSoftwareGl: boolean): THREE.MeshPhysicalMaterial {
+function createGlassMaterial(isSoftwareGl: boolean): THREE.Material {
+  // Đợt 3A máy yếu: nấc thấp/software GL dùng standard một mặt, bỏ
+  // clearcoat physical DoubleSide (nhóm đắt nhất theo pixel).
+  if (isSoftwareGl) {
+    return new THREE.MeshStandardMaterial({
+      color: 0xf0f9ff, roughness: 0.15, metalness: 0.02,
+      transparent: true, opacity: 0.26, depthWrite: false,
+      side: THREE.FrontSide,
+    });
+  }
   // PBR Borosilicate Glass (Thủy tinh phòng thí nghiệm Borosilicate 3.3 chuẩn quang học)
   // Sử dụng Alpha-blending vật lý PBR (opacity = 0.26) thay vì transmission đơn tầng để:
   // 1. Tuyệt đối KHÔNG xóa mờ hay che lấp chất lỏng (nước) nằm bên trong lòng bình.

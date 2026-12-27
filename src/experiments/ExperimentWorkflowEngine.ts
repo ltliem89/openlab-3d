@@ -374,8 +374,12 @@ export class ExperimentWorkflowEngine {
     const evalResult = this.evaluateCurrentStep(instances, topology);
     let stepAdvanced = false;
 
+    // Đợt 3A: bước 1 "Bố trí…" khi thiết bị đã bố trí sẵn và guard đạt
+    // thì qua ngay, học sinh vào thẳng bước hành động.
+    const stepNow = this.getCurrentStep();
+    const isPresetSetupStep = stepNow?.stepIndex === 1 && /bố trí/i.test(stepNow.titleVi);
     // Nếu bước thí nghiệm đạt yêu cầu và giữ ổn định >= 0.8 giây, tự động tiến bước
-    if (evalResult.isPassed && this._stepDwellTimeSeconds >= 0.8) {
+    if (evalResult.isPassed && (isPresetSetupStep || this._stepDwellTimeSeconds >= 0.8)) {
       const adv = this.advanceStep(instances, topology);
       stepAdvanced = adv.success;
     }

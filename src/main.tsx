@@ -1,7 +1,7 @@
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
-import 'katex/dist/katex.min.css';
+// Đợt 3A: CSS KaTeX nạp lười cùng KaTeX trong MathFormula.
 import { LanguageProvider } from './i18n/LanguageContext.tsx';
 
 // Vòng 7 (D): nối shim SCORM RTE — chỉ kích hoạt khi chạy trong LMS thật

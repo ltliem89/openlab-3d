@@ -36,6 +36,11 @@ import { registerPhotogateBuilders } from './photogateModels';
 registerPhotogateBuilders();
 import { htmlEquipmentModuleRegistry } from './HtmlEquipmentModuleRegistry';
 import { updateHandPerfStats, updatePerfRenderStats } from './perfStats';
+import {
+  readRenderQualityMode, initialTier, settingsFor, decideTier, p95 as frameP95,
+  type RenderQualityTier,
+} from './renderQuality';
+import { nextWireInstruction } from '../components/panels/guideWireInstruction';
 // Iron Man 21/12 (Ngày 1): mẫu trễ panel→vật cho log baseline (p95).
 import { recordHandBaselineLatency } from '../hand-tracking/handBaseline';
 // Iron Man Ngày 2 (21/12): dự đoán bù trễ CHỈ cho điểm hiển thị tay ảo
@@ -2710,6 +2715,9 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
   const axesHelperRef = useRef<THREE.AxesHelper | null>(null);
   const selectionBoxHelperRef = useRef<THREE.BoxHelper | null>(null);
   const selectionRingRef = useRef<THREE.Mesh | null>(null);
+  // Đợt 3A: vòng nổi một thiết bị đích của bước hiện tại.
+  const guideTargetRingRef = useRef<THREE.Mesh | null>(null);
+  const guideTargetInstanceIdRef = useRef<string | null>(null);
   // GĐ1 (Iron Man §2.9): tầng trực quan tay — ref chỉ đọc/ghi ngoài React.
   // handCursorRef: vị trí tay đã lọc mới nhất từ panel (mỗi khung hình);
   // handHeldRef: instanceId vật đang cầm bằng tay (App báo qua event).
@@ -5012,7 +5020,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
     })();
 
-    openLabAssetLoader.setSoftwareGlMode(isSoftwareGl);
+    const qualityMode = readRenderQualityMode();
+    let qualityTier: RenderQualityTier = initialTier(qualityMode, isSoftwareGl);
+    let qualitySettings = settingsFor(qualityMode, qualityTier);
+    openLabAssetLoader.setSoftwareGlMode(isSoftwareGl || qualitySettings.glassLow);
 
     const width = mount.clientWidth || 880;
     const height = mount.clientHeight || 590;
@@ -5025,13 +5036,15 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, qualitySettings.pixelRatioCap));
     renderer.setSize(width, height, false);
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
-    renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled = !isSoftwareGl && qualitySettings.shadowsEnabled;
+    renderer.shadowMap.type = qualityTier === 'low' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    // Đợt 3A: bóng chỉ vẽ lại khi cảnh đổi (xem shadow signature dưới).
+    renderer.shadowMap.autoUpdate = qualityMode === 'off';
 
     mount.innerHTML = '';
     mount.appendChild(renderer.domElement);
@@ -5071,8 +5084,8 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     keyLight.name = 'env_key_light';
     keyLight.position.set(-0.75, BENCH_SURFACE_Y + 1.55, 0.85);
     keyLight.castShadow = !isSoftwareGl;
-    keyLight.shadow.mapSize.width = 2048;
-    keyLight.shadow.mapSize.height = 2048;
+    keyLight.shadow.mapSize.width = qualitySettings.shadowMapSize;
+    keyLight.shadow.mapSize.height = qualitySettings.shadowMapSize;
     keyLight.shadow.camera.near = 0.2;
     keyLight.shadow.camera.far = 6.0;
     const d = 1.35;
@@ -5142,6 +5155,19 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     selectionRing.visible = false;
     scene.add(selectionRing);
     selectionRingRef.current = selectionRing;
+    const guideRing = new THREE.Mesh(
+      ringGeo.clone(),
+      new THREE.MeshBasicMaterial({
+        map: getFuturisticNeonZoneTexture(), color: 0xfacc15,
+        side: THREE.DoubleSide, transparent: true, opacity: 0.55,
+        depthWrite: false, polygonOffset: true,
+        polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+      }),
+    );
+    guideRing.position.y = BENCH_SURFACE_Y + 0.003;
+    guideRing.visible = false;
+    scene.add(guideRing);
+    guideTargetRingRef.current = guideRing;
 
     // GĐ1 (Iron Man §5): tay ảo 3D — gọn, đủ đốt ngón, dựng từ 21 landmark
     // (lòng bàn tay + các đốt ngón lathe đầu bo tròn, không chi tiết từng khớp
@@ -5878,7 +5904,46 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           camera.position.set(camX, camY, camZ);
           orbit.target.set(tgtX, tgtY, tgtZ);
           orbit.update();
-          renderer.render(scene, camera);
+          // Bóng chỉ vẽ lại khi vị trí/số vật đổi hoặc đang kéo.
+        if (qualityMode !== 'off' && renderer.shadowMap.enabled) {
+          const sig = instancesRef.current
+            .map((i) => `${i.instanceId}:${i.transform.positionM.map((v) => Math.round(v * 1000)).join(',')}`)
+            .join('|');
+          if (sig !== shadowSignature || dragStateRef.current.isDragging) {
+            shadowSignature = sig;
+            renderer.shadowMap.needsUpdate = true;
+          }
+        }
+        // Vòng vàng nổi một thiết bị đích của bước hiện tại.
+        if (guideTargetRingRef.current) {
+          const targetId = guideTargetInstanceIdRef.current;
+          const target = targetId
+            ? instancesRef.current.find((i) => i.instanceId === targetId)
+            : undefined;
+          guideTargetRingRef.current.visible = Boolean(target) && targetId !== selectedInstanceIdRef.current;
+          if (target) {
+            guideTargetRingRef.current.position.set(
+              target.transform.positionM[0], BENCH_SURFACE_Y + 0.003, target.transform.positionM[2],
+            );
+          }
+        }
+        const renderStartMs = performance.now();
+        renderer.render(scene, camera);
+        // Nấc tự động theo p95 frame time (chỉ mode auto).
+        if (qualityMode === 'auto' && !isSoftwareGl) {
+          const intervalMs = lastRenderAtMs > 0 ? renderStartMs - lastRenderAtMs : 0;
+          // Chỉ lấy mẫu khi khung liên tục (kéo/xoay/hoạt ảnh), bỏ qua
+          // khoảng rảnh giữa các lần vẽ theo nhu cầu.
+          if (intervalMs > 0 && intervalMs < 100) frameTimesMs.push(intervalMs);
+          if (frameTimesMs.length >= 60) {
+            const decision = decideTier(qualityTier, frameP95(frameTimesMs), slowWindows, fastWindows);
+            frameTimesMs.length = 0;
+            slowWindows = decision.slowWindows;
+            fastWindows = decision.fastWindows;
+            if (decision.changed) applyQualityTier(decision.tier);
+          }
+        }
+        lastRenderAtMs = renderStartMs;
         },
       };
     }
@@ -5934,6 +5999,29 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
     let renderBusy = false;
     let renderDirty = false;
     let lastTime = performance.now();
+    // Đợt 3A máy yếu: cửa sổ frame time cho nấc tự động + chữ ký cảnh
+    // cho bóng đổ + mốc khóa fps nấc thấp.
+    const frameTimesMs: number[] = [];
+    let slowWindows = 0;
+    let fastWindows = 0;
+    let lastRenderAtMs = 0;
+    let shadowSignature = '';
+    const applyQualityTier = (tier: RenderQualityTier) => {
+      qualityTier = tier;
+      qualitySettings = settingsFor(qualityMode, tier);
+      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, qualitySettings.pixelRatioCap));
+      renderer.setSize(mount.clientWidth || width, mount.clientHeight || height, false);
+      renderer.shadowMap.enabled = !isSoftwareGl && qualitySettings.shadowsEnabled;
+      renderer.shadowMap.type = tier === 'low' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+      if (keyLight.shadow.mapSize.width !== qualitySettings.shadowMapSize) {
+        keyLight.shadow.mapSize.set(qualitySettings.shadowMapSize, qualitySettings.shadowMapSize);
+        keyLight.shadow.map?.dispose();
+        keyLight.shadow.map = null;
+      }
+      renderer.shadowMap.needsUpdate = true;
+      shadowSignature = '';
+      openLabAssetLoader.setSoftwareGlMode(isSoftwareGl || qualitySettings.glassLow);
+    };
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -6229,6 +6317,15 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       if (renderBusy) {
         renderDirty = true;
         return;
+      }
+      // Khóa 30 fps ở nấc thấp: hoãn khung tới mốc 33 ms.
+      if (qualitySettings.fpsCap && lastRenderAtMs > 0) {
+        const waitMs = 1000 / qualitySettings.fpsCap - (performance.now() - lastRenderAtMs);
+        if (waitMs > 1) {
+          renderBusy = true;
+          frameId = window.setTimeout(() => { renderBusy = false; requestRender(); }, waitMs);
+          return;
+        }
       }
       renderBusy = true;
       frameId = requestAnimationFrame((now) => {
@@ -14983,6 +15080,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       }
       // Bảng tiến độ lớp: không còn bài đang chạy (dỡ trigger/đổi bài)
       // -> xóa tiến độ cũ, client ngừng gửi status tới khi mở bài mới.
+      guideTargetInstanceIdRef.current = null;
       resetProgress();
       return;
     }
@@ -15120,13 +15218,20 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       st.hintShownStep = stepIndex;
     }
 
+    // Đợt 3A: nối dây từng mối theo guard + nổi thiết bị đích.
+    const wireInstruction = nextWireInstruction(
+      rec.instructionVi, evalResult.reasonVi, evalResult.hintVi,
+    );
+    guideTargetInstanceIdRef.current = rec.sourceAssetId
+      ? instancesNow.find((i) => i.assetId === rec.sourceAssetId)?.instanceId ?? null
+      : null;
     const next: GuideNextAction = {
       stepIndex,
       totalSteps: progress.totalSteps,
       titleVi: rec.titleVi,
       titleEn: rec.titleEn,
       actionVerbVi: rec.actionVerbVi,
-      instructionVi: rec.instructionVi,
+      instructionVi: wireInstruction ?? rec.instructionVi,
       hintVi: showHint ? (evalResult.hintVi ?? null) : null,
       // Vòng 7 (C) tích hợp: truyền reasonKey để card hiển thị lý do guard
       // đã dịch theo ngôn ngữ hiện tại; không có thì card fallback hintVi.
@@ -15135,7 +15240,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       // Vòng 10 (3): truyền key hướng dẫn sang card. hintKey/rhoHintKey chỉ
       // truyền khi hint được phép hiện (kẹt) — giữ đúng ngưỡng hiện hint;
       // khi chưa kẹt, card vẫn hiện lý do guard đã dịch qua reasonKey.
-      instructionKey: rec.instructionKey,
+      instructionKey: wireInstruction ? undefined : rec.instructionKey,
       instructionParams: rec.instructionParams,
       actionKey: rec.actionKey,
       actionParams: rec.actionParams,
@@ -15337,6 +15442,10 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       const workflowId = (e as CustomEvent<{ workflowId?: unknown }>).detail?.workflowId;
       if (typeof workflowId !== 'string') return;
       if (experimentWorkflowEngine.startWorkflow(workflowId)) {
+        // Đợt 3A: vào bài mở sẵn thẻ bước đầu, học sinh thấy ngay việc đầu.
+        if (loadAnnotationPrefs().guideCollapsed) {
+          setAnnotationPrefs(updateAnnotationPrefs({ guideCollapsed: false }));
+        }
         refreshGuidePilot(false);
       }
     };

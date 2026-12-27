@@ -9,8 +9,18 @@
  * 4. Tương thích chuẩn MathType (Alt + \) khi người dùng copy/export
  */
 
-import React, { useMemo } from 'react';
-import katex from 'katex';
+import React, { useEffect, useMemo, useState } from 'react';
+// Đợt 3A máy yếu: KaTeX nạp lười (dynamic import) — không còn trong
+// preload ban đầu; trước khi nạp xong hiện chữ thô, nạp xong tự vẽ lại.
+type KatexModule = typeof import('katex').default;
+let katexCache: KatexModule | null = null;
+let katexPromise: Promise<KatexModule> | null = null;
+function loadKatex(): Promise<KatexModule> {
+  if (!katexPromise) {
+    katexPromise = Promise.all([import('katex'), import('katex/dist/katex.min.css')]).then(([m]) => { katexCache = m.default; return m.default; });
+  }
+  return katexPromise;
+}
 // KHÔNG import 'katex/dist/katex.min.css' ở đây (V37): CSS KaTeX đã được
 // nạp toàn cục ở src/main.tsx:4 (entry duy nhất của app) nên import này là
 // thừa cho trình duyệt — và nó làm crash mọi script verify chạy bằng tsx
@@ -65,8 +75,13 @@ export const MathFormula: React.FC<MathFormulaProps> = ({
   className = '',
   fallbackText,
 }) => {
+  const [katexReady, setKatexReady] = useState(0);
+  useEffect(() => {
+    if (!katexCache) void loadKatex().then(() => setKatexReady((n) => n + 1)).catch(() => {});
+  }, []);
   const html = useMemo(() => {
-    if (!math) return null;
+    if (!math || !katexCache) return null;
+    const katex = katexCache;
     const cleaned = stripMathDelimiters(math);
     if (!cleaned) return null;
 
@@ -80,7 +95,7 @@ export const MathFormula: React.FC<MathFormulaProps> = ({
     } catch {
       return null;
     }
-  }, [math, displayMode]);
+  }, [math, displayMode, katexReady]);
 
   if (!math && !fallbackText) return null;
 
