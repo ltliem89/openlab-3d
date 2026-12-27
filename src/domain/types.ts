@@ -141,7 +141,10 @@ export type ProceduralArchetype =
   | 'ph-indicator-strip'
   | 'wire-gauze'
   | 'inclined-track'
-  | 'photogate-sensor';
+  | 'photogate-sensor'
+  | 'analog-ammeter'
+  | 'analog-voltmeter'
+  | 'battery-pack';
 
 export interface QuantityValue {
   value: number;
@@ -412,6 +415,14 @@ export interface SceneInstance {
     rheostatOhms?: number; // RHE-0001: điện trở biến trở hiện tại (Ω), mặc định 10
     rheostatAdjusted?: boolean; // RHE-0001: đã vặn biến trở ít nhất 1 lần
     bulbResistanceOhms?: number; // SOC-0001: điện trở bóng đèn (Ω), 12 = giả định mô phỏng
+    // Đợt 1 điện 27/12/2026: analog kim + bộ pin thật (electricAnalogDevices.ts).
+    analogRangeMax?: number; // AMA-0001: 0,6|3 A; VMA-0001: 3|15 V (thang đang chọn)
+    analogReadingValue?: number; // Số đọc từ kim do reconcile ghi (sai số chỉ ở hiển thị)
+    analogNeedleFraction?: number; // 0..1 đầy thang, <0 ngược cực, =1 chạm kịch quá thang
+    analogOverrange?: boolean; // Quá thang: kim chạm kịch + nhãn cảnh báo
+    batteryCellCount?: number; // BAT-0001: số pin nối tiếp 1–4
+    batteryTerminalVoltageV?: number; // U_cực = nℰ − Ir do solver ghi
+    batteryEmfV?: number; // nℰ danh định do solver ghi
     branchVoltageV?: number; // SOC-0001: hiệu điện thế trên nhánh bóng đèn (V, tính ra)
     branchCurrentA?: number; // SOC-0001: cường độ dòng qua nhánh bóng đèn (A, tính ra)
     /** Vòng 14 (1b): topology của nhánh bóng do solveWiredCircuit phân loại (bridge test). */
@@ -499,6 +510,12 @@ export interface SceneInstance {
       lampLoopClosed?: boolean;
       lampLoopSwitchBypassed?: boolean;
       lampLoopMissingSegment?: string;
+      /** Đợt 1 điện 27/12: nguồn là PSU hay bộ pin; ℰ/r/U_cực/I nguồn. */
+      sourceKind?: 'psu' | 'battery';
+      sourceEmfV?: number;
+      sourceInternalOhms?: number;
+      sourceTerminalVoltageV?: number;
+      sourceCurrentA?: number;
       /** Vòng 14 (1f): reasonVi dựng từ template vi qua reasonKey — guard
        * WF-12/WF-13 đọc lý do tổng thể từ đây (như meterWiring). */
       reasonVi?: string;

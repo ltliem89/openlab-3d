@@ -315,6 +315,11 @@ import {
   getCircuitTerminalSpec,
 } from './three-runtime/AssemblySystem';
 import { ChemicalSolutionSolver } from './scientific-solvers/ChemicalSolutionSolver';
+import {
+  ANALOG_AMMETER_SPEC,
+  ANALOG_VOLTMETER_SPEC,
+  analogDisplayReading,
+} from './domain/electricAnalogDevices';
 // Vòng 7 (E): lan truyền GUM gián tiếp ρ = m/V cho toast kết quả mật độ.
 import { IsoGUMMetrologyEngine } from './core-physics/IsoGUMMetrologyEngine';
 // Vòng 10 (4): khôi phục phiên LTI sau tải lại — logic thuần, test được.
@@ -1491,6 +1496,21 @@ export default function App() {
             if (asset.assetId === 'OL3D-EQP-SOC-0001') assetInitState.bulbResistanceOhms = 12;
             if (asset.assetId === 'OL3D-EQP-SWT-0001') assetInitState.isClosed = false; // Vòng 35: khóa K mặc định MỞ khi đặt lên bàn (an toàn để cắm nối)
             if (asset.assetId === 'OL3D-EQP-AMP-0001') assetInitState.multimeterMode = 'DCA';
+            // Đợt 1 điện 27/12: analog mặc định thang lớn (an toàn kim),
+            // bộ pin mặc định 4 pin.
+            if (asset.assetId === 'OL3D-EQP-AMA-0001') {
+              assetInitState.analogRangeMax = 3;
+              assetInitState.analogReadingValue = 0;
+              assetInitState.analogNeedleFraction = 0;
+              assetInitState.analogOverrange = false;
+            }
+            if (asset.assetId === 'OL3D-EQP-VMA-0001') {
+              assetInitState.analogRangeMax = 15;
+              assetInitState.analogReadingValue = 0;
+              assetInitState.analogNeedleFraction = 0;
+              assetInitState.analogOverrange = false;
+            }
+            if (asset.assetId === 'OL3D-EQP-BAT-0001') assetInitState.batteryCellCount = 4;
             if (asset.assetId === 'OL3D-EQP-VOL-0001') assetInitState.multimeterMode = 'DCV';
             if (customMod) {
               const ctrl = customMod.moduleControls;
@@ -2696,6 +2716,95 @@ export default function App() {
                     reasonParams: wiredMeter.reasonParams,
                   }
                 : undefined,
+            },
+          };
+        }
+
+        // 8a2. Đợt 1 điện 27/12: ampe/vôn analog kim — giá trị thật có
+        // dấu từ solver mạch nối dây; sai số dụng cụ + lượng tử ĐCNN chỉ
+        // ở số đọc/kim (analogDisplayReading), state mạch không đổi.
+        // Chưa nối đủ dây: kim về 0, không hiện số đo ma.
+        if (arch === 'analog-ammeter' || arch === 'analog-voltmeter') {
+          const spec =
+            arch === 'analog-ammeter'
+              ? ANALOG_AMMETER_SPEC
+              : ANALOG_VOLTMETER_SPEC;
+          const wiredMeter = wiredState.meters[inst.instanceId];
+          const trueValue =
+            arch === 'analog-ammeter'
+              ? wiredMeter?.signedMeasuredCurrentA
+              : wiredMeter?.signedMeasuredVoltageV;
+          const disp =
+            typeof trueValue === 'number' && Number.isFinite(trueValue)
+              ? analogDisplayReading(
+                  spec,
+                  trueValue,
+                  inst.instanceState.analogRangeMax,
+                )
+              : {
+                  reading: 0,
+                  needleFraction: 0,
+                  overrange: false,
+                  reversePolarity: false,
+                };
+          return {
+            ...inst,
+            instanceState: {
+              ...inst.instanceState,
+              analogReadingValue: disp.reading,
+              analogNeedleFraction: disp.needleFraction,
+              analogOverrange: disp.overrange,
+              meterWiring: wiredMeter
+                ? {
+                    topology: wiredMeter.topology,
+                    parallelAcrossInstanceId:
+                      wiredMeter.parallelAcrossInstanceId ?? null,
+                    reasonKey: wiredMeter.reasonKey,
+                    reasonParams: wiredMeter.reasonParams,
+                  }
+                : undefined,
+            },
+          };
+        }
+
+        // 8a3. Đợt 1 điện: bộ pin — U_cực/ℰ ghi từ solver (U = nℰ − Ir).
+        if (arch === 'battery-pack') {
+          const isSource =
+            wiredState.sourceKind === 'battery' &&
+            wiredState.psuInstanceId === inst.instanceId;
+          return {
+            ...inst,
+            instanceState: {
+              ...inst.instanceState,
+              batteryTerminalVoltageV: isSource
+                ? Number(wiredState.sourceTerminalVoltageV.toFixed(3))
+                : undefined,
+              batteryEmfV: isSource ? wiredState.sourceEmfV : undefined,
+              wiredCircuit: isSource
+                ? {
+                    isClosed: wiredState.isCircuitClosed,
+                    backboneClosed: wiredState.backboneClosed,
+                    isShortCircuit: wiredState.isShortCircuit,
+                    wiredTopology: wiredState.wiredTopology,
+                    supplyVoltageV: wiredState.supplyVoltageV,
+                    resistanceTotalOhms: wiredState.resistanceTotalOhms,
+                    currentA: wiredState.currentA,
+                    voltageAtResistorV: wiredState.voltageAtResistorV,
+                    lampVoltageV: wiredState.lampVoltageV,
+                    lampConnected: wiredState.lampConnected,
+                    lampLoopClosed: wiredState.lampLoopClosed,
+                    lampLoopSwitchBypassed: wiredState.lampLoopSwitchBypassed,
+                    lampLoopMissingSegment: wiredState.lampLoopMissingSegment,
+                    sourceKind: wiredState.sourceKind,
+                    sourceEmfV: wiredState.sourceEmfV,
+                    sourceInternalOhms: wiredState.sourceInternalOhms,
+                    sourceTerminalVoltageV: wiredState.sourceTerminalVoltageV,
+                    sourceCurrentA: wiredState.sourceCurrentA,
+                    reasonVi: wiredState.reasonVi,
+                    reasonKey: wiredState.reasonKey,
+                    reasonParams: wiredState.reasonParams,
+                  }
+                : inst.instanceState.wiredCircuit,
             },
           };
         }

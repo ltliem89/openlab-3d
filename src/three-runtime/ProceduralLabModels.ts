@@ -5365,6 +5365,170 @@ export function buildProceduralEquipmentGroup(
       break;
     }
 
+    case 'analog-ammeter':
+    case 'analog-voltmeter': {
+      // Đợt 1 điện 27/12/2026: đồng hồ kim trường học — mặt số 30 vạch,
+      // vạch 0 ở trái, kim 'plunger' quay theo analogNeedleFraction do
+      // reconcile ghi từ solver (quá thang chạm kịch phải, ngược cực
+      // lệch dưới 0). Cọc (+)/(−) khớp bảng terminal AssemblySystem.
+      const isAmp = arch === 'analog-ammeter';
+      addContactShadow(root, 0.065, 0.065);
+      const bodyGroup = new THREE.Group();
+      bodyGroup.name = 'body';
+      const caseMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.25 });
+      const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.032, 0.095), caseMat);
+      baseMesh.position.y = 0.016;
+      bodyGroup.add(baseMesh);
+      const towerMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.104, 0.115, 0.052),
+        new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35 }),
+      );
+      towerMesh.position.set(0, 0.086, -0.012);
+      bodyGroup.add(towerMesh);
+
+      const dCanvas = document.createElement('canvas');
+      dCanvas.width = 256;
+      dCanvas.height = 192;
+      const dCtx = dCanvas.getContext('2d')!;
+      dCtx.fillStyle = '#FFFFFF';
+      dCtx.fillRect(0, 0, 256, 192);
+      dCtx.strokeStyle = '#0F172A';
+      dCtx.lineWidth = 4;
+      dCtx.strokeRect(4, 4, 248, 184);
+      // Cung vạch 30 chia: góc từ 210° (0) tới -30° (đầy thang) quanh tâm kim.
+      const cx = 128;
+      const cy = 152;
+      dCtx.strokeStyle = '#0F172A';
+      for (let i = 0; i <= 30; i++) {
+        const ang = ((210 - (i / 30) * 240) * Math.PI) / 180;
+        const r1 = i % 5 === 0 ? 78 : 86;
+        dCtx.lineWidth = i % 5 === 0 ? 3 : 1.5;
+        dCtx.beginPath();
+        dCtx.moveTo(cx + r1 * Math.cos(ang), cy - r1 * Math.sin(ang));
+        dCtx.lineTo(cx + 96 * Math.cos(ang), cy - 96 * Math.sin(ang));
+        dCtx.stroke();
+      }
+      dCtx.fillStyle = '#0B3A7D';
+      dCtx.font = 'bold 30px "Inter", sans-serif';
+      dCtx.textAlign = 'center';
+      dCtx.fillText(isAmp ? 'A' : 'V', 128, 118);
+      dCtx.font = 'bold 16px "JetBrains Mono", monospace';
+      dCtx.fillStyle = '#0F172A';
+      dCtx.fillText('0', 44, 104);
+      dCtx.fillText(isAmp ? '0,6 · 3' : '3 · 15', 206, 104);
+      const dialTex = new THREE.CanvasTexture(dCanvas);
+      dialTex.colorSpace = THREE.SRGBColorSpace;
+      const dialMat = new THREE.MeshBasicMaterial({ map: dialTex });
+      const dialMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.092, 0.072), dialMat);
+      dialMesh.name = 'scale_marks';
+      dialMesh.position.set(0, 0.098, 0.015);
+      root.add(dialMesh);
+      const dialRearMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.092, 0.072), dialMat);
+      dialRearMesh.name = 'scale_marks_rear';
+      dialRearMesh.position.set(0, 0.098, -0.039);
+      dialRearMesh.rotation.y = Math.PI;
+      root.add(dialRearMesh);
+
+      const needleGroup = new THREE.Group();
+      needleGroup.name = 'plunger';
+      needleGroup.position.set(0, 0.068, 0.016);
+      const needleGeo = new THREE.BoxGeometry(0.0028, 0.052, 0.002);
+      needleGeo.translate(0, 0.026, 0);
+      needleGroup.add(new THREE.Mesh(needleGeo, new THREE.MeshBasicMaterial({ color: 0xef4444 })));
+      // Vạch 0 ở trái: kim nghỉ lệch -60° (rotation.z dương = ngả trái).
+      needleGroup.rotation.z = Math.PI / 3;
+      root.add(needleGroup);
+      const needleRearGroup = new THREE.Group();
+      needleRearGroup.name = 'plunger_rear';
+      needleRearGroup.position.set(0, 0.068, -0.04);
+      needleRearGroup.add(new THREE.Mesh(needleGeo, new THREE.MeshBasicMaterial({ color: 0xef4444 })));
+      needleRearGroup.rotation.z = -Math.PI / 3;
+      root.add(needleRearGroup);
+
+      const postGeo = new THREE.CylinderGeometry(0.0055, 0.0055, 0.012, 16);
+      for (const t of [
+        { x: -0.03, id: 'neg', label: isAmp ? 'Cọc (−) ampe kế' : 'Cọc (−) vôn kế', m: new THREE.MeshStandardMaterial({ color: 0x0f172a }) },
+        { x: 0.03, id: 'pos', label: isAmp ? 'Cọc (+) ampe kế' : 'Cọc (+) vôn kế', m: new THREE.MeshStandardMaterial({ color: 0xef4444 }) },
+      ]) {
+        const post = new THREE.Mesh(postGeo, t.m);
+        post.name = `terminal_${t.id}`;
+        post.userData.interactiveTerminal = true;
+        post.userData.terminalId = t.id;
+        post.userData.terminalPolarity = t.id;
+        post.userData.terminalLabel = t.label;
+        post.position.set(t.x, 0.036, 0.028);
+        bodyGroup.add(post);
+        const hb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.02, 14, 14),
+          new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
+        );
+        hb.name = `terminal_${t.id}_hitbox`;
+        hb.userData.interactiveTerminal = true;
+        hb.userData.terminalId = t.id;
+        hb.userData.terminalPolarity = t.id;
+        hb.userData.terminalLabel = t.label;
+        hb.position.set(t.x, 0.036, 0.028);
+        bodyGroup.add(hb);
+      }
+      root.add(bodyGroup);
+      break;
+    }
+
+    case 'battery-pack': {
+      // Đợt 1 điện 27/12/2026: hộp 4 pin AA nối tiếp, cọc (+)/(−) 2 đầu
+      // khớp bảng terminal AssemblySystem (±0,055, y 0,062).
+      addContactShadow(root, 0.075, 0.045);
+      const bodyGroup = new THREE.Group();
+      bodyGroup.name = 'body';
+      const holderMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.15 });
+      const holder = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.032, 0.07), holderMat);
+      holder.position.y = 0.016;
+      holder.castShadow = true;
+      holder.receiveShadow = true;
+      bodyGroup.add(holder);
+      const cellBodyMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.35, metalness: 0.3 });
+      const cellCapMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.2, metalness: 0.9 });
+      for (let i = 0; i < 4; i++) {
+        const x = -0.045 + i * 0.03;
+        const cell = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.05, 20), cellBodyMat);
+        cell.rotation.x = Math.PI / 2;
+        cell.position.set(x, 0.045, 0);
+        cell.castShadow = true;
+        bodyGroup.add(cell);
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.006, 12), cellCapMat);
+        cap.rotation.x = Math.PI / 2;
+        cap.position.set(x, 0.045, 0.028);
+        bodyGroup.add(cap);
+      }
+      const postGeo = new THREE.CylinderGeometry(0.0055, 0.0055, 0.014, 16);
+      for (const t of [
+        { x: -0.055, id: 'neg', label: 'Cọc (−) bộ pin', m: new THREE.MeshStandardMaterial({ color: 0x0f172a }) },
+        { x: 0.055, id: 'pos', label: 'Cọc (+) bộ pin', m: new THREE.MeshStandardMaterial({ color: 0xef4444 }) },
+      ]) {
+        const post = new THREE.Mesh(postGeo, t.m);
+        post.name = `terminal_${t.id}`;
+        post.userData.interactiveTerminal = true;
+        post.userData.terminalId = t.id;
+        post.userData.terminalPolarity = t.id;
+        post.userData.terminalLabel = t.label;
+        post.position.set(t.x, 0.055, 0);
+        bodyGroup.add(post);
+        const hb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.02, 14, 14),
+          new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
+        );
+        hb.name = `terminal_${t.id}_hitbox`;
+        hb.userData.interactiveTerminal = true;
+        hb.userData.terminalId = t.id;
+        hb.userData.terminalPolarity = t.id;
+        hb.userData.terminalLabel = t.label;
+        hb.position.set(t.x, 0.062, 0);
+        bodyGroup.add(hb);
+      }
+      root.add(bodyGroup);
+      break;
+    }
+
     case 'galvanometer': {
       addContactShadow(root, 0.065, 0.065);
       const bodyGroup = new THREE.Group();
@@ -9059,6 +9223,20 @@ export function applyInstanceStateToObject3D(
     if (needleRear) {
       needleRear.rotation.z = defl * 0.65;
     }
+  }
+
+  // Đợt 1 điện 27/12: kim analog — fraction 0 = vạch 0 (ngả trái 60°),
+  // 1 = kịch đầy thang (ngả phải 60°), âm = lệch dưới 0 ngược cực.
+  if (arch === 'analog-ammeter' || arch === 'analog-voltmeter') {
+    const frac = THREE.MathUtils.clamp(
+      instance.instanceState.analogNeedleFraction ?? 0,
+      -0.08,
+      1,
+    );
+    const needle = instanceRoot.getObjectByName('plunger');
+    if (needle) needle.rotation.z = (1 - 2 * frac) * (Math.PI / 3);
+    const needleRear = instanceRoot.getObjectByName('plunger_rear');
+    if (needleRear) needleRear.rotation.z = -(1 - 2 * frac) * (Math.PI / 3);
   }
 
   if (arch === 'induction-coil-led') {

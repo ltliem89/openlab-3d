@@ -854,6 +854,37 @@ export const EquipmentThumbnailSvg: React.FC<EquipmentThumbnailSvgProps> = ({
         </g>
       )}
 
+      {(archetype === 'analog-ammeter' || archetype === 'analog-voltmeter') && (
+        <g>
+          <rect x="22" y="18" width="52" height="58" rx="4" fill="#F1F5F9" stroke="#334155" strokeWidth="2" />
+          <rect x="28" y="24" width="40" height="28" rx="2" fill="#FFFFFF" stroke="#64748B" strokeWidth="1.4" />
+          <path d="M33 46 A18 18 0 0 1 63 46" stroke="#0B3A7D" strokeWidth="1.5" fill="none" />
+          <line x1="48" y1="48" x2="36" y2="34" stroke="#EF4444" strokeWidth="2" />
+          <text x="48" y="45" fill="#0B3A7D" fontSize="9" fontWeight="bold" textAnchor="middle">
+            {archetype === 'analog-ammeter' ? 'A' : 'V'}
+          </text>
+          <circle cx="34" cy="64" r="4" fill="#0F172A" />
+          <circle cx="62" cy="64" r="4" fill="#EF4444" />
+        </g>
+      )}
+
+      {archetype === 'battery-pack' && (
+        <g>
+          <rect x="14" y="52" width="68" height="16" rx="3" fill="#334155" />
+          {[0, 1, 2, 3].map((i) => (
+            <g key={i}>
+              <rect x={20 + i * 15} y="30" width="11" height="24" rx="2" fill="#2563EB" stroke="#1E3A8A" strokeWidth="1.2" />
+              <rect x={23 + i * 15} y="25" width="5" height="5" fill="#CBD5E1" />
+            </g>
+          ))}
+          <circle cx="18" cy="60" r="3.5" fill="#0F172A" stroke="#94A3B8" strokeWidth="1" />
+          <circle cx="78" cy="60" r="3.5" fill="#EF4444" />
+          <text x="48" y="82" fill="#334155" fontSize="8" fontWeight="bold" textAnchor="middle">
+            4 × 1,5 V
+          </text>
+        </g>
+      )}
+
       {archetype === 'digital-multimeter' && (
         <g>
           <rect

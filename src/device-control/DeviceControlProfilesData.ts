@@ -8,6 +8,90 @@ import { SEPARATORY_FUNNEL_LAYERS_ML } from '../domain/valveTransition';
  * Thiết bị nào tuân thủ đúng chức năng đó; Đòn bẩy TUYỆT ĐỐI KHÔNG có nước, Bình thông nhau tính đúng thủy tĩnh.
  */
 
+
+/**
+ * Đợt 1 điện 27/12/2026: profile nhóm điện còn thiếu (AMP/VOL/RES/
+ * SOC/SWT đã có catalog + solver nhưng chưa profile) và thiết bị mới
+ * analog kim + bộ pin. Helper dựng profile đúng khuôn DeviceControlProfile;
+ * số đo luôn do solver mạch ghi, profile chỉ khai điều khiển + đầu ra.
+ */
+function electricProfile(cfg: {
+  deviceId: string;
+  archetype: DeviceControlProfile['archetype'];
+  titleVi: string;
+  lessonVi: string;
+  initialState: Record<string, unknown>;
+  stateSchema: Record<string, 'number' | 'boolean' | 'string' | 'object'>;
+  part: {
+    partId: string;
+    nameVi: string;
+    role: string;
+    controlType: 'slider' | 'dial' | 'switch' | 'readout';
+    stateKey: string;
+    limits?: { min: number; max: number; step: number; unit: string };
+    options?: Array<{ value: string | number; label: string }>;
+    defaultValue?: number | boolean | string;
+    functionVi: string;
+    operationGuideVi: string;
+    expectedFeedbackVi: string;
+    commonErrorsVi: string;
+    safetyNotesVi: string;
+  };
+  equationLatex: string;
+  equationMeaningVi: string;
+  outputs: DeviceControlProfile['outputs'];
+  safety: string;
+  evaluateOutputs: (state: Record<string, any>) => Record<string, any>;
+}): DeviceControlProfile {
+  return {
+    deviceId: cfg.deviceId,
+    archetype: cfg.archetype,
+    titleVi: cfg.titleVi,
+    group: 'G05',
+    curriculumLessonVi: cfg.lessonVi,
+    technicalStandardVi: 'SGK KHTN 8–9 · Mạch điện (số bài CHƯA KIỂM CHỨNG sách in)',
+    initialState: cfg.initialState,
+    stateSchema: cfg.stateSchema,
+    transitions: [],
+    parts: [
+      {
+        partId: cfg.part.partId,
+        nodeName: 'body',
+        nameVi: cfg.part.nameVi,
+        role: cfg.part.role,
+        controlType: cfg.part.controlType,
+        stateKey: cfg.part.stateKey,
+        limits: cfg.part.limits,
+        options: cfg.part.options,
+        defaultValue: cfg.part.defaultValue,
+        helpId: `help-${cfg.part.partId}`,
+        help: {
+          title: cfg.part.nameVi,
+          partNameVi: cfg.part.nameVi,
+          functionVi: cfg.part.functionVi,
+          operationGuideVi: cfg.part.operationGuideVi,
+          expectedFeedbackVi: cfg.part.expectedFeedbackVi,
+          commonErrorsVi: cfg.part.commonErrorsVi,
+          safetyNotesVi: cfg.part.safetyNotesVi,
+        },
+      },
+    ],
+    equations: [
+      { id: `eq-${cfg.deviceId}`, latex: cfg.equationLatex, meaningVi: cfg.equationMeaningVi },
+    ],
+    outputs: cfg.outputs,
+    safetyRules: [cfg.safety],
+    testCases: [
+      {
+        id: `TC-${cfg.deviceId}`,
+        name: cfg.titleVi,
+        expected: 'Số đo do solver mạch nối dây tính; chưa nối dây thì không hiện số đo ma',
+      },
+    ],
+    evaluateOutputs: cfg.evaluateOutputs,
+  };
+}
+
 export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
   // =========================================================================
   // 1. CÂN ĐIỆN TỬ HIỆN SỐ 500 G (G02)
@@ -2962,6 +3046,205 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
       rheostatOhms: state.rheostatOhms ?? 10,
     }),
   },
+  // Đợt 1 điện 27/12/2026 — profile nhóm điện (xem electricProfile).
+  'OL3D-EQP-AMP-0001': electricProfile({
+    deviceId: 'OL3D-EQP-AMP-0001', archetype: 'digital-multimeter',
+    titleVi: 'Ampe kế hiện số đo dòng điện DC',
+    lessonVi: 'KHTN 9 · Mạch điện — đo cường độ dòng điện',
+    initialState: { multimeterMode: 'DCA', multimeterValue: 0 },
+    stateSchema: { multimeterMode: 'string', multimeterValue: 'number' },
+    part: {
+      partId: 'amp-mode', nameVi: 'Thang đo dòng điện', role: 'Chọn thang DCA, mắc nối tiếp qua jack 10A–COM',
+      controlType: 'dial', stateKey: 'multimeterMode', defaultValue: 'DCA',
+      options: [{ value: 'DCA', label: 'DCA (A)' }, { value: 'DCV', label: 'DCV (V)' }, { value: 'OHM', label: 'Ω' }],
+      functionVi: 'Đo cường độ dòng điện một chiều; số đo do solver mạch nối dây tính.',
+      operationGuideVi: 'Mắc nối tiếp trong mạch, dây vào jack 10A và COM.',
+      expectedFeedbackVi: 'Màn hình hiện dòng điện thật của mạch.',
+      commonErrorsVi: 'Mắc song song với nguồn gây ngắn mạch; cắm sai jack không có số đo.',
+      safetyNotesVi: 'Không mắc ampe kế song song trực tiếp với nguồn.',
+    },
+    equationLatex: 'I = \\frac{U}{R_{\\text{toàn mạch}}}',
+    equationMeaningVi: 'Định luật Ôm cho toàn mạch',
+    outputs: [{ key: 'multimeterValue', labelVi: 'Cường độ dòng điện', unit: 'A', formulaTex: 'I', formatDecimals: 2 }],
+    safety: 'Không mắc ampe kế song song trực tiếp với nguồn.',
+    evaluateOutputs: (state) => ({ multimeterValue: state.multimeterValue ?? 0 }),
+  }),
+  'OL3D-EQP-VOL-0001': electricProfile({
+    deviceId: 'OL3D-EQP-VOL-0001', archetype: 'digital-multimeter',
+    titleVi: 'Vôn kế hiện số đo hiệu điện thế DC',
+    lessonVi: 'KHTN 9 · Mạch điện — đo hiệu điện thế',
+    initialState: { multimeterMode: 'DCV', multimeterValue: 0 },
+    stateSchema: { multimeterMode: 'string', multimeterValue: 'number' },
+    part: {
+      partId: 'vol-mode', nameVi: 'Thang đo hiệu điện thế', role: 'Chọn thang DCV, mắc song song qua jack VΩ–COM',
+      controlType: 'dial', stateKey: 'multimeterMode', defaultValue: 'DCV',
+      options: [{ value: 'DCV', label: 'DCV (V)' }, { value: 'DCA', label: 'DCA (A)' }, { value: 'OHM', label: 'Ω' }],
+      functionVi: 'Đo hiệu điện thế một chiều; số đo do solver mạch nối dây tính.',
+      operationGuideVi: 'Mắc song song với đoạn mạch cần đo, dây vào jack VΩ và COM.',
+      expectedFeedbackVi: 'Màn hình hiện hiệu điện thế thật trên đoạn mạch.',
+      commonErrorsVi: 'Mắc nối tiếp làm mạch gần như hở, đèn không sáng.',
+      safetyNotesVi: 'Không đo điện trở khi mạch đang có điện.',
+    },
+    equationLatex: 'U = I \\cdot R',
+    equationMeaningVi: 'Hiệu điện thế trên đoạn mạch điện trở',
+    outputs: [{ key: 'multimeterValue', labelVi: 'Hiệu điện thế', unit: 'V', formulaTex: 'U', formatDecimals: 2 }],
+    safety: 'Không đo điện trở khi mạch đang có điện.',
+    evaluateOutputs: (state) => ({ multimeterValue: state.multimeterValue ?? 0 }),
+  }),
+  'OL3D-EQP-RES-0001': electricProfile({
+    deviceId: 'OL3D-EQP-RES-0001', archetype: 'resistor-sample',
+    titleVi: 'Điện trở mẫu 5/10/15 Ω',
+    lessonVi: 'KHTN 9 · Định luật Ôm',
+    initialState: { resistanceOhms: 10 },
+    stateSchema: { resistanceOhms: 'number' },
+    part: {
+      partId: 'res-value', nameVi: 'Giá trị điện trở mẫu', role: 'Chọn điện trở mẫu 5, 10 hoặc 15 Ω',
+      controlType: 'slider', stateKey: 'resistanceOhms', defaultValue: 10,
+      limits: { min: 5, max: 15, step: 5, unit: 'Ω' },
+      functionVi: 'Điện trở tải chuẩn cho bài định luật Ôm; solver đọc giá trị thật này.',
+      operationGuideVi: 'Chọn 5/10/15 Ω rồi nối dây hai đầu A–B vào mạch.',
+      expectedFeedbackVi: 'Dòng điện thay đổi theo I = U/R toàn mạch.',
+      commonErrorsVi: 'Đổi giá trị mà không đọc lại dòng điện để đối chiếu.',
+      safetyNotesVi: 'Điện trở nóng lên khi dòng lớn kéo dài.',
+    },
+    equationLatex: 'U = I \\cdot R',
+    equationMeaningVi: 'Định luật Ôm trên điện trở mẫu',
+    outputs: [{ key: 'resistanceOhms', labelVi: 'Điện trở mẫu', unit: 'Ω', formulaTex: 'R', formatDecimals: 0 }],
+    safety: 'Điện trở nóng lên khi dòng lớn kéo dài.',
+    evaluateOutputs: (state) => ({ resistanceOhms: state.resistanceOhms ?? 10 }),
+  }),
+  'OL3D-EQP-SOC-0001': electricProfile({
+    deviceId: 'OL3D-EQP-SOC-0001', archetype: 'incandescent-lamp-socket',
+    titleVi: 'Đui đèn kèm bóng đèn vonfram',
+    lessonVi: 'KHTN 9 · Đoạn mạch nối tiếp, song song',
+    initialState: { bulbResistanceOhms: 12, branchVoltageV: 0, branchCurrentA: 0 },
+    stateSchema: { bulbResistanceOhms: 'number', branchVoltageV: 'number', branchCurrentA: 'number' },
+    part: {
+      partId: 'soc-readout', nameVi: 'Điện áp trên bóng đèn', role: 'Đọc U/I nhánh bóng do solver tính (R bóng 12 Ω giả định mô phỏng)',
+      controlType: 'readout', stateKey: 'branchVoltageV',
+      functionVi: 'Bóng sáng khi điện áp nhánh đủ ngưỡng phát xạ; U/I do solver mạch tính.',
+      operationGuideVi: 'Nối dây hai cọc A–B của đui vào mạch.',
+      expectedFeedbackVi: 'Đèn sáng và U/I nhánh hiện theo cách mắc nối tiếp/song song.',
+      commonErrorsVi: 'Chưa nối đủ hai dây thì đèn không sáng và U = 0.',
+      safetyNotesVi: 'Bóng đèn nóng khi sáng lâu.',
+    },
+    equationLatex: 'P = U \\cdot I',
+    equationMeaningVi: 'Công suất điện của bóng đèn',
+    outputs: [
+      { key: 'branchVoltageV', labelVi: 'Hiệu điện thế trên bóng', unit: 'V', formulaTex: 'U', formatDecimals: 2 },
+      { key: 'branchCurrentA', labelVi: 'Dòng qua bóng', unit: 'A', formulaTex: 'I', formatDecimals: 2 },
+    ],
+    safety: 'Bóng đèn nóng khi sáng lâu.',
+    evaluateOutputs: (state) => ({
+      branchVoltageV: state.branchVoltageV ?? 0,
+      branchCurrentA: state.branchCurrentA ?? 0,
+    }),
+  }),
+  'OL3D-EQP-SWT-0001': electricProfile({
+    deviceId: 'OL3D-EQP-SWT-0001', archetype: 'switch-spst',
+    titleVi: 'Công tắc đóng ngắt (khóa K)',
+    lessonVi: 'KHTN 8 · Mạch điện đơn giản',
+    initialState: { isClosed: false },
+    stateSchema: { isClosed: 'boolean' },
+    part: {
+      partId: 'swt-lever', nameVi: 'Cần gạt khóa K', role: 'Đóng/mở mạch điện',
+      controlType: 'switch', stateKey: 'isClosed', defaultValue: false,
+      functionVi: 'Đóng mạch cho dòng điện chạy hoặc ngắt mạch; mặc định mở khi đặt lên bàn.',
+      operationGuideVi: 'Nối dây hai cọc A–B vào mạch rồi đóng khóa K.',
+      expectedFeedbackVi: 'Mạch kín khi khóa đóng và đủ dây; mở khóa dòng về 0.',
+      commonErrorsVi: 'Nối dây vòng qua khóa K làm khóa mất tác dụng.',
+      safetyNotesVi: 'Mở khóa trước khi thay đổi cách mắc dây.',
+    },
+    equationLatex: 'I = 0 \\; (K \\text{ mở})',
+    equationMeaningVi: 'Khóa K mở thì mạch hở, không có dòng điện',
+    outputs: [{ key: 'isClosed', labelVi: 'Khóa K đóng (1) / mở (0)', unit: '', formatDecimals: 0 }],
+    safety: 'Mở khóa trước khi thay đổi cách mắc dây.',
+    evaluateOutputs: (state) => ({ isClosed: state.isClosed ? 1 : 0 }),
+  }),
+  'OL3D-EQP-AMA-0001': electricProfile({
+    deviceId: 'OL3D-EQP-AMA-0001', archetype: 'analog-ammeter',
+    titleVi: 'Ampe kế analog kim 0,6 A / 3 A',
+    lessonVi: 'KHTN 9 · Mạch điện — đọc vạch chia ampe kế',
+    initialState: { analogRangeMax: 3, analogReadingValue: 0, analogOverrange: false },
+    stateSchema: { analogRangeMax: 'number', analogReadingValue: 'number', analogOverrange: 'boolean' },
+    part: {
+      partId: 'ama-range', nameVi: 'Thang đo ampe kế', role: 'Chọn thang 0,6 A (ĐCNN 0,02 A) hoặc 3 A (ĐCNN 0,1 A), 30 vạch chia',
+      controlType: 'dial', stateKey: 'analogRangeMax', defaultValue: 3,
+      options: [{ value: 0.6, label: '0,6 A' }, { value: 3, label: '3 A' }],
+      functionVi: 'Kim lệch theo dòng thật của solver; điện trở trong theo thang (0,5/0,1 Ω, giả định) vào mạch như điện trở thật.',
+      operationGuideVi: 'Mắc nối tiếp, dòng vào cọc (+); chọn thang lớn trước rồi hạ thang khi kim lệch ít.',
+      expectedFeedbackVi: 'Kim chỉ đúng vạch; quá thang kim chạm kịch kèm cảnh báo, ngược cực kim lệch dưới 0.',
+      commonErrorsVi: 'Để thang 0,6 A đo dòng trên 0,6 A làm kim chạm kịch; mắc song song với nguồn gây ngắn mạch.',
+      safetyNotesVi: 'Không mắc ampe kế song song trực tiếp với nguồn.',
+    },
+    equationLatex: 'I = \\frac{U}{R_{\\text{toàn mạch}}}',
+    equationMeaningVi: 'Dòng điện kim chỉ, gồm cả điện trở trong của ampe kế',
+    outputs: [
+      { key: 'analogReadingValue', labelVi: 'Số đọc kim ampe kế', unit: 'A', formulaTex: 'I', formatDecimals: 2 },
+      { key: 'analogOverrange', labelVi: 'Quá thang (1 = kim chạm kịch, đổi thang lớn hơn)', unit: '', formatDecimals: 0 },
+    ],
+    safety: 'Không mắc ampe kế song song trực tiếp với nguồn.',
+    evaluateOutputs: (state) => ({
+      analogReadingValue: state.analogReadingValue ?? 0,
+      analogOverrange: state.analogOverrange ? 1 : 0,
+    }),
+  }),
+  'OL3D-EQP-VMA-0001': electricProfile({
+    deviceId: 'OL3D-EQP-VMA-0001', archetype: 'analog-voltmeter',
+    titleVi: 'Vôn kế analog kim 3 V / 15 V',
+    lessonVi: 'KHTN 9 · Mạch điện — đọc vạch chia vôn kế',
+    initialState: { analogRangeMax: 15, analogReadingValue: 0, analogOverrange: false },
+    stateSchema: { analogRangeMax: 'number', analogReadingValue: 'number', analogOverrange: 'boolean' },
+    part: {
+      partId: 'vma-range', nameVi: 'Thang đo vôn kế', role: 'Chọn thang 3 V (ĐCNN 0,1 V) hoặc 15 V (ĐCNN 0,5 V), 30 vạch chia',
+      controlType: 'dial', stateKey: 'analogRangeMax', defaultValue: 15,
+      options: [{ value: 3, label: '3 V' }, { value: 15, label: '15 V' }],
+      functionVi: 'Kim lệch theo hiệu điện thế thật của solver; điện trở trong 1 kΩ/V (giả định) mắc song song thật trong mạch.',
+      operationGuideVi: 'Mắc song song với đoạn mạch, cọc (+) về phía cực dương; chọn thang lớn trước.',
+      expectedFeedbackVi: 'Kim chỉ đúng vạch; quá thang kim chạm kịch kèm cảnh báo, ngược cực kim lệch dưới 0.',
+      commonErrorsVi: 'Mắc nối tiếp làm đèn không sáng và vôn kế chỉ gần hết điện áp nguồn.',
+      safetyNotesVi: 'Chọn thang lớn hơn điện áp dự kiến trước khi đo.',
+    },
+    equationLatex: 'U = I \\cdot R',
+    equationMeaningVi: 'Hiệu điện thế kim chỉ trên đoạn mạch mắc song song',
+    outputs: [
+      { key: 'analogReadingValue', labelVi: 'Số đọc kim vôn kế', unit: 'V', formulaTex: 'U', formatDecimals: 1 },
+      { key: 'analogOverrange', labelVi: 'Quá thang (1 = kim chạm kịch, đổi thang lớn hơn)', unit: '', formatDecimals: 0 },
+    ],
+    safety: 'Chọn thang lớn hơn điện áp dự kiến trước khi đo.',
+    evaluateOutputs: (state) => ({
+      analogReadingValue: state.analogReadingValue ?? 0,
+      analogOverrange: state.analogOverrange ? 1 : 0,
+    }),
+  }),
+  'OL3D-EQP-BAT-0001': electricProfile({
+    deviceId: 'OL3D-EQP-BAT-0001', archetype: 'battery-pack',
+    titleVi: 'Bộ pin 1–4 pin 1,5 V (pin thật)',
+    lessonVi: 'KHTN 9 · Nguồn điện — suất điện động và điện trở trong',
+    initialState: { batteryCellCount: 4, batteryTerminalVoltageV: 0, batteryEmfV: 6 },
+    stateSchema: { batteryCellCount: 'number', batteryTerminalVoltageV: 'number', batteryEmfV: 'number' },
+    part: {
+      partId: 'bat-cells', nameVi: 'Số pin nối tiếp', role: 'Chọn 1–4 pin 1,5 V nối tiếp',
+      controlType: 'slider', stateKey: 'batteryCellCount', defaultValue: 4,
+      limits: { min: 1, max: 4, step: 1, unit: 'pin' },
+      functionVi: 'Nguồn thật U = nℰ − Ir với r = 0,2 Ω/pin (GIẢ ĐỊNH chưa đo); điện áp cực sụt khi có dòng, hao pin chưa mô hình hóa.',
+      operationGuideVi: 'Chọn số pin rồi nối cọc (+) và (−) vào mạch.',
+      expectedFeedbackVi: 'Hở mạch U cực = nℰ; có tải U cực nhỏ hơn nℰ đúng phần Ir.',
+      commonErrorsVi: 'Nối tắt hai cực pin gây dòng ngắn mạch lớn và cảnh báo.',
+      safetyNotesVi: 'Không nối tắt hai cực pin; tháo dây khi không dùng.',
+    },
+    equationLatex: 'U = n\\mathcal{E} - I \\cdot n r',
+    equationMeaningVi: 'Điện áp cực bộ pin thật có điện trở trong',
+    outputs: [
+      { key: 'batteryTerminalVoltageV', labelVi: 'Điện áp cực bộ pin', unit: 'V', formulaTex: 'U', formatDecimals: 2 },
+      { key: 'batteryEmfV', labelVi: 'Suất điện động nℰ', unit: 'V', formulaTex: 'n\\mathcal{E}', formatDecimals: 1 },
+    ],
+    safety: 'Không nối tắt hai cực pin.',
+    evaluateOutputs: (state) => ({
+      batteryTerminalVoltageV: state.batteryTerminalVoltageV ?? 0,
+      batteryEmfV: state.batteryEmfV ?? 0,
+    }),
+  }),
 };
 
 /**

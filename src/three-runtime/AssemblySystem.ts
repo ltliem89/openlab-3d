@@ -22,6 +22,14 @@ import {
 // Vong 8 (B.2): solver tra reasonKey + reasonParams rieng; reasonVi duoc
 // dung tu template vi (translate('vi', ...)) de bao dam parity vi/en.
 import { translate } from '../i18n/LanguageContext';
+import {
+  ANALOG_AMMETER_SPEC,
+  ANALOG_VOLTMETER_SPEC,
+  ELECTRIC_ANALOG_DEVICES_ENABLED,
+  analogInternalOhms,
+  batteryEmfV,
+  batteryInternalOhms,
+} from '../domain/electricAnalogDevices';
 
 export type AssemblyConnectorKind =
   | 'mechanical_support'
@@ -832,6 +840,21 @@ export const CIRCUIT_TERMINALS_BY_ARCHETYPE: Record<string, CircuitTerminalSpec[
   // Vòng 42 (WF-05 bước 2): công tắc K — 2 cọc a/b đúng vị trí 2 cực đồng
   // của builder (ProceduralLabModels.ts:5885–5931: cực tại x = ±0,025,
   // mũ cầu y = 0,024). Cọc a là phía trục cần gạt; không phân biệt cực tính.
+  // Đợt 1 điện 27/12: ampe/vôn analog — 2 cọc (+)/(−) tại vị trí chốt
+  // builder (x = ±0,03, mũ y = 0,036, z = 0,028 như điện kế).
+  'analog-ammeter': [
+    { terminalId: 'pos', offset: [0.03, 0.036, 0.028], polarity: 'pos', labelVi: 'Cọc (+) ampe kế', labelShortVi: '+' },
+    { terminalId: 'neg', offset: [-0.03, 0.036, 0.028], polarity: 'neg', labelVi: 'Cọc (−) ampe kế', labelShortVi: '−' },
+  ],
+  'analog-voltmeter': [
+    { terminalId: 'pos', offset: [0.03, 0.036, 0.028], polarity: 'pos', labelVi: 'Cọc (+) vôn kế', labelShortVi: '+' },
+    { terminalId: 'neg', offset: [-0.03, 0.036, 0.028], polarity: 'neg', labelVi: 'Cọc (−) vôn kế', labelShortVi: '−' },
+  ],
+  // Bộ pin: 2 cọc tại 2 đầu hộp pin (builder battery-pack).
+  'battery-pack': [
+    { terminalId: 'pos', offset: [0.055, 0.062, 0], polarity: 'pos', labelVi: 'Cọc (+) bộ pin', labelShortVi: '+' },
+    { terminalId: 'neg', offset: [-0.055, 0.062, 0], polarity: 'neg', labelVi: 'Cọc (−) bộ pin', labelShortVi: '−' },
+  ],
   'switch-spst': [
     { terminalId: 'a', offset: [-0.025, 0.024, 0], polarity: null, labelVi: 'Cọc A khóa K', labelShortVi: 'A' },
     { terminalId: 'b', offset: [0.025, 0.024, 0], polarity: null, labelVi: 'Cọc B khóa K', labelShortVi: 'B' },
@@ -850,6 +873,10 @@ export const WIRED_ARCHETYPE_BY_ASSET_ID: Record<string, string> = {
   'OL3D-EQP-OLP-0001': 'optical-lamp',
   // Vòng 42 (WF-05 bước 2): công tắc K.
   'OL3D-EQP-SWT-0001': 'switch-spst',
+  // Đợt 1 điện 27/12/2026.
+  'OL3D-EQP-AMA-0001': 'analog-ammeter',
+  'OL3D-EQP-VMA-0001': 'analog-voltmeter',
+  'OL3D-EQP-BAT-0001': 'battery-pack',
 };
 
 /** R trong của ampe kế (0,01 Ω — GIẢ ĐỊNH mô phỏng, cần lab xác nhận). */
@@ -907,6 +934,9 @@ export interface WiredMeterReading {
   topology: 'series' | 'parallel' | 'incomplete' | 'invalid';
   measuredVoltageV?: number;
   measuredCurrentA?: number;
+  /** Đợt 1 điện: giá trị có dấu theo chiều cọc a→b (analog ngược cực < 0). */
+  signedMeasuredVoltageV?: number;
+  signedMeasuredCurrentA?: number;
   from?: CircuitTerminalRef;
   to?: CircuitTerminalRef;
   parallelAcrossInstanceId?: string | null;
@@ -964,6 +994,13 @@ export interface WiredCircuitState {
    * PSU(+) → K → AMP → SOC → PSU(−); '' khi vòng kín. Analog
    * missingBackboneSegment nhưng cho mạch WF-05. */
   lampLoopMissingSegment: string;
+  /** Đợt 1 điện 27/12: nguồn đang cấp mạch (PSU lý tưởng / bộ pin thật). */
+  sourceKind: 'psu' | 'battery' | null;
+  sourceEmfV: number;
+  sourceInternalOhms: number;
+  /** U giữa 2 cực nguồn khi có tải (pin: nℰ − Ir; PSU bật: U đặt). */
+  sourceTerminalVoltageV: number;
+  sourceCurrentA: number;
   reasonVi: string;
   reasonKey: string;
   reasonParams: Record<string, string>;
@@ -986,6 +1023,11 @@ const WIRED_EMPTY: Omit<WiredCircuitState, 'reasonVi' | 'reasonKey' | 'reasonPar
   lampLoopClosed: false,
   lampLoopSwitchBypassed: false,
   lampLoopMissingSegment: '',
+  sourceKind: null,
+  sourceEmfV: 0,
+  sourceInternalOhms: 0,
+  sourceTerminalVoltageV: 0,
+  sourceCurrentA: 0,
 };
 
 export function solveWiredCircuit(
@@ -1000,17 +1042,47 @@ export function solveWiredCircuit(
   const onBench = (inst: SceneInstance): boolean =>
     Boolean(inst.visible) && inst.instanceState?.attachmentSlot !== 'shelf';
 
-  const psu = instances.find(
+  const psuUnit = instances.find(
     (i) => onBench(i) && archOf(i) === 'optical-power-supply',
   );
-  const res = instances.find(
+  // Đợt 1 điện 27/12: bộ pin thật là nguồn thay thế khi không có PSU
+  // trên bàn (PSU có mặt thì PSU thắng — một nguồn duy nhất cho solver).
+  const batteryUnit = ELECTRIC_ANALOG_DEVICES_ENABLED
+    ? instances.find((i) => onBench(i) && archOf(i) === 'battery-pack')
+    : undefined;
+  const sourceKind: 'psu' | 'battery' | null = psuUnit
+    ? 'psu'
+    : batteryUnit
+      ? 'battery'
+      : null;
+  const psu = psuUnit ?? batteryUnit;
+  const sourceEmfV =
+    sourceKind === 'battery'
+      ? batteryEmfV(batteryUnit?.instanceState.batteryCellCount)
+      : 0;
+  const sourceInternalOhms =
+    sourceKind === 'battery'
+      ? batteryInternalOhms(batteryUnit?.instanceState.batteryCellCount)
+      : 0;
+  // Vòng 2 đợt 1 điện 27/12 (Đ7): MỌI instance điện trở mẫu vào phân
+  // tích nút (2 điện trở song song phải cho R_tđ = 5 Ω), không chỉ
+  // instance đầu tiên. `res` (đầu tiên) giữ nghĩa backbone WF-12 cũ.
+  const resistors = instances.filter(
     (i) => onBench(i) && archOf(i) === 'resistor-sample',
   );
+  const res = resistors[0];
+  const resistanceOfResistor = (inst: SceneInstance): number =>
+    Math.max(0, (inst.instanceState.resistanceOhms as number | undefined) ?? 10);
   const rhe = instances.find(
     (i) => onBench(i) && archOf(i) === 'rheostat',
   );
   const meters = instances.filter(
-    (i) => onBench(i) && archOf(i) === 'digital-multimeter',
+    (i) =>
+      onBench(i) &&
+      (archOf(i) === 'digital-multimeter' ||
+        (ELECTRIC_ANALOG_DEVICES_ENABLED &&
+          (archOf(i) === 'analog-ammeter' ||
+            archOf(i) === 'analog-voltmeter'))),
   );
   // Vòng 14 (1b): đui đèn SOC — NHIỀU bóng, không `find` 1 cái. Mỗi bóng
   // có cạnh nội bộ là điện trở bóng (mặc định 12 Ω — cùng giả định mô
@@ -1023,14 +1095,20 @@ export function solveWiredCircuit(
     return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 12;
   };
 
-  const rRes = Math.max(0, (res?.instanceState.resistanceOhms as number | undefined) ?? 10);
+  const rRes = res ? resistanceOfResistor(res) : 10;
   const rRhe = Math.max(0, (rhe?.instanceState.rheostatOhms as number | undefined) ?? 10);
   const resistanceTotalOhms = (res ? rRes : 0) + (rhe ? rRhe : 0);
 
-  const psuOn = psu?.instanceState.isPoweredOn === true;
+  // Pin thật luôn có suất điện động (không công tắc nguồn); PSU theo nút bật.
+  const psuOn =
+    sourceKind === 'battery'
+      ? true
+      : psu?.instanceState.isPoweredOn === true;
   const psuState = psu?.instanceState ?? {};
   const supplyVoltageV =
-    typeof psuState.voltageSetting === 'number' && psuState.voltageSetting > 0
+    sourceKind === 'battery'
+      ? sourceEmfV
+      : typeof psuState.voltageSetting === 'number' && psuState.voltageSetting > 0
       ? psuState.voltageSetting
       : typeof psuState.voltageStepV === 'number' && psuState.voltageStepV > 0
         ? psuState.voltageStepV
@@ -1103,6 +1181,22 @@ export function solveWiredCircuit(
   const activePairOf = (
     meter: SceneInstance,
   ): { a: CircuitTerminalRef; b: CircuitTerminalRef; resistanceOhms: number } | null => {
+    // Đợt 1 điện: analog chỉ một cặp cọc (+)/(−); R trong theo thang
+    // đang chọn vào solver như điện trở thật (ampe nối tiếp đổi mạch,
+    // vôn song song rút dòng nhỏ — đúng vật lí, là bài học).
+    const arch = archOf(meter);
+    if (arch === 'analog-ammeter' || arch === 'analog-voltmeter') {
+      const spec =
+        arch === 'analog-ammeter' ? ANALOG_AMMETER_SPEC : ANALOG_VOLTMETER_SPEC;
+      return {
+        a: { instanceId: meter.instanceId, terminalId: 'pos' },
+        b: { instanceId: meter.instanceId, terminalId: 'neg' },
+        resistanceOhms: analogInternalOhms(
+          spec,
+          meter.instanceState.analogRangeMax,
+        ),
+      };
+    }
     const mode =
       (meter.instanceState.multimeterMode as string | undefined) ??
       (meter.assetId === 'OL3D-EQP-AMP-0001' ? 'DCA' : 'DCV');
@@ -1121,6 +1215,8 @@ export function solveWiredCircuit(
     };
   };
   const inactiveTerminalsOf = (meter: SceneInstance): string[] => {
+    const arch = archOf(meter);
+    if (arch === 'analog-ammeter' || arch === 'analog-voltmeter') return [];
     const mode =
       (meter.instanceState.multimeterMode as string | undefined) ??
       (meter.assetId === 'OL3D-EQP-AMP-0001' ? 'DCA' : 'DCV');
@@ -1144,7 +1240,14 @@ export function solveWiredCircuit(
   // nút → điện áp NaN, mọi số đo thành NaN/0 (lỗi phát hiện qua fixture
   // WF-12 RHE=0 ở verify-vong4-guards.ts).
   if (rhe && rRhe === 0 && rheA && rheB) union(nodeKey(rheA), nodeKey(rheB));
-  if (res && rRes === 0 && resA && resB) union(nodeKey(resA), nodeKey(resB));
+  for (const rInst of resistors) {
+    if (resistanceOfResistor(rInst) === 0) {
+      union(
+        nodeKey({ instanceId: rInst.instanceId, terminalId: 'a' }),
+        nodeKey({ instanceId: rInst.instanceId, terminalId: 'b' }),
+      );
+    }
+  }
   // Vòng 14 (1b): bóng 0 Ω cũng là dây dẫn — gộp 2 đầu thành một net
   // (nhánh đó đọc 0 V, không sáng; xem §4, topology 'invalid').
   for (const s of sockets) {
@@ -1198,15 +1301,23 @@ export function solveWiredCircuit(
   const swtClosed = swt?.instanceState.isClosed === true;
   const swtA = refOf(swt, 'a');
   const swtB = refOf(swt, 'b');
-  const ampInst = meters.find((m) => m.assetId === 'OL3D-EQP-AMP-0001');
+  const ampInst = meters.find(
+    (m) =>
+      m.assetId === 'OL3D-EQP-AMP-0001' || archOf(m) === 'analog-ammeter',
+  );
   const ampPair = ampInst ? activePairOf(ampInst) : null;
   const lampLoopEdges = (): Array<[string, string]> => {
     const edges: Array<[string, string]> = [];
     if (rheA && rheB) edges.push([netOf(rheA), netOf(rheB)]);
-    if (resA && resB) edges.push([netOf(resA), netOf(resB)]);
+    for (const rInst of resistors) {
+      edges.push([
+        netOf({ instanceId: rInst.instanceId, terminalId: 'a' }),
+        netOf({ instanceId: rInst.instanceId, terminalId: 'b' }),
+      ]);
+    }
     if (
       ampPair &&
-      ampPair.resistanceOhms === AMMETER_INTERNAL_RESISTANCE_OHMS &&
+      ampPair.resistanceOhms <= 0.5 &&
       wiredTerminals.has(nodeKey(ampPair.a)) &&
       wiredTerminals.has(nodeKey(ampPair.b))
     ) {
@@ -1286,6 +1397,14 @@ export function solveWiredCircuit(
     rheA && rheB ? [netOf(rheA), netOf(rheB)] : null;
   const resEdge: [string, string] | null =
     resA && resB ? [netOf(resA), netOf(resB)] : null;
+  // Đ7: cạnh mọi điện trở mẫu (instanceId + 2 net + R) dùng chung cho
+  // backbone, phân tích nút và phân loại topology.
+  const resistorSampleEdges = resistors.map((rInst) => ({
+    instanceId: rInst.instanceId,
+    u: netOf({ instanceId: rInst.instanceId, terminalId: 'a' }),
+    v: netOf({ instanceId: rInst.instanceId, terminalId: 'b' }),
+    r: resistanceOfResistor(rInst),
+  }));
 
   const meterPairs = new Map<
     string,
@@ -1330,7 +1449,7 @@ export function solveWiredCircuit(
     type Step = { u: string; v: string; rhe: boolean; res: boolean };
     const steps: Step[] = [
       { u: rheEdge[0], v: rheEdge[1], rhe: true, res: false },
-      { u: resEdge[0], v: resEdge[1], rhe: false, res: true },
+      ...resistorSampleEdges.map((e) => ({ u: e.u, v: e.v, rhe: false, res: true })),
       ...meterEdges.map((e) => ({ u: e.u, v: e.v, rhe: false, res: false })),
     ];
     const seen = new Set<string>();
@@ -1389,7 +1508,11 @@ export function solveWiredCircuit(
     const posNet = netOf(psuPos);
     const negNet = netOf(psuNeg);
     for (const m of meters) {
-      if (m.assetId !== 'OL3D-EQP-AMP-0001') continue;
+      if (
+        m.assetId !== 'OL3D-EQP-AMP-0001' &&
+        archOf(m) !== 'analog-ammeter'
+      )
+        continue;
       const pair = meterPairs.get(m.instanceId);
       if (!pair) continue;
       const na = netOf(pair.a);
@@ -1412,7 +1535,10 @@ export function solveWiredCircuit(
   // Cạnh 0 Ω đã gộp thành một net ở trên (coi như dây dẫn) nên không đưa
   // vào phân tích nút — 1/0 = Infinity sẽ làm NaN toàn bộ điện áp.
   if (rheEdge && rhe && rRhe > 0) resistorEdges.push({ u: rheEdge[0], v: rheEdge[1], r: rRhe });
-  if (resEdge && res && rRes > 0) resistorEdges.push({ u: resEdge[0], v: resEdge[1], r: rRes });
+  // Đ7: mọi điện trở mẫu R > 0 là một cạnh trở riêng trong phân tích nút.
+  for (const e of resistorSampleEdges) {
+    if (e.r > 0) resistorEdges.push({ u: e.u, v: e.v, r: e.r });
+  }
   // Vòng 14 (1b): cạnh bóng — phân tích nút tự tính U/I từng bóng, khớp
   // số của solver 2 bóng cũ đã xoá ở §1f (nối tiếp 6 V → U1 = U2 = 3 V,
   // I = 0,25 A; song song 6 V → U1 = U2 = 6 V, I1 = I2 = 0,5 A).
@@ -1436,17 +1562,31 @@ export function solveWiredCircuit(
     const posNet = netOf(psuPos);
     const negNet = netOf(psuNeg);
     voltageByNet.set(negNet, 0);
-    voltageByNet.set(posNet, u);
+    // Đợt 1 điện: PSU lý tưởng cố định net pos = U đặt. Bộ pin là nguồn
+    // Thevenin (ℰ nối tiếp r): net pos là ẩn số, cạnh dẫn nạp 1/r về
+    // net neg + bơm dòng ℰ/r — phân tích nút tự cho U_cực = nℰ − Ir
+    // với mọi cách mắc tải, kể cả hở mạch (U_cực = ℰ) và ngắn mạch
+    // qua tải trở thấp (U_cực sụt về gần 0, không vô cực/NaN).
+    const isBattery = sourceKind === 'battery' && sourceInternalOhms > 0;
+    if (!isBattery) voltageByNet.set(posNet, u);
     // Ẩn số: mọi net xuất hiện trong cạnh trở, trừ 2 net đã biết.
     const unknownNets: string[] = [];
     const unknownIndex = new Map<string, number>();
     for (const e of resistorEdges) {
       for (const n of [e.u, e.v]) {
-        if (n !== posNet && n !== negNet && !unknownIndex.has(n)) {
+        if (
+          n !== negNet &&
+          (isBattery || n !== posNet) &&
+          !unknownIndex.has(n)
+        ) {
           unknownIndex.set(n, unknownNets.length);
           unknownNets.push(n);
         }
       }
+    }
+    if (isBattery && !unknownIndex.has(posNet)) {
+      unknownIndex.set(posNet, unknownNets.length);
+      unknownNets.push(posNet);
     }
     const n = unknownNets.length;
     if (n > 0) {
@@ -1469,6 +1609,14 @@ export function solveWiredCircuit(
         } else if (iv !== undefined) {
           mat[iv][iv] += g;
           mat[iv][n] += (voltageByNet.get(e.u) ?? 0) * g;
+        }
+      }
+      if (isBattery) {
+        const gInt = 1 / sourceInternalOhms;
+        const iPos = unknownIndex.get(posNet);
+        if (iPos !== undefined) {
+          mat[iPos][iPos] += gInt;
+          mat[iPos][n] += sourceEmfV * gInt;
         }
       }
       // Khử Gauss với pivot từng phần (n ≤ 8 nên chi phí không đáng kể).
@@ -1501,6 +1649,57 @@ export function solveWiredCircuit(
   }
   const voltageOfNet = (net: string): number => voltageByNet.get(net) ?? 0;
 
+  // Đợt 1 điện: U_cực + dòng nguồn từ cùng phân tích nút (một nguồn
+  // sự thật). Pin hở mạch: U_cực = ℰ, I = 0. Ngắn mạch trực tiếp 2 cực
+  // (pos/neg chung net): U_cực = 0, I_ngắn = ℰ/r — chỉ cảnh báo, không
+  // cầu chì đứt đợt này (CLB chốt 27/12).
+  const sourceFields = ((): Pick<
+    WiredCircuitState,
+    | 'sourceKind'
+    | 'sourceEmfV'
+    | 'sourceInternalOhms'
+    | 'sourceTerminalVoltageV'
+    | 'sourceCurrentA'
+  > => {
+    if (!psu || !psuPos || !psuNeg) {
+      return {
+        sourceKind: null,
+        sourceEmfV: 0,
+        sourceInternalOhms: 0,
+        sourceTerminalVoltageV: 0,
+        sourceCurrentA: 0,
+      };
+    }
+    const posNet = netOf(psuPos);
+    const negNet = netOf(psuNeg);
+    if (posNet === negNet) {
+      return {
+        sourceKind,
+        sourceEmfV: sourceKind === 'battery' ? sourceEmfV : supplyVoltageV,
+        sourceInternalOhms,
+        sourceTerminalVoltageV: 0,
+        sourceCurrentA:
+          sourceKind === 'battery' && sourceInternalOhms > 0
+            ? sourceEmfV / sourceInternalOhms
+            : 0,
+      };
+    }
+    const terminalV = Math.abs(voltageOfNet(posNet) - voltageOfNet(negNet));
+    let loadCurrentA = 0;
+    for (const e of resistorEdges) {
+      if (e.u === posNet) loadCurrentA += (voltageOfNet(e.u) - voltageOfNet(e.v)) / e.r;
+      else if (e.v === posNet)
+        loadCurrentA += (voltageOfNet(e.v) - voltageOfNet(e.u)) / e.r;
+    }
+    return {
+      sourceKind,
+      sourceEmfV: sourceKind === 'battery' ? sourceEmfV : supplyVoltageV,
+      sourceInternalOhms,
+      sourceTerminalVoltageV: Number.isFinite(terminalV) ? terminalV : 0,
+      sourceCurrentA: Number.isFinite(loadCurrentA) ? loadCurrentA : 0,
+    };
+  })();
+
   // --- Dòng mạch chính + U_RES (qua sụt áp trên RHE / RES — tự động gồm
   // R_A khi ampe kế đang nối tiếp trong vòng).
   const isCircuitClosed = backboneClosed && psuOn && !isShortCircuit;
@@ -1524,7 +1723,9 @@ export function solveWiredCircuit(
   // Ngoại lệ: đồng hồ đang đoản mạch nguồn (2 đầu = PSU+/PSU−) → song song.
   const connEdges: Array<{ u: string; v: string; owner: string }> = [];
   if (rheEdge) connEdges.push({ u: rheEdge[0], v: rheEdge[1], owner: 'rheostat' });
-  if (resEdge) connEdges.push({ u: resEdge[0], v: resEdge[1], owner: 'resistor' });
+  for (const e of resistorSampleEdges) {
+    connEdges.push({ u: e.u, v: e.v, owner: e.instanceId });
+  }
   connEdges.push(...meterEdges);
   // Vòng 14 (1b): cạnh bóng vào đồ thị liên thông — bridge test của bóng
   // và của đồng hồ đều dùng chung (VOL bắc qua bóng cần cạnh này).
@@ -1540,11 +1741,9 @@ export function solveWiredCircuit(
       instanceId: rhe.instanceId,
       nets: [netOf(rheA), netOf(rheB)],
     });
-  if (res && resA && resB)
-    componentNets.push({
-      instanceId: res.instanceId,
-      nets: [netOf(resA), netOf(resB)],
-    });
+  for (const e of resistorSampleEdges) {
+    componentNets.push({ instanceId: e.instanceId, nets: [e.u, e.v] });
+  }
   // Vòng 14 (1b): đui đèn vào bảng net — VOL song song qua bóng thì
   // parallelAcrossInstanceId là đui đèn đó (guard WF-13 s2 cần).
   for (const s of sockets) {
@@ -1670,7 +1869,8 @@ export function solveWiredCircuit(
     // vd VOL song song với RES — không được xoá cả cạnh RES theo).
     const isParallel =
       classifyEdgeTopology(netA, netB, m.instanceId) === 'parallel';
-    const voltage = Math.abs(voltageOfNet(netA) - voltageOfNet(netB));
+    const signedVoltage = voltageOfNet(netA) - voltageOfNet(netB);
+    const voltage = Math.abs(signedVoltage);
     const current = voltage / pair.resistanceOhms;
     let parallelAcrossInstanceId: string | null = null;
     if (isParallel) {
@@ -1689,6 +1889,8 @@ export function solveWiredCircuit(
       topology: isParallel ? 'parallel' : 'series',
       measuredVoltageV: voltage,
       measuredCurrentA: current,
+      signedMeasuredVoltageV: signedVoltage,
+      signedMeasuredCurrentA: signedVoltage / pair.resistanceOhms,
       from: pair.a,
       to: pair.b,
       parallelAcrossInstanceId,
@@ -1777,6 +1979,7 @@ export function solveWiredCircuit(
     return {
       ...WIRED_EMPTY,
       ...lampLoopFields,
+      ...sourceFields,
       meters: meterReadings,
       branches: branchReadings,
       wiredTopology,
@@ -1790,6 +1993,7 @@ export function solveWiredCircuit(
     return {
       ...WIRED_EMPTY,
       ...lampLoopFields,
+      ...sourceFields,
       isShortCircuit: true,
       backboneClosed,
       meters: meterReadings,
@@ -1807,6 +2011,7 @@ export function solveWiredCircuit(
     return {
       ...WIRED_EMPTY,
       ...lampLoopFields,
+      ...sourceFields,
       meters: meterReadings,
       branches: branchReadings,
       wiredTopology,
@@ -1822,10 +2027,18 @@ export function solveWiredCircuit(
       }),
     };
   }
-  if (!backboneClosed) {
+  // Đợt 1 điện: mạch pin + tải (R/bóng) không qua biến trở vẫn là mạch
+  // kín thật (dòng nguồn > 0 từ phân tích nút) — backboneClosed giữ
+  // nguyên nghĩa WF-12 (qua cả RHE+RES) để guard cũ không đổi nghĩa.
+  const batteryLoadClosed =
+    sourceKind === 'battery' &&
+    !isShortCircuit &&
+    sourceFields.sourceCurrentA > 1e-9;
+  if (!backboneClosed && !batteryLoadClosed) {
     return {
       ...WIRED_EMPTY,
       ...lampLoopFields,
+      ...sourceFields,
       meters: meterReadings,
       branches: branchReadings,
       wiredTopology,
@@ -1843,6 +2056,7 @@ export function solveWiredCircuit(
     return {
       ...WIRED_EMPTY,
       ...lampLoopFields,
+      ...sourceFields,
       meters: meterReadings,
       branches: branchReadings,
       wiredTopology,
@@ -1857,12 +2071,12 @@ export function solveWiredCircuit(
   }
   return {
     isCircuitClosed: true,
-    backboneClosed: true,
+    backboneClosed,
     isShortCircuit: false,
     psuInstanceId: psu.instanceId,
     supplyVoltageV,
     resistanceTotalOhms,
-    currentA,
+    currentA: backboneClosed ? currentA : sourceFields.sourceCurrentA,
     voltageAtResistorV,
     meters: meterReadings,
     branches: branchReadings,
@@ -1870,6 +2084,7 @@ export function solveWiredCircuit(
     lampVoltageV,
     lampConnected,
     ...lampLoopFields,
+    ...sourceFields,
     ...solverReason('solver.wiring.closed', {
       p0: supplyVoltageV.toFixed(1),
       p1: resistanceTotalOhms.toFixed(1),
@@ -1942,6 +2157,11 @@ export function stampWiredCircuitReadings(
             lampLoopClosed: wired.lampLoopClosed,
             lampLoopSwitchBypassed: wired.lampLoopSwitchBypassed,
             lampLoopMissingSegment: wired.lampLoopMissingSegment,
+            sourceKind: wired.sourceKind ?? undefined,
+            sourceEmfV: wired.sourceEmfV,
+            sourceInternalOhms: wired.sourceInternalOhms,
+            sourceTerminalVoltageV: wired.sourceTerminalVoltageV,
+            sourceCurrentA: wired.sourceCurrentA,
             reasonVi: wired.reasonVi,
             reasonKey: wired.reasonKey,
             reasonParams: wired.reasonParams,
