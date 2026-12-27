@@ -1,0 +1,30 @@
+import { readFileSync } from 'node:fs';
+import { KHTN9_LESSON_INDEX, KHTN9_TOPICS } from '../src/lessons/lessonIndexKhtn9';
+import { KHTN9_LESSON_SPECS, loadLessonSpec } from '../src/lessons/lessonSpecsKhtn9';
+import { lessonPickerEnabled } from '../src/lessons/lessonTypes';
+
+let pass = 0, fail = 0;
+const check = (name: string, ok: boolean) => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}`); };
+
+check('index 3 bai mau', KHTN9_LESSON_INDEX.length === 3);
+check('topics co anh sang + dien', KHTN9_TOPICS.length === 2);
+check('workflowRef WF-07/WF-06/WF-12', KHTN9_LESSON_INDEX.map(l => l.workflowRef).join(',') === 'WF-07,WF-06,WF-12');
+check('tat ca pending-teacher-review', KHTN9_LESSON_INDEX.every(l => l.status === 'pending-teacher-review'));
+check('neo CHUA KIEM CHUNG', KHTN9_LESSON_INDEX.every(l => l.anchorNoteVi.includes('CHƯA KIỂM CHỨNG')));
+check('lessonId duy nhat', new Set(KHTN9_LESSON_INDEX.map(l => l.lessonId)).size === 3);
+check('spec du 3', Object.keys(KHTN9_LESSON_SPECS).length === 3);
+check('spec workflowRef khop index', KHTN9_LESSON_INDEX.every(l => KHTN9_LESSON_SPECS[l.lessonId]?.workflowRef === l.workflowRef));
+check('spec co thiet bi + guardRef', Object.values(KHTN9_LESSON_SPECS).every(s => s.equipmentArchetypes.length > 0 && JSON.stringify(s.steps).includes('guardRef')));
+check('rollback flag off', lessonPickerEnabled({ getItem: () => 'off' }) === false);
+check('rollback flag mac dinh on', lessonPickerEnabled({ getItem: () => null }) === true);
+const app = readFileSync('src/App.tsx', 'utf8');
+check('App khong import barrel experiments', !/from '\.\/experiments'/.test(app));
+check('App lazy LessonPickerModal', app.includes("import('./components/modals/LessonPickerModal')"));
+check('App khong import lessonSpecs tinh', !app.includes('lessonSpecsKhtn9'));
+const modal = readFileSync('src/components/modals/LessonPickerModal.tsx', 'utf8');
+check('modal dynamic import spec', modal.includes("await import('../../lessons/lessonSpecsKhtn9')"));
+const spec = await loadLessonSpec('khtn9-bai11-dien-tro-dinh-luat-ohm');
+check('loadLessonSpec Ohm WF-12', spec?.workflowRef === 'WF-12');
+check('loadLessonSpec la null', (await loadLessonSpec('khong-co')) === null);
+console.log(`\n${pass} PASS / ${fail} FAIL`);
+process.exit(fail ? 1 : 0);

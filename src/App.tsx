@@ -152,6 +152,12 @@ const CurriculumMapModal = lazy(() =>
     default: m.CurriculumMapModal,
   })),
 );
+// Đợt 0 khung chọn bài 27/12/2026: modal chọn khối/chủ đề/bài nạp lười.
+const LessonPickerModal = lazy(() =>
+  import('./components/modals/LessonPickerModal').then((m) => ({
+    default: m.LessonPickerModal,
+  })),
+);
 // Bảng tiến độ lớp trực tiếp (14/12/2026): 2 panel HS/GV chỉ tải khi mở
 // (lazy như CurriculumMapModal) để không phình chunk chính; client nhẹ
 // (heartbeat/debounce) import tĩnh để chỉ báo lớp + khôi phục phiên chạy
@@ -428,6 +434,7 @@ export default function App() {
   const [privacyModalVariant, setPrivacyModalVariant] = useState<'policy' | 'consent'>('policy');
   // Vòng 16 §4 (INT-11): bảng đối chiếu chương trình mở từ link trong XapiPanel.
   const [showCurriculumMap, setShowCurriculumMap] = useState<boolean>(false);
+  const [showLessonPicker, setShowLessonPicker] = useState<boolean>(false);
   const [isTeacherCameraDisabled, setIsTeacherCameraDisabled] = useState<boolean>(() =>
     typeof window === 'undefined' ? false : isTeacherCameraDisabledFlag(window.localStorage),
   );
@@ -8348,6 +8355,29 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      {showLessonPicker && (
+        <Suspense fallback={null}>
+          <LessonPickerModal
+            isOpen={showLessonPicker}
+            onClose={() => setShowLessonPicker(false)}
+            onSelectWorkflow={(workflowId) => {
+              window.dispatchEvent(
+                new CustomEvent('openlab:start-workflow', { detail: { workflowId } }),
+              );
+              setShowLessonPicker(false);
+            }}
+          />
+        </Suspense>
+      )}
+      <button
+        type="button"
+        data-hand-clickable="lesson-picker-open"
+        onClick={() => setShowLessonPicker(true)}
+        className="fixed top-16 left-3 z-40 px-3 py-1.5 rounded-lg bg-sky-600/90 hover:bg-sky-500 text-white text-sm font-bold cursor-pointer"
+      >
+        Chọn bài
+      </button>
 
       {/* Vòng 15 (C) — Modal chính sách dữ liệu / cổng đồng ý camera. */}
       <Suspense fallback={null}>
