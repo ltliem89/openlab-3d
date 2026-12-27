@@ -29,7 +29,7 @@ import {
 import type { ExplorerTabId } from './components/panels/AssetExplorerPanel';
 import { SceneHierarchyPanel } from './components/panels/SceneHierarchyPanel';
 // Vòng 9 (2a): App đọc ngôn ngữ hiện tại để hiển thị dữ liệu song ngữ.
-import { useLanguage, translate } from './i18n/LanguageContext';
+import { useLanguage, translate } from './i18n/LanguageContext'; import { lessonPickerEnabled } from './lessons/lessonTypes'; // Đợt 1 KHTN9: cờ rollback ẩn cả nút Chọn bài (nợ P2 đợt 0).
 // Vòng 6 (D): 3 panel lớn chỉ tải khi hiển thị, giảm tiếp chunk chính.
 const AssetExplorerPanel = lazy(() =>
   import('./components/panels/AssetExplorerPanel').then((m) => ({
@@ -8356,7 +8356,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {showLessonPicker && (
+      {showLessonPicker && lessonPickerEnabled() && (
         <Suspense fallback={null}>
           <LessonPickerModal
             isOpen={showLessonPicker}
@@ -8370,6 +8370,7 @@ export default function App() {
           />
         </Suspense>
       )}
+      {lessonPickerEnabled() && (
       <button
         type="button"
         data-hand-clickable="lesson-picker-open"
@@ -8378,6 +8379,7 @@ export default function App() {
       >
         Chọn bài
       </button>
+      )}
 
       {/* Vòng 15 (C) — Modal chính sách dữ liệu / cổng đồng ý camera. */}
       <Suspense fallback={null}>

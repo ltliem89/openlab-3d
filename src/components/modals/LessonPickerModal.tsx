@@ -1,5 +1,6 @@
 /**
- * Đợt 0 khung chọn bài (27/12/2026): khối → chủ đề → bài.
+ * Khung chọn bài (đợt 0 + đợt 1 KHTN 9, 27/12/2026): khối → chủ đề → bài,
+ * đủ 51 bài; bài chưa có workflow thật bị khóa, không giả vờ chạy.
  * Modal nạp lười; chọn bài mới dynamic-import LessonSpec rồi phát
  * 'openlab:start-workflow' như CurriculumMapModal (App không import
  * engine/barrel experiments). Neo KNTT CHƯA KIỂM CHỨNG sách in.
@@ -57,15 +58,22 @@ export const LessonPickerModal: React.FC<LessonPickerModalProps> = ({ isOpen, on
           ))}
         </div>
         <div className="px-5 pb-5 overflow-y-auto flex flex-col gap-2">
-          {lessons.map((l) => (
-            <button key={l.lessonId} type="button" onClick={() => void pick(l.lessonId, l.workflowRef)}
-              className="text-left px-4 py-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer">
+          {lessons.map((l) => {
+            const runnable = Boolean(l.workflowRef);
+            const readinessVi = l.readiness === 'ready-now' ? 'Mô phỏng được ngay'
+              : l.readiness === 'needs-equipment' ? 'Cần thêm thiết bị' : 'Lý thuyết/mô hình';
+            return (
+            <button key={l.lessonId} type="button" disabled={!runnable}
+              onClick={() => void pick(l.lessonId, l.workflowRef)}
+              className={`text-left px-4 py-3 rounded-xl border border-white/10 ${runnable ? 'bg-white/5 hover:bg-white/10 cursor-pointer' : 'bg-white/[0.02] opacity-60 cursor-not-allowed'}`}>
               <div className="font-bold">Bài {l.lessonNo}. {l.titleVi}</div>
               <div className="text-xs text-white/60">
-                {l.kind === 'lab' ? 'Thí nghiệm' : l.kind === 'observe' ? 'Quan sát' : 'Lí thuyết'} · {l.anchorNoteVi} · chờ giáo viên duyệt
+                {readinessVi}{runnable ? '' : ' · chưa chạy được'} · {l.anchorNoteVi} · {l.status === 'draft' ? 'bản nháp' : 'chờ giáo viên duyệt'}
+                {l.noteVi ? ` · ${l.noteVi}` : ''}
               </div>
             </button>
-          ))}
+            );
+          })}
           {lessons.length === 0 && <div className="text-white/60 text-sm">Chưa có bài mẫu cho lựa chọn này.</div>}
         </div>
       </div>

@@ -5,6 +5,8 @@
  */
 export type LessonKind = 'lab' | 'observe' | 'theory-only';
 export type LessonStatus = 'ready' | 'draft' | 'pending-teacher-review';
+/** Mức sẵn sàng mô phỏng theo ma trận chương trình. */
+export type LessonReadiness = 'ready-now' | 'needs-equipment' | 'theory-model';
 
 export interface LessonTopic {
   topicId: string;
@@ -20,7 +22,10 @@ export interface LessonIndexEntry {
   lessonNo: number;
   titleVi: string;
   kind: LessonKind;
+  readiness: LessonReadiness;
   workflowRef?: string;
+  /** Ghi rõ vì sao chưa chạy được / còn thiếu gì. */
+  noteVi?: string;
   status: LessonStatus;
   /** Neo SGK chưa đối chiếu sách in. */
   anchorNoteVi: string;
