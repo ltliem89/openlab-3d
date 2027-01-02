@@ -163,11 +163,13 @@ check('PHM chưa chọn chế độ -> fail', guard('WF-15', 3, [inst(PHM)]).isP
 check('PHM ở chế độ V (không phải pH) -> fail', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'V', multimeterValue: 7.0 })]).isPassed, false);
 check('PHM chế độ pH, chưa có số đọc -> fail', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH' })]).isPassed, false);
 check('PHM pH=5,00 (không khớp mẫu) -> fail', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 5.0 })]).isPassed, false);
-const g153a = guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 2.9 }), ...threeTubes()]);
+const g153a = guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 2.9, phElectrodeImmersed: true, phCalibrated: true }), ...threeTubes()]);
 check('PHM pH=2,90 (Axit) -> pass', g153a.isPassed, true, g153a.reasonVi);
-check('PHM pH=7,00 (Nước cất) -> pass', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 7.0 }), ...threeTubes()]).isPassed, true);
-check('PHM pH=11,50 (Kiềm) -> pass', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 11.5 }), ...threeTubes()]).isPassed, true);
-check('PHM pH=7,04 (trong dung sai) -> pass', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 7.04 }), ...threeTubes()]).isPassed, true);
+check('PHM pH=7,00 (Nước cất) -> pass', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 7.0, phElectrodeImmersed: true, phCalibrated: true }), ...threeTubes()]).isPassed, true);
+check('PHM pH=11,50 (Kiềm) -> pass', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 11.5, phElectrodeImmersed: true, phCalibrated: true }), ...threeTubes()]).isPassed, true);
+check('PHM pH=7,04 (trong dung sai) -> pass', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 7.04, phElectrodeImmersed: true, phCalibrated: true }), ...threeTubes()]).isPassed, true);
+check('PHM chưa nhúng điện cực -> fail phReady', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 2.9, phCalibrated: true }), ...threeTubes()]).isPassed, false);
+check('PHM chưa hiệu chuẩn -> fail phReady', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 2.9, phElectrodeImmersed: true }), ...threeTubes()]).isPassed, false);
 check('PHM pH=2,90 nhưng thiếu 3 ống mẫu -> fail (V71 §2.6 s3g: s3 kiểm tra lại bước 1)', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 2.9 })]).isPassed, false);
 check('PHM pH=7,06 (ngoài dung sai) -> fail', guard('WF-15', 3, [inst(PHM, { multimeterMode: 'pH', multimeterValue: 7.06 })]).isPassed, false);
 console.log(`    reason: ${g153a.reasonVi}`);

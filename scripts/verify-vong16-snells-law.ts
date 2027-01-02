@@ -7,7 +7,8 @@
  * Phạm vi:
  * - (c.0) Tia khúc xạ 3D: công thức Snell đúng chiều sin r = sin i / 1,5
  *   (không còn * 1,5); nhánh ẩn tia khi sinR >= 1,0 đã xóa; toast sửa
- *   "sin r = sin i / 1,5"; preset 41,8° + toast TIR (Bài 6) giữ nguyên.
+ *   "sin r = sin i / 1,5"; preset 41,8°/60° + toast TIR đã GỠ 28/12/2026
+ *   (P0-1: Bài 6 khóa, chiều vào không có phản xạ toàn phần).
  * - (c.1) Trường readRefractedAngleDeg trong instanceState; ô nhập số
  *   trong DeviceControlInspector (type number, min 0 max 90 step 0.5,
  *   ghi qua onUpdateInstanceState); key slb.readR/slb.readRNote 2 ngôn ngữ.
@@ -76,7 +77,7 @@ const appSrc = read('src/App.tsx');
 assert(appSrc.includes('sin r = sin i / 1,5'), 'toast sửa thành "sin r = sin i / 1,5"');
 assert(!appSrc.includes('sin r = 1,5·sin i'), 'không còn toast sai "sin r = 1,5·sin i"');
 assert(!appSrc.includes('khúc xạ ra không khí với sin r'), 'không còn toast "khúc xạ ra không khí" sai chiều');
-assert(appSrc.includes("angle >= 41.8") && appSrc.includes('PHẢN XẠ TOÀN PHẦN'), 'giữ nguyên preset 41,8° + toast TIR (Bài 6)');
+assert(!appSrc.includes('refraction-angle-42') && !appSrc.includes('refraction-angle-60') && !appSrc.includes('PHẢN XẠ TOÀN PHẦN'), 'đã gỡ preset 41,8°/60° + toast TIR sai chiều (P0-1, Bài 6 khóa)');
 
 // --- (c.1) Ô nhập r đọc trên đĩa ---
 console.log('\n--- (c.1) Trường readRefractedAngleDeg + ô nhập ---');

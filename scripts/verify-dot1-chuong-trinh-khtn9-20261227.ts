@@ -13,26 +13,26 @@ check('lessonNo 1..51 du, khong trung', KHTN9_LESSON_INDEX.every((l, i) => l.les
 check('lessonId duy nhat', new Set(KHTN9_LESSON_INDEX.map((l) => l.lessonId)).size === 51);
 check('10 chu de, moi bai thuoc chu de co that',
   KHTN9_TOPICS.length === 10 && KHTN9_LESSON_INDEX.every((l) => KHTN9_TOPICS.some((t) => t.topicId === l.topicId)));
-check('readiness 14 ready-now / 14 needs / 23 theory (dot 3B Bai 4 len ready-now)',
-  count('ready-now') === 14 && count('needs-equipment') === 14 && count('theory-model') === 23);
-check('ready-now 1..14 (dot 3B khap Vat li tru 15/17 thieu thiet bi)',
+check('readiness 49 ready-now / 1 needs (Bai 6 khoa P0-1) / 1 theory (Bai 51)',
+  count('ready-now') === 49 && count('needs-equipment') === 1 && count('theory-model') === 1);
+check('ready-now 1..50 tru Bai 6 khoa',
   KHTN9_LESSON_INDEX.filter((l) => l.readiness === 'ready-now').map((l) => l.lessonNo).join(',')
-    === '1,2,3,4,5,6,7,8,9,10,11,12,13,14');
+    === '1,2,3,4,5,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50');
 check('neo CHUA KIEM CHUNG sach in ca 51', KHTN9_LESSON_INDEX.every((l) => l.anchorNoteVi.includes('CHƯA KIỂM CHỨNG')));
-check('ready-now pending-teacher-review, con lai draft',
-  KHTN9_LESSON_INDEX.every((l) => l.readiness === 'ready-now'
+check('bai co workflow pending-teacher-review, Bai 6 khoa draft',
+  KHTN9_LESSON_INDEX.every((l) => l.workflowRef
     ? l.status === 'pending-teacher-review' : l.status === 'draft'));
 check('draft khong workflowRef (khong gia chay)',
   KHTN9_LESSON_INDEX.filter((l) => l.status === 'draft').every((l) => !l.workflowRef));
 check('bai chua chay co noteVi ly do',
   KHTN9_LESSON_INDEX.filter((l) => !l.workflowRef).every((l) => Boolean(l.noteVi)));
-check('14 bai co workflow that 1..14',
-  KHTN9_LESSON_INDEX.filter((l) => l.workflowRef).map((l) => l.lessonNo).join(',') === '1,2,3,4,5,6,7,8,9,10,11,12,13,14');
-check('workflowRef dung thu tu bai 1..14',
+check('50 bai co workflow that (tru Bai 6 khoa)',
+  KHTN9_LESSON_INDEX.filter((l) => l.workflowRef).map((l) => l.lessonNo).join(',') === '1,2,3,4,5,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51');
+check('workflowRef dung thu tu bai',
   KHTN9_LESSON_INDEX.filter((l) => l.workflowRef).map((l) => l.workflowRef).join(',')
-    === 'WF-20,WF-16,WF-17,WF-23,WF-07,WF-07,WF-21,WF-06,WF-06,WF-22,WF-12,WF-13,WF-18,WF-19');
-check('spec du 14, khop index',
-  Object.keys(KHTN9_LESSON_SPECS).length === 14
+    === 'WF-20,WF-16,WF-17,WF-23,WF-07,WF-21,WF-06,WF-06,WF-22,WF-12,WF-13,WF-18,WF-19,WF-214,WF-52,WF-215,WF-31,WF-32,WF-36,WF-33,WF-37,WF-38,WF-39,WF-40,WF-41,WF-34,WF-42,WF-43,WF-35,WF-53,WF-54,WF-55,WF-56,WF-57,WF-44,WF-24,WF-27,WF-28,WF-29,WF-30,WF-45,WF-46,WF-25,WF-26,WF-47,WF-48,WF-49,WF-50,WF-51,WF-58');
+check('spec du 50, khop index',
+  Object.keys(KHTN9_LESSON_SPECS).length === 50
   && KHTN9_LESSON_INDEX.filter((l) => l.workflowRef)
     .every((l) => KHTN9_LESSON_SPECS[l.lessonId]?.workflowRef === l.workflowRef));
 check('spec pending + neo + guardRef + thiet bi',
@@ -52,7 +52,7 @@ const modal = readFileSync('src/components/modals/LessonPickerModal.tsx', 'utf8'
 check('modal khoa bai chua co workflow + dynamic import spec',
   modal.includes('disabled={!runnable}') && modal.includes("await import('../../lessons/lessonSpecsKhtn9')"));
 check('loadLessonSpec Bai 12 WF-13', (await loadLessonSpec(byNo.get(12)!.lessonId))?.workflowRef === 'WF-13');
-check('loadLessonSpec bai draft null', (await loadLessonSpec(byNo.get(37)!.lessonId)) === null);
+check('loadLessonSpec Bai 6 khoa null', (await loadLessonSpec(byNo.get(6)!.lessonId)) === null);
 
 console.log(`\n${pass} PASS / ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

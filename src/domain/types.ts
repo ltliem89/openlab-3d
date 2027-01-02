@@ -144,7 +144,17 @@ export type ProceduralArchetype =
   | 'photogate-sensor'
   | 'analog-ammeter'
   | 'analog-voltmeter'
-  | 'battery-pack';
+  | 'battery-pack'
+  | 'magnetic-stirrer'
+  | 'ph-meter'
+  | 'transformer-model'
+  | 'ac-power-supply'
+  | 'anti-parallel-led-pair'
+  | 'transmission-line-model'
+  | 'solar-panel'
+  | 'wind-turbine'
+  | 'hydro-turbine'
+  | 'life-timeline';
 
 export interface QuantityValue {
   value: number;
@@ -409,6 +419,10 @@ export interface SceneInstance {
     // Vòng 4 (C-18/C-19) — trường có kiểu rõ, không dùng index signature.
     sampleMassG?: number; // NAC-0001: khối lượng muối đã xúc (g), mặc định 0 = chưa xúc
     stirTimeS?: number; // STR-0001: thời gian đã khuấy tích lũy (giây thật)
+    phElectrodeImmersed?: boolean; // PHM-0001: bầu điện cực đã nhúng ngập dung dịch
+    phCalibrated?: boolean; // PHM-0001: đã hiệu chuẩn điểm chuẩn 4,01/6,86/9,18
+    densityMeasuredMassG?: number; // SLD-0001: m cân đo được khi vật trên đĩa (stamp reconcile, KHTN8 Bài 13/14)
+    densityDisplacedVolumeCm3?: number; // SLD-0001: V = mực dâng ống đong khi vật chìm (stamp reconcile)
     handStirSweeps?: number; // Ngày 5: số lượt khuấy que tay ≥180° (trường riêng, không trộn stirTimeS)
     keyboardStirSweeps?: number; // P1-3 21/12: lượt khuấy phím K — trường riêng, guard WF-10 KHÔNG đọc (không bịa lượt tay)
     resistanceOhms?: number; // RES-0001: điện trở mẫu (Ω), mặc định 10

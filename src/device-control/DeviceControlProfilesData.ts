@@ -95,6 +95,48 @@ function electricProfile(cfg: {
   };
 }
 
+
+/** Vòng sửa thiết bị 2: helper profile nhiều bộ phận, guard ghi rõ. */
+function deviceProfileV2(cfg: {
+  deviceId: string; archetype: DeviceControlProfile['archetype']; group: string;
+  titleVi: string; lessonVi: string;
+  initialState: Record<string, unknown>;
+  stateSchema: Record<string, 'number' | 'boolean' | 'string' | 'object'>;
+  parts: Array<{
+    partId: string; nodeName: string; nameVi: string; role: string;
+    controlType: DeviceControlProfile['parts'][number]['controlType'];
+    stateKey: string; limits?: { min: number; max: number; step: number; unit: string };
+    defaultValue?: number | boolean | string; guards?: string[];
+    functionVi: string; operationGuideVi: string; expectedFeedbackVi: string;
+    commonErrorsVi: string; safetyNotesVi: string;
+  }>;
+  equationLatex: string; equationMeaningVi: string;
+  outputs: DeviceControlProfile['outputs']; safety: string;
+  evaluateOutputs: (state: Record<string, any>) => Record<string, any>;
+}): DeviceControlProfile {
+  return {
+    deviceId: cfg.deviceId, archetype: cfg.archetype, titleVi: cfg.titleVi,
+    group: cfg.group, curriculumLessonVi: cfg.lessonVi,
+    technicalStandardVi: 'SGK KHTN 9 KNTT · neo CHƯA KIỂM CHỨNG sách in',
+    initialState: cfg.initialState, stateSchema: cfg.stateSchema, transitions: [],
+    parts: cfg.parts.map((part) => ({
+      partId: part.partId, nodeName: part.nodeName, nameVi: part.nameVi,
+      role: part.role, controlType: part.controlType, stateKey: part.stateKey,
+      limits: part.limits, defaultValue: part.defaultValue, guards: part.guards,
+      helpId: `help-${part.partId}`,
+      help: {
+        title: part.nameVi, partNameVi: part.nameVi, functionVi: part.functionVi,
+        operationGuideVi: part.operationGuideVi, expectedFeedbackVi: part.expectedFeedbackVi,
+        commonErrorsVi: part.commonErrorsVi, safetyNotesVi: part.safetyNotesVi,
+      },
+    })),
+    equations: [{ id: `eq-${cfg.deviceId}`, latex: cfg.equationLatex, meaningVi: cfg.equationMeaningVi }],
+    outputs: cfg.outputs, safetyRules: [cfg.safety],
+    testCases: [{ id: `TC-${cfg.deviceId}`, name: cfg.titleVi, expected: 'Guard/biên trong profile khớp state thật; chưa thao tác không hiện số đo ma' }],
+    evaluateOutputs: cfg.evaluateOutputs,
+  };
+}
+
 export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
   // =========================================================================
   // 1. CÂN ĐIỆN TỬ HIỆN SỐ 500 G (G02)
@@ -1634,7 +1676,7 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
     titleVi: 'Nguồn sáng Đèn Laser 3 tia song song',
     group: 'G06',
     curriculumLessonVi: 'KHTN 9 · Bài 5: Khúc xạ ánh sáng | KHTN 9 · Bài 8: Thấu kính hội tụ và phân kì',
-    technicalStandardVi: 'Thông tư 38/2021/TT-BGDĐT · Laser Diode Đỏ 650 nm · Công suất < 5 mW (Class 2)',
+    technicalStandardVi: 'Thông tư 38/2021/TT-BGDĐT · Laser Diode Đỏ 650 nm · Công suất ≤ 1 mW (Class 2)',
     initialState: {
       isLaserOn: true,
       laserBeamMode: 3,
@@ -1694,8 +1736,8 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
     equations: [
       {
         id: 'eq-lsr-1',
-        latex: '\\lambda = 650\\,\\text{nm},\\quad P < 5\\,\\text{mW}',
-        meaningVi: 'Ánh sáng đơn sắc màu đỏ có bước sóng 650 nm, lan truyền theo đường thẳng trong môi trường trong suốt đồng tính',
+        latex: '\\lambda = 650\\,\\text{nm},\\quad P \\le 1\\,\\text{mW}\\;\\text{(Class 2)}',
+        meaningVi: 'Ánh sáng đơn sắc màu đỏ 650 nm, công suất ≤ 1 mW thuộc Class 2, lan truyền theo đường thẳng trong môi trường trong suốt đồng tính',
       },
     ],
     outputs: [
@@ -1726,7 +1768,7 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
     archetype: 'semicircular-slab',
     titleVi: 'Bản bán trụ thuỷ tinh & Bảng chia độ 360°',
     group: 'G06',
-    curriculumLessonVi: 'KHTN 9 · Bài 5: Khúc xạ ánh sáng | KHTN 9 · Bài 6: Phản xạ toàn phần',
+    curriculumLessonVi: 'KHTN 9 · Bài 5: Khúc xạ ánh sáng (Bài 6 khóa 28/12/2026: chưa mô hình chiều tia thủy tinh → không khí)',
     technicalStandardVi: 'Thông tư 38/2021/TT-BGDĐT · Bán trụ R = 50 mm, chiết suất n = 1.50 · Đĩa chia độ 360°',
     initialState: {
       incidentAngleDeg: 30.0,
@@ -2388,12 +2430,12 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
   'OL3D-EQP-MIC-0001': {
     deviceId: 'OL3D-EQP-MIC-0001',
     archetype: 'optical-microscope',
-    titleVi: 'Kính hiển vi quang học (10x, 40x, 100x) & Tiêu bản NST',
+    titleVi: 'Kính hiển vi quang học (4x, 10x, 40x, 100x) & Tiêu bản NST',
     group: 'G09',
     curriculumLessonVi: 'KHTN 6 · Quan sát tế bào biểu bì hành | KHTN 9 · Di truyền học – Nhiễm sắc thể',
-    technicalStandardVi: 'Thông tư 38/2021/TT-BGDĐT · 3 vật kính tiêu sắc 10x, 40x, 100x (dầu) · Thị kính 10x, 16x',
+    technicalStandardVi: 'Thông tư 38/2021/TT-BGDĐT · 4 vật kính tiêu sắc 4x, 10x, 40x, 100x (dầu) · Thị kính 10x, 16x · Mặc định 4x',
     initialState: {
-      objectiveMag: 40,
+      objectiveMag: 4,
       eyepieceMag: 10,
       coarseFocusMm: 12.0,
       fineFocusMm: 0.5,
@@ -2421,7 +2463,7 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
           { value: 40, label: 'Vật kính 40x (Soi chi tiết tế bào & NST)' },
           { value: 100, label: 'Vật kính 100x (Soi dầu vi khuẩn)' },
         ],
-        defaultValue: 40,
+        defaultValue: 4,
         helpId: 'help-mic-obj',
         help: {
           title: 'Mâm xoay 4 vật kính',
@@ -2488,20 +2530,33 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
     ],
     outputs: [
       { key: 'totalMagnificationX', labelVi: 'Tổng độ phóng đại', unit: 'x', formulaTex: '\\Gamma', formatDecimals: 0 },
-      { key: 'fieldOfViewUm', labelVi: 'Đường kính trường nhìn', unit: 'µm', formulaTex: '\\text{FOV}', formatDecimals: 0 },
+      { key: 'fieldOfViewUm', labelVi: 'Đường kính trường nhìn (giả định trường thị kính 18 mm)', unit: 'µm', formulaTex: '\\text{FOV}', formatDecimals: 0 },
       { key: 'focusQualityVi', labelVi: 'Độ sắc nét tiêu cự', unit: '' },
     ],
     safetyRules: ['Không dùng ốc chỉnh thô ở vật kính 40x và 100x tránh vỡ lamen.'],
     testCases: [{ id: 'TC-MIC-01', name: 'Magnification calculation', expected: 'Vật kính 40x * Thị kính 10x = 400x' }],
     evaluateOutputs: (state) => {
-      const obj = state.objectiveMag ?? 40;
+      const obj = state.objectiveMag ?? 4;
       const eye = state.eyepieceMag ?? 10;
       const total = obj * eye;
-      const fov = Number((18000 / total).toFixed(0)); // micrometers
+      // Trường nhìn trên lam = số trường thị kính / độ phóng đại VẬT KÍNH
+      // (18000/vật µm, GIẢ ĐỊNH FN 18 mm) — không chia cho tổng Γ.
+      const fov = Number((18000 / obj).toFixed(0)); // micrometers, giả định
+      // Độ nét suy từ vị trí lấy nét thật: tiêu điểm mô hình tại
+      // coarse+fine = 12,5 mm; dung sai sâu trường hẹp dần theo vật kính.
+      const focusPos = (state.coarseFocusMm ?? 12.0) + (state.fineFocusMm ?? 0.5);
+      const tolerance = obj >= 100 ? 0.1 : obj >= 40 ? 0.3 : obj >= 10 ? 1.0 : 2.0;
+      const deviation = Math.abs(focusPos - 12.5);
+      const light = state.lightIntensityPercent ?? 80;
+      let focusQualityVi: string;
+      if (light < 20) focusQualityVi = '🔴 Quá tối — tăng ánh sáng đèn/ gương';
+      else if (deviation <= tolerance) focusQualityVi = '🟢 Nét (trong dung sai tiêu cự của vật kính)';
+      else if (deviation <= tolerance * 3) focusQualityVi = '🟡 Mờ — chỉnh ốc tinh thêm';
+      else focusQualityVi = '🔴 Mất nét — về vật kính thấp, lấy nét lại từ đầu';
       return {
         totalMagnificationX: total,
         fieldOfViewUm: fov,
-        focusQualityVi: '🟢 Đang lấy nét tối ưu (Nhìn rõ nhân và màng tế bào)',
+        focusQualityVi,
       };
     },
   },
@@ -2552,7 +2607,7 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
     equations: [
       {
         id: 'eq-dna-1',
-        latex: 'A + G = T + X \\quad (A = T, G \\equiv X)',
+        latex: 'A + G = T + C \\quad (A = T, G \\equiv C)',
         meaningVi: 'Nguyên tắc bổ sung: Adenine liên kết Thymine bằng 2 liên kết H; Guanine liên kết Cytosine bằng 3 liên kết H',
       },
       {
@@ -2566,12 +2621,12 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
       { key: 'pitchLengthNm', labelVi: 'Bước chu kỳ xoắn', unit: 'nm', formulaTex: 'L_{chu\\,kỳ}', formatDecimals: 1 },
       { key: 'pairingRulesVi', labelVi: 'Nguyên tắc bổ sung', unit: '' },
     ],
-    safetyRules: ['A liên kết với T bằng 2 liên kết Hydro. G liên kết với X bằng 3 liên kết Hydro.'],
+    safetyRules: ['A liên kết với T bằng 2 liên kết Hydro. G liên kết với C bằng 3 liên kết Hydro.'],
     testCases: [{ id: 'TC-DNA-01', name: 'Base pair model', expected: '10 cặp base = 3.4 nm' }],
     evaluateOutputs: () => ({
       basePairsPerTurn: 10,
       pitchLengthNm: 3.4,
-      pairingRulesVi: '🧬 A - T (2 liên kết H) | G ≡ X (3 liên kết H)',
+      pairingRulesVi: '🧬 A - T (2 liên kết H) | G ≡ C (3 liên kết H)',
     }),
   },
 
@@ -3264,6 +3319,154 @@ export const DEVICE_CONTROL_PROFILES: Record<string, DeviceControlProfile> = {
       batteryTerminalVoltageV: state.batteryTerminalVoltageV ?? 0,
       batteryEmfV: state.batteryEmfV ?? 0,
     }),
+  }),
+  // =========================================================================
+  // Vòng sửa thiết bị 2 (27/12/2026): STR/PHM hình riêng + 8 thiết bị
+  // đang bố trí theo bài chưa profile (TRK, PHO-0001/0002, RUL, TUB,
+  // ALC, PHM, LIT). State key khớp guard/solver thật; số đo không bịa:
+  // chưa thao tác thì đầu ra giữ 0/chưa sẵn sàng, guard ghi rõ điều kiện.
+  // =========================================================================
+  'OL3D-EQP-STR-0001': deviceProfileV2({
+    deviceId: 'OL3D-EQP-STR-0001', archetype: 'magnetic-stirrer', group: 'G07',
+    titleVi: 'Máy khuấy từ gia nhiệt kèm cá từ PTFE',
+    lessonVi: 'KHTN 9 · Hòa tan chất rắn, pha chế dung dịch (neo KNTT CHƯA KIỂM CHỨNG)',
+    initialState: { stirrerRpm: 0, temperatureC: 25, stirTimeS: 0 },
+    stateSchema: { stirrerRpm: 'number', temperatureC: 'number', stirTimeS: 'number' },
+    parts: [
+      { partId: 'str-speed', nodeName: 'speed_knob', nameVi: 'Núm tốc độ khuấy', role: 'Vặn núm trái đặt tốc độ quay cá từ 0–1500 rpm', controlType: 'dial', stateKey: 'stirrerRpm', limits: { min: 0, max: 1500, step: 10, unit: 'rpm' }, defaultValue: 0, guards: ['rpm ngoài 0–1500 bị kẹp về biên', 'chỉ tích stirTimeS khi có cốc trên/gần mâm'], functionVi: 'Từ trường quay kéo cá từ PTFE trong cốc quay theo, khuấy đều dung dịch không cần que khuấy.', operationGuideVi: 'Đặt cốc có cá từ giữa mâm gốm, tăng tốc độ từ từ từ 100 rpm.', expectedFeedbackVi: 'Cá từ quay, LCD hiện rpm; stirTimeS tích lũy giây thật khi cốc gần mâm.', commonErrorsVi: 'Tăng tốc đột ngột làm cá từ văng khỏi tâm, dung dịch bắn ra.', safetyNotesVi: 'Không khuấy cốc nứt; giảm tốc trước khi nhấc cốc khỏi mâm.' },
+      { partId: 'str-temp', nodeName: 'temp_knob', nameVi: 'Núm nhiệt độ mâm', role: 'Vặn núm phải đặt nhiệt độ mâm gốm', controlType: 'dial', stateKey: 'temperatureC', limits: { min: 25, max: 280, step: 5, unit: '°C' }, defaultValue: 25, guards: ['mâm > 50 °C đèn HOT sáng'], functionVi: 'Gia nhiệt mâm gốm Ceramic để đun dung dịch đồng đều khi khuấy.', operationGuideVi: 'Đặt nhiệt độ đích, chờ LCD ổn định rồi mới đọc kết quả.', expectedFeedbackVi: 'LCD hiện °C, mâm ửng nóng và đèn HOT sáng trên 50 °C.', commonErrorsVi: 'Chạm tay vào mâm khi đèn HOT sáng gây bỏng.', safetyNotesVi: 'Không chạm mâm khi HOT; không đun dung dịch dễ cháy trên mâm hở.' },
+    ],
+    equationLatex: 'n \\in [0, 1500]\\ \\text{rpm}', equationMeaningVi: 'Tốc độ khuấy đặt được trong dải máy; thời gian khuấy tích lũy giây thật',
+    outputs: [
+      { key: 'stirrerRpm', labelVi: 'Tốc độ khuấy', unit: 'rpm', formatDecimals: 0 },
+      { key: 'stirTimeS', labelVi: 'Thời gian đã khuấy', unit: 's', formatDecimals: 1 },
+      { key: 'hotplateHot', labelVi: 'Mâm nóng > 50 °C (1 = đèn HOT)', unit: '', formatDecimals: 0 },
+    ],
+    safety: 'Không chạm mâm khi đèn HOT sáng; tăng tốc khuấy từ từ.',
+    evaluateOutputs: (state) => ({
+      stirrerRpm: Math.min(1500, Math.max(0, state.stirrerRpm ?? state.multimeterValue ?? 0)),
+      stirTimeS: state.stirTimeS ?? 0,
+      hotplateHot: (state.temperatureC ?? 25) > 50 ? 1 : 0,
+    }),
+  }),
+  'OL3D-EQP-PHM-0001': deviceProfileV2({
+    deviceId: 'OL3D-EQP-PHM-0001', archetype: 'ph-meter', group: 'G07',
+    titleVi: 'Máy đo pH hiện số kèm điện cực thủy tinh',
+    lessonVi: 'KHTN 9 · Bài 27: Acetic acid — xác định pH (neo KNTT CHƯA KIỂM CHỨNG)',
+    initialState: { phReadingValue: 0, temperatureC: 25, phElectrodeImmersed: false, phCalibrated: false },
+    stateSchema: { phReadingValue: 'number', temperatureC: 'number', phElectrodeImmersed: 'boolean', phCalibrated: 'boolean' },
+    parts: [
+      { partId: 'phm-electrode', nodeName: 'ph_electrode', nameVi: 'Điện cực thủy tinh', role: 'Nhúng ngập bầu màng nhạy vào dung dịch cần đo', controlType: 'switch', stateKey: 'phElectrodeImmersed', defaultValue: false, guards: ['chưa nhúng điện cực thì số pH chưa sẵn sàng', 'bầu thủy tinh không chạm đáy cốc'], functionVi: 'Màng thủy tinh nhạy H+ tạo điện thế tỉ lệ pH, máy quy đổi hiện số 0,00–14,00.', operationGuideVi: 'Tráng điện cực bằng nước cất, nhúng ngập bầu vào mẫu, chờ số ổn định.', expectedFeedbackVi: 'LCD hiện pH và nhiệt độ bù ATC khi đã nhúng và hiệu chuẩn.', commonErrorsVi: 'Đọc số khi bầu chưa ngập hoặc còn dính mẫu trước làm sai pH.', safetyNotesVi: 'Ngâm đầu điện cực trong dung dịch bảo quản KCl 3M sau khi dùng; tránh va đập bầu thủy tinh.' },
+      { partId: 'phm-cal', nodeName: 'key_cal', nameVi: 'Phím CAL hiệu chuẩn', role: 'Hiệu chuẩn 3 điểm chuẩn 4,01 / 6,86 / 9,18', controlType: 'button', stateKey: 'phCalibrated', defaultValue: false, guards: ['chưa hiệu chuẩn thì ghi nhãn số đọc chưa chuẩn'], functionVi: 'Chuẩn máy theo dung dịch đệm chuẩn trước loạt đo.', operationGuideVi: 'Nhúng điện cực lần lượt vào đệm chuẩn và bấm CAL.', expectedFeedbackVi: 'Cờ hiệu chuẩn bật, số đọc được coi là đã chuẩn.', commonErrorsVi: 'Đo ngay khi chưa hiệu chuẩn sau thời gian dài không dùng.', safetyNotesVi: 'Không dùng đệm chuẩn đã nhiễm bẩn.' },
+    ],
+    equationLatex: '\\text{pH} = -\\log_{10}[\\text{H}^+]', equationMeaningVi: 'pH đo hoạt độ ion H+ của dung dịch',
+    outputs: [
+      { key: 'phReading', labelVi: 'Số đọc pH (kẹp 0–14)', unit: 'pH', formatDecimals: 2 },
+      { key: 'phReady', labelVi: 'Sẵn sàng đo (1 = đã nhúng + hiệu chuẩn)', unit: '', formatDecimals: 0 },
+    ],
+    safety: 'Bảo quản bầu điện cực trong KCl 3M; không va đập thủy tinh.',
+    evaluateOutputs: (state) => ({
+      phReading: Math.min(14, Math.max(0, state.phReadingValue ?? state.multimeterValue ?? 0)),
+      phReady: state.phElectrodeImmersed && state.phCalibrated ? 1 : 0,
+    }),
+  }),
+  'OL3D-EQP-TRK-0001': deviceProfileV2({
+    deviceId: 'OL3D-EQP-TRK-0001', archetype: 'inclined-track', group: 'G03',
+    titleVi: 'Máng nghiêng đo tốc độ (khấc A–B 0,50 m)',
+    lessonVi: 'KHTN 9 · Bài 2–4: Động năng, cơ năng, công suất (neo KNTT CHƯA KIỂM CHỨNG)',
+    initialState: { photogateRunPhase: 'idle', photogateDeltaTS: 0 },
+    stateSchema: { photogateRunPhase: 'string', photogateDeltaTS: 'number' },
+    parts: [
+      { partId: 'trk-release', nodeName: 'body', nameVi: 'Điểm thả bi', role: 'Đặt bi tại điểm thả đầu cao, thả không đẩy', controlType: 'drag', stateKey: 'photogateRunPhase', defaultValue: 'idle', guards: ['góc máng cố định 8° (giả định mô hình ghi nhãn)', 's A–B = 0,50 m cố định theo khấc'], functionVi: 'Bi lăn xuống máng nghiêng, hai cổng quang đo Δt giữa khấc A và B.', operationGuideVi: 'Đặt bi đúng điểm thả rồi buông, không truyền vận tốc đầu.', expectedFeedbackVi: 'Cổng B hiện Δt của lượt; tốc độ trung bình v = 0,50/Δt.', commonErrorsVi: 'Đẩy bi lúc thả làm Δt nhỏ giả tạo.', safetyNotesVi: 'Chặn bi ở cuối máng, không để lăn xuống sàn.' },
+    ],
+    equationLatex: 'v_{tb} = \\frac{0{,}50\\ \\text{m}}{\\Delta t}', equationMeaningVi: 'Tốc độ trung bình giữa hai khấc A–B',
+    outputs: [{ key: 'photogateDeltaTS', labelVi: 'Δt cổng A→B', unit: 's', formatDecimals: 3 }],
+    safety: 'Chặn bi cuối máng.',
+    evaluateOutputs: (state) => ({ photogateDeltaTS: state.photogateDeltaTS ?? 0 }),
+  }),
+  'OL3D-EQP-PHO-0001': deviceProfileV2({
+    deviceId: 'OL3D-EQP-PHO-0001', archetype: 'photogate-sensor', group: 'G03',
+    titleVi: 'Cổng quang điện A (phát–thu tia, LED trạng thái)',
+    lessonVi: 'KHTN 9 · Bài 2–4 (neo KNTT CHƯA KIỂM CHỨNG)',
+    initialState: { photogateBreakTimeS: {} },
+    stateSchema: { photogateBreakTimeS: 'object' },
+    parts: [
+      { partId: 'pho-a-beam', nodeName: 'body', nameVi: 'Tia hồng ngoại cổng A', role: 'Kẹp cổng đúng khấc A, tia cắt ngang máng', controlType: 'drag', stateKey: 'photogateBreakTimeS', guards: ['mỗi cổng tối đa 1 lần cắt tia mỗi lượt', 'mép trước bi cắt tia là mốc thời gian'], functionVi: 'Ghi thời điểm mép trước bi cắt tia tại khấc A (t_A).', operationGuideVi: 'Kẹp cổng vào khấc A, kiểm tra LED trạng thái sáng.', expectedFeedbackVi: 'LED nhấp nháy khi bi cắt tia, t_A được ghi bất biến cho lượt.', commonErrorsVi: 'Kẹp lệch khấc làm quãng đường A–B sai 0,50 m.', safetyNotesVi: 'Không nhìn trực tiếp vào tia phát ở cự ly gần.' },
+    ],
+    equationLatex: '\\Delta t = t_B - t_A', equationMeaningVi: 'Hiệu thời gian hai cổng là thời gian bi đi A→B',
+    outputs: [{ key: 'breakTimeAS', labelVi: 't_A từ lúc thả (0 = chưa cắt tia)', unit: 's', formatDecimals: 3 }],
+    safety: 'Kẹp chắc cổng vào khấc trước khi thả bi.',
+    evaluateOutputs: (state) => ({ breakTimeAS: state.photogateBreakTimeS?.A ?? 0 }),
+  }),
+  'OL3D-EQP-PHO-0002': deviceProfileV2({
+    deviceId: 'OL3D-EQP-PHO-0002', archetype: 'photogate-sensor', group: 'G03',
+    titleVi: 'Cổng quang điện B (phát–thu tia, LED + LCD Δt)',
+    lessonVi: 'KHTN 9 · Bài 2–4 (neo KNTT CHƯA KIỂM CHỨNG)',
+    initialState: { photogateBreakTimeS: {}, photogateDeltaTS: 0 },
+    stateSchema: { photogateBreakTimeS: 'object', photogateDeltaTS: 'number' },
+    parts: [
+      { partId: 'pho-b-lcd', nodeName: 'scale_display', nameVi: 'LCD Δt cổng B', role: 'Đọc Δt 3 chữ số thập phân sau lượt lăn', controlType: 'readout', stateKey: 'photogateDeltaTS', guards: ['chưa đủ t_A và t_B thì LCD hiện --.--- s', 'khung hình chậm gắn cờ kém tin cậy'], functionVi: 'Ghi t_B và hiển thị Δt = t_B − t_A của lượt.', operationGuideVi: 'Kẹp cổng vào khấc B, thả bi và đọc Δt trên LCD.', expectedFeedbackVi: 'LCD hiện Δt giây, LED nhấp nháy khi bi cắt tia B.', commonErrorsVi: 'Đọc Δt của lượt trước khi chưa thả lượt mới.', safetyNotesVi: 'Kẹp chắc cổng vào khấc trước khi thả bi.' },
+    ],
+    equationLatex: '\\Delta t = t_B - t_A', equationMeaningVi: 'Hiệu thời gian hai cổng là thời gian bi đi A→B',
+    outputs: [{ key: 'photogateDeltaTS', labelVi: 'Δt cổng A→B', unit: 's', formatDecimals: 3 }],
+    safety: 'Kẹp chắc cổng vào khấc trước khi thả bi.',
+    evaluateOutputs: (state) => ({ photogateDeltaTS: state.photogateDeltaTS ?? 0 }),
+  }),
+  'OL3D-EQP-RUL-0001': deviceProfileV2({
+    deviceId: 'OL3D-EQP-RUL-0001', archetype: 'ruler-30', group: 'G01',
+    titleVi: 'Thước thẳng dẹp chia độ 30 cm (1 mm)',
+    lessonVi: 'KHTN 9 · Bài 1–4, 10: Đo chiều dài (neo KNTT CHƯA KIỂM CHỨNG)',
+    initialState: { measuredLengthCm: 0 },
+    stateSchema: { measuredLengthCm: 'number' },
+    parts: [
+      { partId: 'rul-scale', nodeName: 'scale_marks', nameVi: 'Vạch chia 1 mm', role: 'Đặt mép thước dọc vật, đọc tới mm gần nhất', controlType: 'drag', stateKey: 'measuredLengthCm', limits: { min: 0, max: 30, step: 0.1, unit: 'cm' }, defaultValue: 0, guards: ['đọc quá 30 cm bị kẹp về biên thang', 'mắt vuông góc mặt thước tránh thị sai'], functionVi: 'Đo chiều dài 0–30 cm, độ chia nhỏ nhất 1 mm.', operationGuideVi: 'Áp vạch 0 vào một đầu vật, đọc vạch tại đầu kia.', expectedFeedbackVi: 'Số đọc cm tới 0,1 cm theo vị trí đầu vật.', commonErrorsVi: 'Đặt lệch vạch 0 hoặc nhìn xiên gây sai số thị sai.', safetyNotesVi: 'Không dùng thước kim loại gần mạch điện đang có điện.' },
+    ],
+    equationLatex: 'L = x_2 - x_1', equationMeaningVi: 'Chiều dài bằng hiệu hai số đọc đầu–cuối',
+    outputs: [{ key: 'measuredLengthCm', labelVi: 'Chiều dài đọc được', unit: 'cm', formatDecimals: 1 }],
+    safety: 'Cẩn thận mép thước sắc.',
+    evaluateOutputs: (state) => ({ measuredLengthCm: Math.min(30, Math.max(0, state.measuredLengthCm ?? 0)) }),
+  }),
+  'OL3D-EQP-TUB-0001': deviceProfileV2({
+    deviceId: 'OL3D-EQP-TUB-0001', archetype: 'test-tube', group: 'G07',
+    titleVi: 'Ống nghiệm thủy tinh chịu nhiệt Borosilicate Ø16 mm',
+    lessonVi: 'KHTN 9 · Bài 18–30: Thí nghiệm hóa học (neo KNTT CHƯA KIỂM CHỨNG)',
+    initialState: { samplePh: 0, liquidLevelMl: 0 },
+    stateSchema: { samplePh: 'number', liquidLevelMl: 'number' },
+    parts: [
+      { partId: 'tub-sample', nodeName: 'body', nameVi: 'Mẫu trong ống', role: 'Chọn mẫu dung dịch, quan sát phản ứng trong ống', controlType: 'drag', stateKey: 'samplePh', guards: ['hóa chất chỉ mô phỏng, không tự làm thật', 'chưa chọn mẫu thì không có pH mẫu'], functionVi: 'Chứa lượng nhỏ dung dịch để quan sát màu/kết tủa/khí trong mô phỏng an toàn.', operationGuideVi: 'Chọn mẫu cho từng ống, kéo giấy chỉ thị hoặc điện cực tới ống.', expectedFeedbackVi: 'Màu dung dịch và pH mẫu hiện theo lõi hóa học một nguồn.', commonErrorsVi: 'Nhầm ống mẫu axit/kiềm khi chưa ghi nhãn.', safetyNotesVi: 'Ngoài đời: đeo kính bảo hộ, miệng ống hướng ra xa người khi đun.' },
+    ],
+    equationLatex: '\\text{pH} < 7\\ \\text{axit};\\ \\text{pH} > 7\\ \\text{kiềm}', equationMeaningVi: 'Phân loại mẫu theo pH trong ống',
+    outputs: [{ key: 'samplePh', labelVi: 'pH mẫu trong ống (0 = chưa chọn)', unit: 'pH', formatDecimals: 2 }],
+    safety: 'Hóa chất mô phỏng; ngoài đời đeo kính bảo hộ khi làm thí nghiệm.',
+    evaluateOutputs: (state) => ({ samplePh: state.samplePh ?? 0 }),
+  }),
+  'OL3D-EQP-ALC-0001': deviceProfileV2({
+    deviceId: 'OL3D-EQP-ALC-0001', archetype: 'alcohol-burner', group: 'G07',
+    titleVi: 'Đèn cồn thí nghiệm thủy tinh nắp đậy 150 ml',
+    lessonVi: 'KHTN 9 · Bài 1, 18: Đun nóng thí nghiệm (neo KNTT CHƯA KIỂM CHỨNG)',
+    initialState: { isFlameLit: false, isHeating: false },
+    stateSchema: { isFlameLit: 'boolean', isHeating: 'boolean' },
+    parts: [
+      { partId: 'alc-wick', nodeName: 'body', nameVi: 'Bấc đèn cồn', role: 'Châm lửa bấc, đậy nắp để tắt', controlType: 'switch', stateKey: 'isFlameLit', defaultValue: false, guards: ['chưa châm lửa thì không đun nóng được', 'đậy nắp là tắt lửa, không thổi'], functionVi: 'Ngọn lửa cồn đun nóng cốc/ống nghiệm đặt trên lưới tản nhiệt.', operationGuideVi: 'Mở nắp, châm lửa bấc; đun ở phần nóng nhất của ngọn lửa.', expectedFeedbackVi: 'Lửa cháy, vật trên lưới nóng dần; đậy nắp lửa tắt.', commonErrorsVi: 'Thổi tắt lửa hoặc châm thêm cồn khi đèn đang cháy.', safetyNotesVi: 'Không châm thêm cồn khi đèn đang cháy; để xa chất dễ cháy.' },
+    ],
+    equationLatex: 'Q = mc\\Delta t', equationMeaningVi: 'Nhiệt lượng vật nhận làm tăng nhiệt độ',
+    outputs: [{ key: 'flameLit', labelVi: 'Lửa đang cháy (1 = cháy)', unit: '', formatDecimals: 0 }],
+    safety: 'Đậy nắp để tắt; không châm cồn khi đang cháy.',
+    evaluateOutputs: (state) => ({ flameLit: state.isFlameLit ? 1 : 0 }),
+  }),
+  'OL3D-EQP-LIT-0001': deviceProfileV2({
+    deviceId: 'OL3D-EQP-LIT-0001', archetype: 'ph-indicator-strip', group: 'G07',
+    titleVi: 'Giấy chỉ thị pH vạn năng',
+    lessonVi: 'KHTN 9 · Bài 27: Xác định pH bằng giấy chỉ thị (neo KNTT CHƯA KIỂM CHỨNG)',
+    initialState: { indicatorColorHex: '' },
+    stateSchema: { indicatorColorHex: 'string' },
+    parts: [
+      { partId: 'lit-pad', nodeName: 'indicator_pad', nameVi: 'Ô thuốc thử giấy pH', role: 'Nhúng ô thuốc thử vào mẫu, so thang màu chuẩn', controlType: 'drag', stateKey: 'indicatorColorHex', guards: ['chưa nhúng thì ô giữ màu vàng nhạt mặc định', 'màu đã phản ứng không trở lại như cũ'], functionVi: 'Chất chỉ thị đổi màu theo pH mẫu, đối chiếu thang màu chuẩn 0–14.', operationGuideVi: 'Nhúng nhanh ô thuốc thử vào mẫu, so màu ngay với thang chuẩn.', expectedFeedbackVi: 'Ô giấy đổi màu theo pH mẫu từ lõi hóa học.', commonErrorsVi: 'Để giấy khô lâu mới so màu hoặc nhúng ngập cả que.', safetyNotesVi: 'Không dùng lại giấy đã nhúng cho mẫu khác.' },
+    ],
+    equationLatex: '\\text{pH} < 7\\ \\text{axit};\\ \\text{pH} = 7\\ \\text{trung tính};\\ \\text{pH} > 7\\ \\text{kiềm}', equationMeaningVi: 'Màu giấy cho khoảng pH của mẫu',
+    outputs: [{ key: 'indicatorReacted', labelVi: 'Giấy đã phản ứng (1 = đã đổi màu)', unit: '', formatDecimals: 0 }],
+    safety: 'Dùng một lần cho mỗi mẫu.',
+    evaluateOutputs: (state) => ({ indicatorReacted: state.indicatorColorHex ? 1 : 0 }),
   }),
 };
 

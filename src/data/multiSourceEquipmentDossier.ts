@@ -1595,10 +1595,10 @@ export const EQUIPMENT_FUNCTIONAL_AND_ENV_AUDITS: Record<
     omnidirectionalReadout360:
       'Bàn chia độ tròn 360° (vạch chia mỗi 10°) kết hợp bản bán trụ trong suốt và các tia tới (đỏ), tia khúc xạ (lục), tia phản xạ (vàng) hiển thị 360°.',
     coreInteractiveFunctions: [
-      'Thay đổi góc tới i (20°, 40°, 60°) để kiểm chứng Định luật khúc xạ ánh sáng (n₁·sin i = n₂·sin r) và tìm góc tới hạn phản xạ toàn phần i_th ≈ 41.8°.',
+      'Thay đổi góc tới i (0°, 20°, 40°) để kiểm chứng Định luật khúc xạ ánh sáng không khí → thủy tinh (sin r = sin i / 1,5).',
     ],
     environmentalAndCrossToolInteractions: [
-      'Khi góc tới i = 60° > 41.8°, tia khúc xạ biến mất hoàn toàn và toàn bộ ánh sáng bị phản xạ toàn phần ngay tại mặt phân cách bán trụ – không khí (Bài 5 & Bài 6 SGK KHTN 9).',
+      'Chiều tia hiện tại là không khí → thủy tinh nên luôn có tia khúc xạ; phản xạ toàn phần (Bài 6) cần chiều thủy tinh → không khí chưa được mô hình — Bài 6 đang khóa (P0-1, 28/12/2026).',
     ],
   },
   'OL3D-EQP-PRM-0001': {

@@ -158,6 +158,67 @@ const LessonPickerModal = lazy(() =>
     default: m.LessonPickerModal,
   })),
 );
+// Đợt 4 KHTN 9: mô hình tương tác Sinh học (Punnett + chuỗi DNA) nạp
+// lười, HTML thuần cho máy yếu; chỉ tải khi chọn bài Sinh đợt 4.
+const GeneticsLabModal = lazy(() =>
+  import('./components/modals/GeneticsLabModal').then((m) => ({
+    default: m.GeneticsLabModal,
+  })),
+);
+// Đợt 5 KHTN 9: bàn thí nghiệm Hóa 1 nạp lười, HTML thuần máy yếu;
+// hóa chất chỉ mô phỏng học tập.
+const ChemistryLabModal = lazy(() =>
+  import('./components/modals/ChemistryLabModal').then((m) => ({
+    default: m.ChemistryLabModal,
+  })),
+);
+// Đợt 8 KHTN 9: mô hình thẻ Bài 16/31/32/33/34/35/51 nạp lười,
+// HTML thuần máy yếu; thiết bị neo sẵn có trên bàn.
+const ConceptLabModal = lazy(() =>
+  import('./components/modals/ConceptLabModal').then((m) => ({
+    default: m.ConceptLabModal,
+  })),
+);
+const AcRenewableTimelineLabModal = lazy(() =>
+  import('./components/modals/AcRenewableTimelineLabModal').then((m) => ({
+    default: m.AcRenewableTimelineLabModal,
+  })),
+);
+const AC_RENEWABLE_TIMELINE_LESSON_IDS = new Set([
+  'khtn9-bai15-tac-dung-dong-xoay-chieu',
+  'khtn9-bai17-nang-luong-tai-tao',
+  'khtn9-bai51-phat-sinh-su-song',
+]);
+const CONCEPT_LESSON_IDS = new Set([
+  'khtn9-bai16-vong-nang-luong-trai-dat', 'khtn9-bai31-protein',
+  'khtn9-bai32-polymer', 'khtn9-bai33-khai-thac-tai-nguyen-vo-trai-dat',
+  'khtn9-bai34-da-voi-silicate',
+  'khtn9-bai35-nhien-lieu-hoa-thach-chu-trinh-carbon',
+  'khtn8-bai02-phan-ung-hoa-hoc', 'khtn8-bai05-bao-toan-khoi-luong-phuong-trinh-hoa-hoc', 'khtn8-bai06-tinh-theo-phuong-trinh-hoa-hoc', 'khtn8-bai07-toc-do-phan-ung-chat-xuc-tac', 'khtn8-bai08-acid', 'khtn8-bai10-oxide', 'khtn8-bai11-muoi', 'khtn8-bai12-phan-bon-hoa-hoc', 'khtn8-bai41-moi-truong-nhan-to-sinh-thai', 'khtn8-bai42-quan-the-sinh-vat', 'khtn8-bai43-quan-xa-sinh-vat', 'khtn8-bai44-he-sinh-thai', 'khtn8-bai45-sinh-quyen', 'khtn8-bai46-can-bang-tu-nhien', 'khtn8-bai47-bao-ve-moi-truong',
+  'khtn8-bai03-mol-va-ti-khoi-chat-khi','khtn8-bai15-ap-suat-tren-mot-be-mat','khtn8-bai16-ap-suat-chat-long-ap-suat-khi-quyen','khtn8-bai23-tac-dung-cua-dong-dien','khtn8-bai28-su-truyen-nhiet','khtn8-bai29-su-no-vi-nhiet','khtn8-bai30-khai-quat-co-the-nguoi','khtn8-bai31-he-van-dong','khtn8-bai32-dinh-duong-tieu-hoa','khtn8-bai33-mau-he-tuan-hoan','khtn8-bai34-he-ho-hap','khtn8-bai35-he-bai-tiet','khtn8-bai36-dieu-hoa-moi-truong-trong','khtn8-bai37-he-than-kinh-giac-quan','khtn8-bai38-he-noi-tiet','khtn8-bai39-da-dieu-hoa-than-nhiet','khtn8-bai40-sinh-san-o-nguoi',
+  'khtn7-bai02-nguyen-tu', 'khtn7-bai03-nguyen-to-hoa-hoc', 'khtn7-bai04-so-luoc-ve-bang-tuan-hoan-cac-nguyen-to-hoa-hoc', 'khtn7-bai05-phan-tu-don-chat-hop-chat', 'khtn7-bai06-gioi-thieu-ve-lien-ket-hoa-hoc', 'khtn7-bai07-hoa-tri-va-cong-thuc-hoa-hoc', 'khtn7-bai10-do-thi-quang-duong-thoi-gian', 'khtn7-bai11-thao-luan-ve-anh-huong-cua-toc-do-trong-an-toan-giao-thong', 'khtn7-bai12-song-am', 'khtn7-bai13-do-to-va-do-cao-cua-am', 'khtn7-bai14-phan-xa-am-chong-o-nhiem-tieng-on', 'khtn7-bai15-nang-luong-anh-sang-tia-sang-vung-toi', 'khtn7-bai16-su-phan-xa-anh-sang', 'khtn7-bai17-anh-cua-vat-qua-guong-phang', 'khtn7-bai18-nam-cham', 'khtn7-bai19-tu-truong', 'khtn7-bai20-che-tao-nam-cham-dien-don-gian', 'khtn7-bai21-khai-quat-ve-trao-doi-chat-va-chuyen-hoa-nang-luong', 'khtn7-bai22-quang-hop-o-thuc-vat', 'khtn7-bai23-mot-so-yeu-to-anh-huong-den-quang-hop', 'khtn7-bai24-thuc-hanh-chung-minh-quang-hop-o-cay-xanh', 'khtn7-bai25-ho-hap-te-bao', 'khtn7-bai26-mot-so-yeu-to-anh-huong-den-ho-hap-te-bao', 'khtn7-bai27-thuc-hanh-ho-hap-o-thuc-vat', 'khtn7-bai28-trao-doi-khi-o-sinh-vat', 'khtn7-bai29-vai-tro-cua-nuoc-va-chat-dinh-duong-doi-voi-sinh-vat', 'khtn7-bai30-trao-doi-nuoc-va-chat-dinh-duong-o-thuc-vat', 'khtn7-bai31-trao-doi-nuoc-va-chat-dinh-duong-o-dong-vat', 'khtn7-bai33-cam-ung-o-sinh-vat-va-tap-tinh-o-dong-vat', 'khtn7-bai34-van-dung-hien-tuong-cam-ung-o-sinh-vat-vao-thuc-tien', 'khtn7-bai35-thuc-hanh-cam-ung-o-sinh-vat', 'khtn7-bai36-khai-quat-ve-sinh-truong-va-phat-trien-o-sinh-vat', 'khtn7-bai37-ung-dung-sinh-truong-va-phat-trien-o-sinh-vat-vao-thuc-tien', 'khtn7-bai38-thuc-hanh-quan-sat-mo-ta-su-sinh-truong-va-phat-trien-o-mot-so-sinh-vat', 'khtn7-bai39-sinh-san-vo-tinh-o-sinh-vat', 'khtn7-bai40-sinh-san-huu-tinh-o-sinh-vat', 'khtn7-bai41-mot-so-yeu-to-anh-huong-va-dieu-hoa-dieu-khien-sinh-san-o-sinh-vat', 'khtn7-bai42-co-the-sinh-vat-la-mot-the-thong-nhat',
+  'khtn6-bai01-gioi-thieu-ve-khoa-hoc-tu-nhien', 'khtn6-bai04-su-dung-kinh-hien-vi-quang-hoc', 'khtn6-bai05-do-chieu-dai', 'khtn6-bai07-do-thoi-gian', 'khtn6-bai08-do-nhiet-do', 'khtn6-bai09-su-da-dang-cua-chat', 'khtn6-bai10-cac-the-cua-chat-va-su-chuyen-the', 'khtn6-bai11-oxygen-khong-khi', 'khtn6-bai12-mot-so-vat-lieu', 'khtn6-bai13-mot-so-nguyen-lieu', 'khtn6-bai14-mot-so-nhien-lieu', 'khtn6-bai15-mot-so-luong-thuc-thuc-pham', 'khtn6-bai16-hon-hop-cac-chat', 'khtn6-bai17-tach-chat-khoi-hon-hop', 'khtn6-bai18-te-bao-don-vi-co-ban-cua-su-song', 'khtn6-bai19-cau-tao-va-chuc-nang-cac-thanh-phan-cua-te-bao', 'khtn6-bai20-su-lon-len-va-sinh-san-cua-te-bao', 'khtn6-bai21-thuc-hanh-quan-sat-va-phan-biet-mot-so-loai-te-bao', 'khtn6-bai22-co-the-sinh-vat', 'khtn6-bai23-to-chuc-co-the-da-bao', 'khtn6-bai24-thuc-hanh-quan-sat-va-mo-ta-co-the-don-bao-co-the-da-bao', 'khtn6-bai25-he-thong-phan-loai-sinh-vat', 'khtn6-bai26-khoa-luong-phan', 'khtn6-bai27-vi-khuan', 'khtn6-bai28-thuc-hanh-lam-sua-chua-va-quan-sat-vi-khuan', 'khtn6-bai29-virus', 'khtn6-bai30-nguyen-sinh-vat', 'khtn6-bai31-thuc-hanh-quan-sat-nguyen-sinh-vat', 'khtn6-bai32-nam', 'khtn6-bai33-thuc-hanh-quan-sat-cac-loai-nam', 'khtn6-bai34-thuc-vat', 'khtn6-bai35-thuc-hanh-quan-sat-va-phan-biet-mot-so-nhom-thuc-vat', 'khtn6-bai36-dong-vat', 'khtn6-bai37-thuc-hanh-quan-sat-va-nhan-biet-mot-so-nhom-dong-vat-ngoai-thien-nhien', 'khtn6-bai38-da-dang-sinh-hoc', 'khtn6-bai39-tim-hieu-sinh-vat-ngoai-thien-nhien', 'khtn6-bai40-luc-la-gi', 'khtn6-bai41-bieu-dien-luc', 'khtn6-bai43-trong-luong-luc-hap-dan', 'khtn6-bai44-luc-ma-sat', 'khtn6-bai45-luc-can-cua-nuoc', 'khtn6-bai46-nang-luong-va-su-truyen-nang-luong', 'khtn6-bai47-mot-so-dang-nang-luong', 'khtn6-bai48-su-chuyen-hoa-nang-luong', 'khtn6-bai49-nang-luong-hao-phi', 'khtn6-bai50-nang-luong-tai-tao', 'khtn6-bai51-tiet-kiem-nang-luong', 'khtn6-bai52-chuyen-dong-nhin-thay-cua-mat-troi-thien-the', 'khtn6-bai53-mat-trang', 'khtn6-bai54-he-mat-troi', 'khtn6-bai55-ngan-ha',
+  'vl10-bai01-lam-quen-voi-vat-li', 'vl10-bai03-thuc-hanh-tinh-sai-so-trong-phep-do', 'vl10-bai04-do-dich-chuyen-va-quang-duong', 'vl10-bai05-toc-do-va-van-toc', 'vl10-bai07-do-thi-do-dich-chuyen-thoi-gian', 'vl10-bai08-chuyen-dong-bien-doi-gia-toc', 'vl10-bai09-chuyen-dong-thang-bien-doi-deu', 'vl10-bai10-su-roi-tu-do', 'vl10-bai11-thuc-hanh-do-gia-toc-roi-tu-do', 'vl10-bai12-chuyen-dong-nem', 'vl10-bai13-tong-hop-va-phan-tich-luc', 'vl10-bai14-dinh-luat-1-newton', 'vl10-bai15-dinh-luat-2-newton', 'vl10-bai16-dinh-luat-3-newton', 'vl10-bai17-trong-luc-va-luc-cang', 'vl10-bai18-luc-ma-sat', 'vl10-bai19-luc-can-va-luc-nang', 'vl10-bai20-giai-bai-toan-dong-luc-hoc', 'vl10-bai21-moment-luc-can-bang-vat-ran', 'vl10-bai22-thuc-hanh-tong-hop-luc', 'vl10-bai23-nang-luong-cong-co-hoc', 'vl10-bai24-cong-suat', 'vl10-bai25-dong-nang-the-nang', 'vl10-bai26-co-nang-bao-toan-co-nang', 'vl10-bai27-hieu-suat', 'vl10-bai28-dong-luong', 'vl10-bai29-dinh-luat-bao-toan-dong-luong', 'vl10-bai30-thuc-hanh-xac-dinh-dong-luong-va-cham', 'vl10-bai31-dong-hoc-chuyen-dong-tron-deu', 'vl10-bai32-luc-huong-tam-gia-toc-huong-tam', 'vl10-bai34-khoi-luong-rieng-ap-suat-chat-long',
+]);
+const CHEMISTRY_LESSON_IDS = new Set([
+  'khtn9-bai18-tinh-chat-kim-loai', 'khtn9-bai19-day-hoat-dong-hoa-hoc',
+  'khtn9-bai21-phi-kim-kim-loai', 'khtn9-bai27-acetic-acid',
+  'khtn9-bai30-tinh-bot-cellulose',
+  'khtn9-bai20-tach-kim-loai-hop-kim', 'khtn9-bai22-hop-chat-huu-co',
+  'khtn9-bai23-alkane', 'khtn9-bai24-alkene',
+  'khtn9-bai25-nguon-nhien-lieu', 'khtn9-bai26-ethylic-alcohol',
+  'khtn9-bai28-lipid', 'khtn9-bai29-carbohydrate',
+]);
+const GENETICS_LESSON_IDS = new Set([
+  'khtn9-bai37-quy-luat-mendel', 'khtn9-bai44-nst-gioi-tinh',
+  'khtn9-bai45-di-truyen-lien-ket', 'khtn9-bai38-nucleic-acid-gene',
+  'khtn9-bai39-tai-ban-dna-phien-ma', 'khtn9-bai40-dich-ma',
+  'khtn9-bai41-dot-bien-gene',
+  'khtn9-bai36-khai-quat-di-truyen', 'khtn9-bai42-nhiem-sac-the',
+  'khtn9-bai43-nguyen-phan-giam-phan', 'khtn9-bai46-dot-bien-nst',
+  'khtn9-bai47-di-truyen-voi-con-nguoi', 'khtn9-bai48-cong-nghe-di-truyen',
+  'khtn9-bai49-tien-hoa-chon-loc', 'khtn9-bai50-co-che-tien-hoa',
+]);
 // Bảng tiến độ lớp trực tiếp (14/12/2026): 2 panel HS/GV chỉ tải khi mở
 // (lazy như CurriculumMapModal) để không phình chunk chính; client nhẹ
 // (heartbeat/debounce) import tĩnh để chỉ báo lớp + khôi phục phiên chạy
@@ -435,6 +496,11 @@ export default function App() {
   // Vòng 16 §4 (INT-11): bảng đối chiếu chương trình mở từ link trong XapiPanel.
   const [showCurriculumMap, setShowCurriculumMap] = useState<boolean>(false);
   const [showLessonPicker, setShowLessonPicker] = useState<boolean>(false);
+  const [geneticsLessonId, setGeneticsLessonId] = useState<string | null>(null);
+  const [activeLessonWorkflowId, setActiveLessonWorkflowId] = useState<string | null>(null);
+  const [chemistryLessonId, setChemistryLessonId] = useState<string | null>(null);
+  const [conceptLessonId, setConceptLessonId] = useState<string | null>(null);
+  const [acRenewableTimelineLessonId, setAcRenewableTimelineLessonId] = useState<string | null>(null);
   const [isTeacherCameraDisabled, setIsTeacherCameraDisabled] = useState<boolean>(() =>
     typeof window === 'undefined' ? false : isTeacherCameraDisabledFlag(window.localStorage),
   );
@@ -1488,7 +1554,7 @@ export default function App() {
               galvanometerDeflection: 0.0, // Nam châm đứng yên, từ thông không biến thiên -> I = 0 (P05)
               multimeterMode: 'V',
               multimeterValue: 0.0, // Que đo hở mạch hiển thị 0.00 V (P07)
-              magnification: 40,
+              magnification: 4,
               isHeating: false, // Không tự động đun nóng khi chưa có lửa (P06)
               temperatureC: 25.0, // Nhiệt độ phòng tiêu chuẩn
             };
@@ -1647,7 +1713,25 @@ export default function App() {
           detail: { workflowId: spec.workflowRef },
         }),
       );
+      setActiveLessonWorkflowId(spec.workflowRef);
       setShowLessonPicker(false);
+      // Đợt 4: bài Sinh mở mô hình thẻ kéo thả ngay, bộ dụng cụ đã
+      // bố trí sẵn trên bàn ở trên.
+      if (GENETICS_LESSON_IDS.has(spec.lessonId)) {
+        setGeneticsLessonId(spec.lessonId);
+      }
+      // Đợt 5: bài Hóa mở bàn thí nghiệm thẻ kéo thả ngay.
+      if (CHEMISTRY_LESSON_IDS.has(spec.lessonId)) {
+        setChemistryLessonId(spec.lessonId);
+      }
+      // Đợt 8: bài mô hình/thẻ mở ngay, dụng cụ đã bố trí sẵn.
+      if (CONCEPT_LESSON_IDS.has(spec.lessonId)) {
+        setConceptLessonId(spec.lessonId);
+      }
+      // Bài 15/17/51: modal AC/tái tạo/timeline nạp lười, thiết bị đã bố trí sẵn.
+      if (AC_RENEWABLE_TIMELINE_LESSON_IDS.has(spec.lessonId)) {
+        setAcRenewableTimelineLessonId(spec.lessonId);
+      }
     },
     [assetsMap, handleAddAssetToScene, notify],
   );
@@ -1738,7 +1822,7 @@ export default function App() {
                 galvanometerDeflection: 0.0,
                 multimeterMode: 'V',
                 multimeterValue: 0.0,
-                magnification: 40,
+                magnification: 4,
                 isHeating: false,
                 temperatureC: 25.0,
                 lensProfileId: 'conv_10',
@@ -2407,6 +2491,11 @@ export default function App() {
                 ...inst.transform,
                 positionM: [slotX, 0.068, slotZ],
               },
+              // KHTN8 Bài 13/14: stamp m cân đo được lên vật mẫu để
+              // guard ρ=m/V đọc sau khi vật rời đĩa sang ống đong.
+              instanceState: inst.assetId === 'OL3D-EQP-SLD-0001'
+                ? { ...inst.instanceState, densityMeasuredMassG: Number(computeItemTotalMassG(inst).toFixed(2)) }
+                : inst.instanceState,
             };
           }
         }
@@ -2470,6 +2559,8 @@ export default function App() {
                 ? (shelfSlotMap.get(parentVessel.instanceId)?.tier === 2 ? SHELF_TIER2_Y_M : SHELF_Y_M)
                 : 0;
             const subY = arch === 'thermometer' ? 0.035 : 0.016;
+            const displacedMl = (parentVessel.instanceState.liquidLevelMl ?? 0)
+              - (parentVessel.instanceState.baseLiquidLevelMl ?? 0);
             inst = {
               ...inst,
               transform: {
@@ -2477,6 +2568,10 @@ export default function App() {
                 positionM: [vX, Number((vY + subY).toFixed(3)), vZ],
                 rotationRad: [0, vRotY, 0],
               },
+              // KHTN8 Bài 13/14: stamp V mực dâng ống đong lên vật mẫu.
+              instanceState: inst.assetId === 'OL3D-EQP-SLD-0001' && displacedMl > 0
+                ? { ...inst.instanceState, densityDisplacedVolumeCm3: Number(displacedMl.toFixed(1)) }
+                : inst.instanceState,
             };
           }
         }
@@ -5683,7 +5778,9 @@ export default function App() {
           // (a) Máy khuấy từ đang chạy gần cốc
           if (item.assetId === 'OL3D-EQP-STR-0001') {
             const rpm =
-              typeof item.instanceState.multimeterValue === 'number'
+              typeof item.instanceState.stirrerRpm === 'number'
+                ? item.instanceState.stirrerRpm
+                : typeof item.instanceState.multimeterValue === 'number'
                 ? item.instanceState.multimeterValue
                 : 0;
             if (rpm > 0) {
@@ -6430,9 +6527,7 @@ export default function App() {
       if (
         (action === 'refraction-angle-0' ||
           action === 'refraction-angle-20' ||
-          action === 'refraction-angle-40' ||
-          action === 'refraction-angle-42' ||
-          action === 'refraction-angle-60') &&
+          action === 'refraction-angle-40') &&
         inst
       ) {
         const angle =
@@ -6440,11 +6535,7 @@ export default function App() {
             ? 0
             : action === 'refraction-angle-20'
               ? 20
-              : action === 'refraction-angle-40'
-                ? 40
-                : action === 'refraction-angle-42'
-                  ? 41.8
-                  : 60;
+              : 40;
         setScene((prev) => ({
           ...prev,
           sceneRevision: prev.sceneRevision + 1,
@@ -6463,13 +6554,13 @@ export default function App() {
           ),
         }));
         labSoundEngine.play('optics-angle', { value: angle });
+        // P0-1 (28/12/2026): tia đi không khí → thủy tinh nên luôn có
+        // tia khúc xạ, không phản xạ toàn phần ở bất kỳ góc tới nào.
         notify(
-          angle >= 41.8
-            ? `Góc tới i = ${angle}° ≥ i_gh ≈ 41,8°: Toàn bộ ánh sáng bị PHẢN XẠ TOÀN PHẦN (Bài 6 SGK KHTN 9)!`
-            : angle === 0
-              ? `Góc tới i = 0°: Tia sáng truyền vuông góc qua tâm O truyền thẳng không đổi phương (Bài 5 SGK KHTN 9).`
-              : `Góc tới i = ${angle}°: Tia sáng khúc xạ vào thủy tinh với sin r = sin i / 1,5 (Bài 5 SGK KHTN 9).`,
-          angle >= 41.8 ? 'warning' : 'success',
+          angle === 0
+            ? `Góc tới i = 0°: Tia sáng truyền vuông góc qua tâm O truyền thẳng không đổi phương (Bài 5 SGK KHTN 9).`
+            : `Góc tới i = ${angle}°: Tia sáng khúc xạ vào thủy tinh với sin r = sin i / 1,5 (Bài 5 SGK KHTN 9).`,
+          'success',
         );
         return;
       }
@@ -8463,6 +8554,157 @@ export default function App() {
           />
         </Suspense>
       )}
+      {geneticsLessonId && (
+        <Suspense fallback={null}>
+          <GeneticsLabModal
+            lessonId={geneticsLessonId}
+            onClose={() => setGeneticsLessonId(null)}
+            onPassed={(lessonId, seed) => {
+              // Chỉ ghi khi lõi geneticsCore đã chấm đúng trong modal;
+              // guard WF-24..30 đọc cờ này trên mô hình DNA.
+              setScene((prev) => ({
+                ...prev,
+                sceneRevision: prev.sceneRevision + 1,
+                instances: prev.instances.map((inst) =>
+                  inst.assetId === 'OL3D-EQP-DNA-0001'
+                    && inst.instanceState.attachmentSlot !== 'shelf'
+                    ? {
+                        ...inst,
+                        instanceState: {
+                          ...inst.instanceState,
+                          geneticsPassed: {
+                            ...((inst.instanceState.geneticsPassed ?? {}) as Record<string, unknown>),
+                            [lessonId]: true,
+                          },
+                          geneticsSeed: seed,
+                        },
+                      }
+                    : inst,
+                ),
+              }));
+            }}
+          />
+        </Suspense>
+      )}
+      {chemistryLessonId && (
+        <Suspense fallback={null}>
+          <ChemistryLabModal
+            lessonId={chemistryLessonId}
+            onClose={() => setChemistryLessonId(null)}
+            onPassed={(lessonId, seed) => {
+              // Chỉ ghi khi lõi chemistryCore đã chấm đúng trong modal;
+              // guard WF-31..35 đọc cờ này trên ống nghiệm.
+              setScene((prev) => ({
+                ...prev,
+                sceneRevision: prev.sceneRevision + 1,
+                instances: prev.instances.map((inst) =>
+                  inst.assetId === 'OL3D-EQP-TUB-0001'
+                    && inst.instanceState.attachmentSlot !== 'shelf'
+                    ? {
+                        ...inst,
+                        instanceState: {
+                          ...inst.instanceState,
+                          chemistryPassed: {
+                            ...((inst.instanceState.chemistryPassed ?? {}) as Record<string, unknown>),
+                            [lessonId]: true,
+                          },
+                          chemistrySeed: seed,
+                        },
+                      }
+                    : inst,
+                ),
+              }));
+            }}
+          />
+        </Suspense>
+      )}
+      {conceptLessonId && (
+        <Suspense fallback={null}>
+          <ConceptLabModal
+            lessonId={conceptLessonId}
+            onClose={() => setConceptLessonId(null)}
+            onPassed={(lessonId, seed) => {
+              // Chỉ ghi khi lõi conceptCore đã chấm đúng trong modal;
+              // guard WF-52..58 đọc cờ này trên thiết bị neo của bài.
+              setScene((prev) => ({
+                ...prev,
+                sceneRevision: prev.sceneRevision + 1,
+                instances: prev.instances.map((inst) =>
+                  // Neo bài thẻ có thể là bất kỳ thiết bị tương ứng bài
+                  // (cốc/lực kế/pH kế/nhiệt kế...), đóng cờ lên mọi
+                  // thiết bị trên bàn; guard vẫn đòi đúng neo có mặt.
+                  inst.instanceState.attachmentSlot !== 'shelf'
+                    ? {
+                        ...inst,
+                        instanceState: {
+                          ...inst.instanceState,
+                          conceptPassed: {
+                            ...((inst.instanceState.conceptPassed ?? {}) as Record<string, unknown>),
+                            [lessonId]: true,
+                          },
+                          conceptSeed: seed,
+                        },
+                      }
+                    : inst,
+                ),
+              }));
+            }}
+          />
+        </Suspense>
+      )}
+      {acRenewableTimelineLessonId && (
+        <Suspense fallback={null}>
+          <AcRenewableTimelineLabModal
+            lessonId={acRenewableTimelineLessonId}
+            onClose={() => setAcRenewableTimelineLessonId(null)}
+            onState={(visual) => {
+              // Trạng thái lõi Bài 15/17/51 ghi lên đúng thiết bị của bài
+              // để model 3D (applyState) phản hồi cùng một nguồn sự thật.
+              const ids = ['OL3D-EQP-ACS-0001', 'OL3D-EQP-TRF-0001', 'OL3D-EQP-LED-0001', 'OL3D-EQP-TLN-0001', 'OL3D-EQP-PV-0001', 'OL3D-EQP-WTB-0001', 'OL3D-EQP-HTB-0001', 'OL3D-EQP-TML-0001'];
+              setScene((prev) => {
+                // Chống ghi trùng: so từng khóa của visual một phần với
+                // coreVisualState đã merge (so JSON hai phía không bao
+                // giờ khớp vì phía đã merge còn khóa của bài khác).
+                const targets = prev.instances.filter((i) => ids.includes(i.assetId));
+                if (
+                  targets.length > 0 &&
+                  targets.every((inst) => {
+                    const curVisual = inst.instanceState.coreVisualState as
+                      | Record<string, number | boolean>
+                      | undefined;
+                    return (
+                      curVisual !== undefined &&
+                      Object.entries(visual).every(([k, val]) => curVisual[k] === val)
+                    );
+                  })
+                ) {
+                  return prev;
+                }
+                return {
+                  ...prev,
+                  sceneRevision: prev.sceneRevision + 1,
+                  instances: prev.instances.map((inst) =>
+                    ids.includes(inst.assetId)
+                      ? { ...inst, instanceState: { ...inst.instanceState, coreVisualState: { ...((inst.instanceState.coreVisualState ?? {}) as Record<string, unknown>), ...visual } } }
+                      : inst,
+                  ),
+                };
+              });
+            }}
+            onPassed={(lessonId, seed) => {
+              setScene((prev) => ({
+                ...prev,
+                sceneRevision: prev.sceneRevision + 1,
+                instances: prev.instances.map((inst) =>
+                  inst.instanceState.attachmentSlot !== 'shelf'
+                    ? { ...inst, instanceState: { ...inst.instanceState, conceptPassed: { ...((inst.instanceState.conceptPassed ?? {}) as Record<string, unknown>), [lessonId]: true }, conceptSeed: seed } }
+                    : inst,
+                ),
+              }));
+            }}
+          />
+        </Suspense>
+      )}
       {lessonPickerEnabled() && (
       <button
         type="button"
@@ -8773,6 +9015,7 @@ export default function App() {
                       handleChangeStudentGuidedStep(3)
                     }
                     activeExperiment={activeExperiment}
+                    lessonWorkflowId={activeLessonWorkflowId}
                     onAssembleOpticalBench={() =>
                       handleQuickLabAction(
                         'assemble-optical-bench',
@@ -9177,7 +9420,7 @@ export default function App() {
         initialObjectiveMag={
           (scene.instances.find(
             (i) => i.assetId === 'OL3D-EQP-MIC-0001',
-          )?.instanceState.magnification as number) || 10
+          )?.instanceState.magnification as number) || 4
         }
         onSyncWith3DScene={(state) => {
           const micInst = scene.instances.find(

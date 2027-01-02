@@ -60,7 +60,7 @@ export const MicroscopeSimulationModal: React.FC<
   isOpen,
   onClose,
   initialSpecimenId = 'spc-paramecium',
-  initialObjectiveMag = 10,
+  initialObjectiveMag = 4,
   onSyncWith3DScene,
 }) => {
   // 1. Trạng thái mẫu vật

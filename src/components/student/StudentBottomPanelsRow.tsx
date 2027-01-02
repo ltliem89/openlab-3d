@@ -55,6 +55,8 @@ interface StudentBottomPanelsRowProps {
   showDetailedGuides?: boolean;
   onToggleDetailedGuides?: () => void;
   activeExperiment?: ExperimentDefinition;
+  /** Workflow của bài KHTN đang chọn — footer đổi công thức theo bài. */
+  lessonWorkflowId?: string | null;
   onAssembleOpticalBench?: () => void;
   waterTemperatureC?: number;
   isFlameLit?: boolean;
@@ -177,6 +179,218 @@ export function archimedesPanelState(
   };
 }
 
+// Footer follows selected lesson workflow (live debt 27/12): electric
+// lessons no longer show density rho=m/V. No lesson selected keeps old footer.
+const LESSON_FOOTER: Record<string, { shortKey: string; latexKey: string; noteKey: string }> = {
+  'WF-12': { shortKey: 'bot.lessonShort.wf12', latexKey: 'bot.lessonLatex.wf12', noteKey: 'bot.lessonNote.wf12' },
+  'WF-13': { shortKey: 'bot.lessonShort.wf13', latexKey: 'bot.lessonLatex.wf13', noteKey: 'bot.lessonNote.wf13' },
+  'WF-16': { shortKey: 'bot.lessonShort.wf16', latexKey: 'bot.lessonLatex.wf16', noteKey: 'bot.lessonNote.wf16' },
+  'WF-17': { shortKey: 'bot.lessonShort.wf17', latexKey: 'bot.lessonLatex.wf17', noteKey: 'bot.lessonNote.wf17' },
+  'WF-18': { shortKey: 'bot.lessonShort.wf18', latexKey: 'bot.lessonLatex.wf18', noteKey: 'bot.lessonNote.wf18' },
+  'WF-19': { shortKey: 'bot.lessonShort.wf19', latexKey: 'bot.lessonLatex.wf19', noteKey: 'bot.lessonNote.wf19' },
+  'WF-20': { shortKey: 'bot.lessonShort.wf20', latexKey: 'bot.lessonLatex.wf20', noteKey: 'bot.lessonNote.wf20' },
+  'WF-21': { shortKey: 'bot.lessonShort.wf21', latexKey: 'bot.lessonLatex.wf21', noteKey: 'bot.lessonNote.wf21' },
+  'WF-22': { shortKey: 'bot.lessonShort.wf22', latexKey: 'bot.lessonLatex.wf22', noteKey: 'bot.lessonNote.wf22' },
+  'WF-23': { shortKey: 'bot.lessonShort.wf23', latexKey: 'bot.lessonLatex.wf23', noteKey: 'bot.lessonNote.wf23' },
+  'WF-06': { shortKey: 'bot.lessonShort.wf06', latexKey: 'bot.lessonLatex.wf06', noteKey: 'bot.lessonNote.generic' },
+  'WF-07': { shortKey: 'bot.lessonShort.wf07', latexKey: 'bot.lessonLatex.wf07', noteKey: 'bot.lessonNote.generic' },
+  'WF-24': { shortKey: 'bot.lessonShort.wf24', latexKey: 'bot.lessonLatex.wf24', noteKey: 'bot.lessonNote.generic' },
+  'WF-25': { shortKey: 'bot.lessonShort.wf25', latexKey: 'bot.lessonLatex.wf25', noteKey: 'bot.lessonNote.generic' },
+  'WF-26': { shortKey: 'bot.lessonShort.wf26', latexKey: 'bot.lessonLatex.wf26', noteKey: 'bot.lessonNote.generic' },
+  'WF-27': { shortKey: 'bot.lessonShort.wf27', latexKey: 'bot.lessonLatex.wf27', noteKey: 'bot.lessonNote.generic' },
+  'WF-28': { shortKey: 'bot.lessonShort.wf28', latexKey: 'bot.lessonLatex.wf28', noteKey: 'bot.lessonNote.generic' },
+  'WF-29': { shortKey: 'bot.lessonShort.wf29', latexKey: 'bot.lessonLatex.wf29', noteKey: 'bot.lessonNote.generic' },
+  'WF-30': { shortKey: 'bot.lessonShort.wf30', latexKey: 'bot.lessonLatex.wf30', noteKey: 'bot.lessonNote.generic' },
+  'WF-31': { shortKey: 'bot.lessonShort.wf31', latexKey: 'bot.lessonLatex.wf31', noteKey: 'bot.lessonNote.generic' },
+  'WF-32': { shortKey: 'bot.lessonShort.wf32', latexKey: 'bot.lessonLatex.wf32', noteKey: 'bot.lessonNote.generic' },
+  'WF-33': { shortKey: 'bot.lessonShort.wf33', latexKey: 'bot.lessonLatex.wf33', noteKey: 'bot.lessonNote.generic' },
+  'WF-34': { shortKey: 'bot.lessonShort.wf34', latexKey: 'bot.lessonLatex.wf34', noteKey: 'bot.lessonNote.generic' },
+  'WF-35': { shortKey: 'bot.lessonShort.wf35', latexKey: 'bot.lessonLatex.wf35', noteKey: 'bot.lessonNote.generic' },
+  'WF-36': { shortKey: 'bot.lessonShort.wf36', latexKey: 'bot.lessonLatex.wf36', noteKey: 'bot.lessonNote.generic' },
+  'WF-37': { shortKey: 'bot.lessonShort.wf37', latexKey: 'bot.lessonLatex.wf37', noteKey: 'bot.lessonNote.generic' },
+  'WF-38': { shortKey: 'bot.lessonShort.wf38', latexKey: 'bot.lessonLatex.wf38', noteKey: 'bot.lessonNote.generic' },
+  'WF-39': { shortKey: 'bot.lessonShort.wf39', latexKey: 'bot.lessonLatex.wf39', noteKey: 'bot.lessonNote.generic' },
+  'WF-40': { shortKey: 'bot.lessonShort.wf40', latexKey: 'bot.lessonLatex.wf40', noteKey: 'bot.lessonNote.generic' },
+  'WF-41': { shortKey: 'bot.lessonShort.wf41', latexKey: 'bot.lessonLatex.wf41', noteKey: 'bot.lessonNote.generic' },
+  'WF-42': { shortKey: 'bot.lessonShort.wf42', latexKey: 'bot.lessonLatex.wf42', noteKey: 'bot.lessonNote.generic' },
+  'WF-43': { shortKey: 'bot.lessonShort.wf43', latexKey: 'bot.lessonLatex.wf43', noteKey: 'bot.lessonNote.generic' },
+  'WF-44': { shortKey: 'bot.lessonShort.wf44', latexKey: 'bot.lessonLatex.wf44', noteKey: 'bot.lessonNote.generic' },
+  'WF-45': { shortKey: 'bot.lessonShort.wf45', latexKey: 'bot.lessonLatex.wf45', noteKey: 'bot.lessonNote.generic' },
+  'WF-46': { shortKey: 'bot.lessonShort.wf46', latexKey: 'bot.lessonLatex.wf46', noteKey: 'bot.lessonNote.generic' },
+  'WF-47': { shortKey: 'bot.lessonShort.wf47', latexKey: 'bot.lessonLatex.wf47', noteKey: 'bot.lessonNote.generic' },
+  'WF-48': { shortKey: 'bot.lessonShort.wf48', latexKey: 'bot.lessonLatex.wf48', noteKey: 'bot.lessonNote.generic' },
+  'WF-49': { shortKey: 'bot.lessonShort.wf49', latexKey: 'bot.lessonLatex.wf49', noteKey: 'bot.lessonNote.generic' },
+  'WF-50': { shortKey: 'bot.lessonShort.wf50', latexKey: 'bot.lessonLatex.wf50', noteKey: 'bot.lessonNote.generic' },
+  'WF-51': { shortKey: 'bot.lessonShort.wf51', latexKey: 'bot.lessonLatex.wf51', noteKey: 'bot.lessonNote.generic' },
+  'WF-52': { shortKey: 'bot.lessonShort.wf52', latexKey: 'bot.lessonLatex.wf52', noteKey: 'bot.lessonNote.generic' },
+  'WF-53': { shortKey: 'bot.lessonShort.wf53', latexKey: 'bot.lessonLatex.wf53', noteKey: 'bot.lessonNote.generic' },
+  'WF-54': { shortKey: 'bot.lessonShort.wf54', latexKey: 'bot.lessonLatex.wf54', noteKey: 'bot.lessonNote.generic' },
+  'WF-55': { shortKey: 'bot.lessonShort.wf55', latexKey: 'bot.lessonLatex.wf55', noteKey: 'bot.lessonNote.generic' },
+  'WF-56': { shortKey: 'bot.lessonShort.wf56', latexKey: 'bot.lessonLatex.wf56', noteKey: 'bot.lessonNote.generic' },
+  'WF-57': { shortKey: 'bot.lessonShort.wf57', latexKey: 'bot.lessonLatex.wf57', noteKey: 'bot.lessonNote.generic' },
+  'WF-58': { shortKey: 'bot.lessonShort.wf58', latexKey: 'bot.lessonLatex.wf58', noteKey: 'bot.lessonNote.generic' },
+  'WF-59': { shortKey: 'bot.lessonShort.wf59', latexKey: 'bot.lessonLatex.wf59', noteKey: 'bot.lessonNote.generic' },
+  'WF-60': { shortKey: 'bot.lessonShort.wf60', latexKey: 'bot.lessonLatex.wf60', noteKey: 'bot.lessonNote.generic' },
+  'WF-61': { shortKey: 'bot.lessonShort.wf61', latexKey: 'bot.lessonLatex.wf61', noteKey: 'bot.lessonNote.generic' },
+  'WF-62': { shortKey: 'bot.lessonShort.wf62', latexKey: 'bot.lessonLatex.wf62', noteKey: 'bot.lessonNote.generic' },
+  'WF-63': { shortKey: 'bot.lessonShort.wf63', latexKey: 'bot.lessonLatex.wf63', noteKey: 'bot.lessonNote.generic' },
+  'WF-64': { shortKey: 'bot.lessonShort.wf64', latexKey: 'bot.lessonLatex.wf64', noteKey: 'bot.lessonNote.generic' },
+  'WF-65': { shortKey: 'bot.lessonShort.wf65', latexKey: 'bot.lessonLatex.wf65', noteKey: 'bot.lessonNote.generic' },
+  'WF-66': { shortKey: 'bot.lessonShort.wf66', latexKey: 'bot.lessonLatex.wf66', noteKey: 'bot.lessonNote.generic' },
+  'WF-67': { shortKey: 'bot.lessonShort.wf67', latexKey: 'bot.lessonLatex.wf67', noteKey: 'bot.lessonNote.generic' },
+  'WF-68': { shortKey: 'bot.lessonShort.wf68', latexKey: 'bot.lessonLatex.wf68', noteKey: 'bot.lessonNote.generic' },
+  'WF-69': { shortKey: 'bot.lessonShort.wf69', latexKey: 'bot.lessonLatex.wf69', noteKey: 'bot.lessonNote.generic' },
+  'WF-70': { shortKey: 'bot.lessonShort.wf70', latexKey: 'bot.lessonLatex.wf70', noteKey: 'bot.lessonNote.generic' },
+  'WF-71': { shortKey: 'bot.lessonShort.wf71', latexKey: 'bot.lessonLatex.wf71', noteKey: 'bot.lessonNote.generic' },
+  'WF-72': { shortKey: 'bot.lessonShort.wf72', latexKey: 'bot.lessonLatex.wf72', noteKey: 'bot.lessonNote.generic' },
+  'WF-73': { shortKey: 'bot.lessonShort.wf73', latexKey: 'bot.lessonLatex.wf73', noteKey: 'bot.lessonNote.generic' },
+  'WF-74': { shortKey: 'bot.lessonShort.wf74', latexKey: 'bot.lessonLatex.wf74', noteKey: 'bot.lessonNote.generic' },
+  'WF-75': { shortKey: 'bot.lessonShort.wf75', latexKey: 'bot.lessonLatex.wf75', noteKey: 'bot.lessonNote.generic' },
+  'WF-76': { shortKey: 'bot.lessonShort.wf76', latexKey: 'bot.lessonLatex.wf76', noteKey: 'bot.lessonNote.generic' },
+  'WF-77': { shortKey: 'bot.lessonShort.wf77', latexKey: 'bot.lessonLatex.wf77', noteKey: 'bot.lessonNote.generic' },
+  'WF-78': { shortKey: 'bot.lessonShort.wf78', latexKey: 'bot.lessonLatex.wf78', noteKey: 'bot.lessonNote.generic' },
+  'WF-79': { shortKey: 'bot.lessonShort.wf79', latexKey: 'bot.lessonLatex.wf79', noteKey: 'bot.lessonNote.generic' },
+  'WF-80': { shortKey: 'bot.lessonShort.wf80', latexKey: 'bot.lessonLatex.wf80', noteKey: 'bot.lessonNote.generic' },
+  'WF-81': { shortKey: 'bot.lessonShort.wf81', latexKey: 'bot.lessonLatex.wf81', noteKey: 'bot.lessonNote.generic' },
+  'WF-82': { shortKey: 'bot.lessonShort.wf82', latexKey: 'bot.lessonLatex.wf82', noteKey: 'bot.lessonNote.generic' },
+  'WF-83': { shortKey: 'bot.lessonShort.wf83', latexKey: 'bot.lessonLatex.wf83', noteKey: 'bot.lessonNote.generic' },
+  'WF-84': { shortKey: 'bot.lessonShort.wf84', latexKey: 'bot.lessonLatex.wf84', noteKey: 'bot.lessonNote.generic' },
+  'WF-85': { shortKey: 'bot.lessonShort.wf85', latexKey: 'bot.lessonLatex.wf85', noteKey: 'bot.lessonNote.generic' },
+  'WF-86': { shortKey: 'bot.lessonShort.wf86', latexKey: 'bot.lessonLatex.wf86', noteKey: 'bot.lessonNote.generic' },
+  'WF-87': { shortKey: 'bot.lessonShort.wf87', latexKey: 'bot.lessonLatex.wf87', noteKey: 'bot.lessonNote.generic' },
+  'WF-88': { shortKey: 'bot.lessonShort.wf88', latexKey: 'bot.lessonLatex.wf88', noteKey: 'bot.lessonNote.generic' },
+  'WF-89': { shortKey: 'bot.lessonShort.wf89', latexKey: 'bot.lessonLatex.wf89', noteKey: 'bot.lessonNote.generic' },
+  'WF-90': { shortKey: 'bot.lessonShort.wf90', latexKey: 'bot.lessonLatex.wf90', noteKey: 'bot.lessonNote.generic' },
+  'WF-91': { shortKey: 'bot.lessonShort.wf91', latexKey: 'bot.lessonLatex.wf91', noteKey: 'bot.lessonNote.generic' },
+  'WF-92': { shortKey: 'bot.lessonShort.wf92', latexKey: 'bot.lessonLatex.wf92', noteKey: 'bot.lessonNote.generic' },
+  'WF-93': { shortKey: 'bot.lessonShort.wf93', latexKey: 'bot.lessonLatex.wf93', noteKey: 'bot.lessonNote.generic' },
+  'WF-94': { shortKey: 'bot.lessonShort.wf94', latexKey: 'bot.lessonLatex.wf94', noteKey: 'bot.lessonNote.generic' },
+  'WF-95': { shortKey: 'bot.lessonShort.wf95', latexKey: 'bot.lessonLatex.wf95', noteKey: 'bot.lessonNote.generic' },
+  'WF-96': { shortKey: 'bot.lessonShort.wf96', latexKey: 'bot.lessonLatex.wf96', noteKey: 'bot.lessonNote.generic' },
+  'WF-97': { shortKey: 'bot.lessonShort.wf97', latexKey: 'bot.lessonLatex.wf97', noteKey: 'bot.lessonNote.generic' },
+  'WF-98': { shortKey: 'bot.lessonShort.wf98', latexKey: 'bot.lessonLatex.wf98', noteKey: 'bot.lessonNote.generic' },
+  'WF-99': { shortKey: 'bot.lessonShort.wf99', latexKey: 'bot.lessonLatex.wf99', noteKey: 'bot.lessonNote.generic' },
+  'WF-100': { shortKey: 'bot.lessonShort.wf100', latexKey: 'bot.lessonLatex.wf100', noteKey: 'bot.lessonNote.generic' },
+  'WF-101': { shortKey: 'bot.lessonShort.wf101', latexKey: 'bot.lessonLatex.wf101', noteKey: 'bot.lessonNote.generic' },
+  'WF-102': { shortKey: 'bot.lessonShort.wf102', latexKey: 'bot.lessonLatex.wf102', noteKey: 'bot.lessonNote.generic' },
+  'WF-103': { shortKey: 'bot.lessonShort.wf103', latexKey: 'bot.lessonLatex.wf103', noteKey: 'bot.lessonNote.generic' },
+  'WF-104': { shortKey: 'bot.lessonShort.wf104', latexKey: 'bot.lessonLatex.wf104', noteKey: 'bot.lessonNote.generic' },
+  'WF-105': { shortKey: 'bot.lessonShort.wf105', latexKey: 'bot.lessonLatex.wf105', noteKey: 'bot.lessonNote.generic' },
+  'WF-106': { shortKey: 'bot.lessonShort.wf106', latexKey: 'bot.lessonLatex.wf106', noteKey: 'bot.lessonNote.generic' },
+  'WF-107': { shortKey: 'bot.lessonShort.wf107', latexKey: 'bot.lessonLatex.wf107', noteKey: 'bot.lessonNote.generic' },
+  'WF-108': { shortKey: 'bot.lessonShort.wf108', latexKey: 'bot.lessonLatex.wf108', noteKey: 'bot.lessonNote.generic' },
+  'WF-109': { shortKey: 'bot.lessonShort.wf109', latexKey: 'bot.lessonLatex.wf109', noteKey: 'bot.lessonNote.generic' },
+  'WF-110': { shortKey: 'bot.lessonShort.wf110', latexKey: 'bot.lessonLatex.wf110', noteKey: 'bot.lessonNote.generic' },
+  'WF-111': { shortKey: 'bot.lessonShort.wf111', latexKey: 'bot.lessonLatex.wf111', noteKey: 'bot.lessonNote.generic' },
+  'WF-112': { shortKey: 'bot.lessonShort.wf112', latexKey: 'bot.lessonLatex.wf112', noteKey: 'bot.lessonNote.generic' },
+  'WF-113': { shortKey: 'bot.lessonShort.wf113', latexKey: 'bot.lessonLatex.wf113', noteKey: 'bot.lessonNote.generic' },
+  'WF-114': { shortKey: 'bot.lessonShort.wf114', latexKey: 'bot.lessonLatex.wf114', noteKey: 'bot.lessonNote.generic' },
+  'WF-115': { shortKey: 'bot.lessonShort.wf115', latexKey: 'bot.lessonLatex.wf115', noteKey: 'bot.lessonNote.generic' },
+  'WF-116': { shortKey: 'bot.lessonShort.wf116', latexKey: 'bot.lessonLatex.wf116', noteKey: 'bot.lessonNote.generic' },
+  'WF-117': { shortKey: 'bot.lessonShort.wf117', latexKey: 'bot.lessonLatex.wf117', noteKey: 'bot.lessonNote.generic' },
+  'WF-118': { shortKey: 'bot.lessonShort.wf118', latexKey: 'bot.lessonLatex.wf118', noteKey: 'bot.lessonNote.generic' },
+  'WF-119': { shortKey: 'bot.lessonShort.wf119', latexKey: 'bot.lessonLatex.wf119', noteKey: 'bot.lessonNote.generic' },
+  'WF-120': { shortKey: 'bot.lessonShort.wf120', latexKey: 'bot.lessonLatex.wf120', noteKey: 'bot.lessonNote.generic' },
+  'WF-121': { shortKey: 'bot.lessonShort.wf121', latexKey: 'bot.lessonLatex.wf121', noteKey: 'bot.lessonNote.generic' },
+  'WF-122': { shortKey: 'bot.lessonShort.wf122', latexKey: 'bot.lessonLatex.wf122', noteKey: 'bot.lessonNote.generic' },
+  'WF-123': { shortKey: 'bot.lessonShort.wf123', latexKey: 'bot.lessonLatex.wf123', noteKey: 'bot.lessonNote.generic' },
+  'WF-124': { shortKey: 'bot.lessonShort.wf124', latexKey: 'bot.lessonLatex.wf124', noteKey: 'bot.lessonNote.generic' },
+  'WF-125': { shortKey: 'bot.lessonShort.wf125', latexKey: 'bot.lessonLatex.wf125', noteKey: 'bot.lessonNote.generic' },
+  'WF-126': { shortKey: 'bot.lessonShort.wf126', latexKey: 'bot.lessonLatex.wf126', noteKey: 'bot.lessonNote.generic' },
+  'WF-127': { shortKey: 'bot.lessonShort.wf127', latexKey: 'bot.lessonLatex.wf127', noteKey: 'bot.lessonNote.generic' },
+  'WF-128': { shortKey: 'bot.lessonShort.wf128', latexKey: 'bot.lessonLatex.wf128', noteKey: 'bot.lessonNote.generic' },
+  'WF-129': { shortKey: 'bot.lessonShort.wf129', latexKey: 'bot.lessonLatex.wf129', noteKey: 'bot.lessonNote.generic' },
+  'WF-130': { shortKey: 'bot.lessonShort.wf130', latexKey: 'bot.lessonLatex.wf130', noteKey: 'bot.lessonNote.generic' },
+  'WF-131': { shortKey: 'bot.lessonShort.wf131', latexKey: 'bot.lessonLatex.wf131', noteKey: 'bot.lessonNote.generic' },
+  'WF-132': { shortKey: 'bot.lessonShort.wf132', latexKey: 'bot.lessonLatex.wf132', noteKey: 'bot.lessonNote.generic' },
+  'WF-133': { shortKey: 'bot.lessonShort.wf133', latexKey: 'bot.lessonLatex.wf133', noteKey: 'bot.lessonNote.generic' },
+  'WF-134': { shortKey: 'bot.lessonShort.wf134', latexKey: 'bot.lessonLatex.wf134', noteKey: 'bot.lessonNote.generic' },
+  'WF-135': { shortKey: 'bot.lessonShort.wf135', latexKey: 'bot.lessonLatex.wf135', noteKey: 'bot.lessonNote.generic' },
+  'WF-136': { shortKey: 'bot.lessonShort.wf136', latexKey: 'bot.lessonLatex.wf136', noteKey: 'bot.lessonNote.generic' },
+  'WF-137': { shortKey: 'bot.lessonShort.wf137', latexKey: 'bot.lessonLatex.wf137', noteKey: 'bot.lessonNote.generic' },
+  'WF-138': { shortKey: 'bot.lessonShort.wf138', latexKey: 'bot.lessonLatex.wf138', noteKey: 'bot.lessonNote.generic' },
+  'WF-139': { shortKey: 'bot.lessonShort.wf139', latexKey: 'bot.lessonLatex.wf139', noteKey: 'bot.lessonNote.generic' },
+  'WF-140': { shortKey: 'bot.lessonShort.wf140', latexKey: 'bot.lessonLatex.wf140', noteKey: 'bot.lessonNote.generic' },
+  'WF-141': { shortKey: 'bot.lessonShort.wf141', latexKey: 'bot.lessonLatex.wf141', noteKey: 'bot.lessonNote.generic' },
+  'WF-142': { shortKey: 'bot.lessonShort.wf142', latexKey: 'bot.lessonLatex.wf142', noteKey: 'bot.lessonNote.generic' },
+  'WF-143': { shortKey: 'bot.lessonShort.wf143', latexKey: 'bot.lessonLatex.wf143', noteKey: 'bot.lessonNote.generic' },
+  'WF-144': { shortKey: 'bot.lessonShort.wf144', latexKey: 'bot.lessonLatex.wf144', noteKey: 'bot.lessonNote.generic' },
+  'WF-145': { shortKey: 'bot.lessonShort.wf145', latexKey: 'bot.lessonLatex.wf145', noteKey: 'bot.lessonNote.generic' },
+  'WF-146': { shortKey: 'bot.lessonShort.wf146', latexKey: 'bot.lessonLatex.wf146', noteKey: 'bot.lessonNote.generic' },
+  'WF-147': { shortKey: 'bot.lessonShort.wf147', latexKey: 'bot.lessonLatex.wf147', noteKey: 'bot.lessonNote.generic' },
+  'WF-148': { shortKey: 'bot.lessonShort.wf148', latexKey: 'bot.lessonLatex.wf148', noteKey: 'bot.lessonNote.generic' },
+  'WF-149': { shortKey: 'bot.lessonShort.wf149', latexKey: 'bot.lessonLatex.wf149', noteKey: 'bot.lessonNote.generic' },
+  'WF-150': { shortKey: 'bot.lessonShort.wf150', latexKey: 'bot.lessonLatex.wf150', noteKey: 'bot.lessonNote.generic' },
+  'WF-151': { shortKey: 'bot.lessonShort.wf151', latexKey: 'bot.lessonLatex.wf151', noteKey: 'bot.lessonNote.generic' },
+  'WF-152': { shortKey: 'bot.lessonShort.wf152', latexKey: 'bot.lessonLatex.wf152', noteKey: 'bot.lessonNote.generic' },
+  'WF-153': { shortKey: 'bot.lessonShort.wf153', latexKey: 'bot.lessonLatex.wf153', noteKey: 'bot.lessonNote.generic' },
+  'WF-154': { shortKey: 'bot.lessonShort.wf154', latexKey: 'bot.lessonLatex.wf154', noteKey: 'bot.lessonNote.generic' },
+  'WF-155': { shortKey: 'bot.lessonShort.wf155', latexKey: 'bot.lessonLatex.wf155', noteKey: 'bot.lessonNote.generic' },
+  'WF-156': { shortKey: 'bot.lessonShort.wf156', latexKey: 'bot.lessonLatex.wf156', noteKey: 'bot.lessonNote.generic' },
+  'WF-157': { shortKey: 'bot.lessonShort.wf157', latexKey: 'bot.lessonLatex.wf157', noteKey: 'bot.lessonNote.generic' },
+  'WF-158': { shortKey: 'bot.lessonShort.wf158', latexKey: 'bot.lessonLatex.wf158', noteKey: 'bot.lessonNote.generic' },
+  'WF-159': { shortKey: 'bot.lessonShort.wf159', latexKey: 'bot.lessonLatex.wf159', noteKey: 'bot.lessonNote.generic' },
+  'WF-160': { shortKey: 'bot.lessonShort.wf160', latexKey: 'bot.lessonLatex.wf160', noteKey: 'bot.lessonNote.generic' },
+  'WF-161': { shortKey: 'bot.lessonShort.wf161', latexKey: 'bot.lessonLatex.wf161', noteKey: 'bot.lessonNote.generic' },
+  'WF-162': { shortKey: 'bot.lessonShort.wf162', latexKey: 'bot.lessonLatex.wf162', noteKey: 'bot.lessonNote.generic' },
+  'WF-163': { shortKey: 'bot.lessonShort.wf163', latexKey: 'bot.lessonLatex.wf163', noteKey: 'bot.lessonNote.generic' },
+  'WF-164': { shortKey: 'bot.lessonShort.wf164', latexKey: 'bot.lessonLatex.wf164', noteKey: 'bot.lessonNote.generic' },
+  'WF-165': { shortKey: 'bot.lessonShort.wf165', latexKey: 'bot.lessonLatex.wf165', noteKey: 'bot.lessonNote.generic' },
+  'WF-166': { shortKey: 'bot.lessonShort.wf166', latexKey: 'bot.lessonLatex.wf166', noteKey: 'bot.lessonNote.generic' },
+  'WF-167': { shortKey: 'bot.lessonShort.wf167', latexKey: 'bot.lessonLatex.wf167', noteKey: 'bot.lessonNote.generic' },
+  'WF-168': { shortKey: 'bot.lessonShort.wf168', latexKey: 'bot.lessonLatex.wf168', noteKey: 'bot.lessonNote.generic' },
+  'WF-169': { shortKey: 'bot.lessonShort.wf169', latexKey: 'bot.lessonLatex.wf169', noteKey: 'bot.lessonNote.generic' },
+  'WF-170': { shortKey: 'bot.lessonShort.wf170', latexKey: 'bot.lessonLatex.wf170', noteKey: 'bot.lessonNote.generic' },
+  'WF-171': { shortKey: 'bot.lessonShort.wf171', latexKey: 'bot.lessonLatex.wf171', noteKey: 'bot.lessonNote.generic' },
+  'WF-172': { shortKey: 'bot.lessonShort.wf172', latexKey: 'bot.lessonLatex.wf172', noteKey: 'bot.lessonNote.generic' },
+  'WF-173': { shortKey: 'bot.lessonShort.wf173', latexKey: 'bot.lessonLatex.wf173', noteKey: 'bot.lessonNote.generic' },
+  'WF-174': { shortKey: 'bot.lessonShort.wf174', latexKey: 'bot.lessonLatex.wf174', noteKey: 'bot.lessonNote.generic' },
+  'WF-175': { shortKey: 'bot.lessonShort.wf175', latexKey: 'bot.lessonLatex.wf175', noteKey: 'bot.lessonNote.generic' },
+  'WF-176': { shortKey: 'bot.lessonShort.wf176', latexKey: 'bot.lessonLatex.wf176', noteKey: 'bot.lessonNote.generic' },
+  'WF-177': { shortKey: 'bot.lessonShort.wf177', latexKey: 'bot.lessonLatex.wf177', noteKey: 'bot.lessonNote.generic' },
+  'WF-178': { shortKey: 'bot.lessonShort.wf178', latexKey: 'bot.lessonLatex.wf178', noteKey: 'bot.lessonNote.generic' },
+  'WF-179': { shortKey: 'bot.lessonShort.wf179', latexKey: 'bot.lessonLatex.wf179', noteKey: 'bot.lessonNote.generic' },
+  'WF-180': { shortKey: 'bot.lessonShort.wf180', latexKey: 'bot.lessonLatex.wf180', noteKey: 'bot.lessonNote.generic' },
+  'WF-181': { shortKey: 'bot.lessonShort.wf181', latexKey: 'bot.lessonLatex.wf181', noteKey: 'bot.lessonNote.generic' },
+  'WF-182': { shortKey: 'bot.lessonShort.wf182', latexKey: 'bot.lessonLatex.wf182', noteKey: 'bot.lessonNote.generic' },
+  'WF-183': { shortKey: 'bot.lessonShort.wf183', latexKey: 'bot.lessonLatex.wf183', noteKey: 'bot.lessonNote.generic' },
+  'WF-184': { shortKey: 'bot.lessonShort.wf184', latexKey: 'bot.lessonLatex.wf184', noteKey: 'bot.lessonNote.generic' },
+  'WF-185': { shortKey: 'bot.lessonShort.wf185', latexKey: 'bot.lessonLatex.wf185', noteKey: 'bot.lessonNote.generic' },
+  'WF-186': { shortKey: 'bot.lessonShort.wf186', latexKey: 'bot.lessonLatex.wf186', noteKey: 'bot.lessonNote.generic' },
+  'WF-187': { shortKey: 'bot.lessonShort.wf187', latexKey: 'bot.lessonLatex.wf187', noteKey: 'bot.lessonNote.generic' },
+  'WF-188': { shortKey: 'bot.lessonShort.wf188', latexKey: 'bot.lessonLatex.wf188', noteKey: 'bot.lessonNote.generic' },
+  'WF-189': { shortKey: 'bot.lessonShort.wf189', latexKey: 'bot.lessonLatex.wf189', noteKey: 'bot.lessonNote.generic' },
+  'WF-190': { shortKey: 'bot.lessonShort.wf190', latexKey: 'bot.lessonLatex.wf190', noteKey: 'bot.lessonNote.generic' },
+  'WF-191': { shortKey: 'bot.lessonShort.wf191', latexKey: 'bot.lessonLatex.wf191', noteKey: 'bot.lessonNote.generic' },
+  'WF-192': { shortKey: 'bot.lessonShort.wf192', latexKey: 'bot.lessonLatex.wf192', noteKey: 'bot.lessonNote.generic' },
+  'WF-193': { shortKey: 'bot.lessonShort.wf193', latexKey: 'bot.lessonLatex.wf193', noteKey: 'bot.lessonNote.generic' },
+  'WF-194': { shortKey: 'bot.lessonShort.wf194', latexKey: 'bot.lessonLatex.wf194', noteKey: 'bot.lessonNote.generic' },
+  'WF-195': { shortKey: 'bot.lessonShort.wf195', latexKey: 'bot.lessonLatex.wf195', noteKey: 'bot.lessonNote.generic' },
+  'WF-196': { shortKey: 'bot.lessonShort.wf196', latexKey: 'bot.lessonLatex.wf196', noteKey: 'bot.lessonNote.generic' },
+  'WF-197': { shortKey: 'bot.lessonShort.wf197', latexKey: 'bot.lessonLatex.wf197', noteKey: 'bot.lessonNote.generic' },
+  'WF-198': { shortKey: 'bot.lessonShort.wf198', latexKey: 'bot.lessonLatex.wf198', noteKey: 'bot.lessonNote.generic' },
+  'WF-199': { shortKey: 'bot.lessonShort.wf199', latexKey: 'bot.lessonLatex.wf199', noteKey: 'bot.lessonNote.generic' },
+  'WF-200': { shortKey: 'bot.lessonShort.wf200', latexKey: 'bot.lessonLatex.wf200', noteKey: 'bot.lessonNote.generic' },
+  'WF-201': { shortKey: 'bot.lessonShort.wf201', latexKey: 'bot.lessonLatex.wf201', noteKey: 'bot.lessonNote.generic' },
+  'WF-202': { shortKey: 'bot.lessonShort.wf202', latexKey: 'bot.lessonLatex.wf202', noteKey: 'bot.lessonNote.generic' },
+  'WF-203': { shortKey: 'bot.lessonShort.wf203', latexKey: 'bot.lessonLatex.wf203', noteKey: 'bot.lessonNote.generic' },
+  'WF-204': { shortKey: 'bot.lessonShort.wf204', latexKey: 'bot.lessonLatex.wf204', noteKey: 'bot.lessonNote.generic' },
+  'WF-205': { shortKey: 'bot.lessonShort.wf205', latexKey: 'bot.lessonLatex.wf205', noteKey: 'bot.lessonNote.generic' },
+  'WF-206': { shortKey: 'bot.lessonShort.wf206', latexKey: 'bot.lessonLatex.wf206', noteKey: 'bot.lessonNote.generic' },
+  'WF-207': { shortKey: 'bot.lessonShort.wf207', latexKey: 'bot.lessonLatex.wf207', noteKey: 'bot.lessonNote.generic' },
+  'WF-208': { shortKey: 'bot.lessonShort.wf208', latexKey: 'bot.lessonLatex.wf208', noteKey: 'bot.lessonNote.generic' },
+  'WF-209': { shortKey: 'bot.lessonShort.wf209', latexKey: 'bot.lessonLatex.wf209', noteKey: 'bot.lessonNote.generic' },
+  'WF-210': { shortKey: 'bot.lessonShort.wf210', latexKey: 'bot.lessonLatex.wf210', noteKey: 'bot.lessonNote.generic' },
+  'WF-211': { shortKey: 'bot.lessonShort.wf211', latexKey: 'bot.lessonLatex.wf211', noteKey: 'bot.lessonNote.generic' },
+  'WF-212': { shortKey: 'bot.lessonShort.wf212', latexKey: 'bot.lessonLatex.wf212', noteKey: 'bot.lessonNote.generic' },
+  'WF-213': { shortKey: 'bot.lessonShort.wf213', latexKey: 'bot.lessonLatex.wf213', noteKey: 'bot.lessonNote.generic' },
+};
+function lessonFooterFor(wf: string | null | undefined) {
+  if (!wf) return null;
+  // Không lộ mã workflow nội bộ/placeholder tiếng Anh cho học sinh.
+  return LESSON_FOOTER[wf] ?? { shortKey: 'bot.lessonShort.generic', latexKey: 'bot.lessonLatex.generic', noteKey: 'bot.lessonNote.generic' };
+}
+
 export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
   measuredMassG,
   initialVolumeCm3,
@@ -191,6 +405,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
   showDetailedGuides,
   onToggleDetailedGuides,
   activeExperiment,
+  lessonWorkflowId,
   onAssembleOpticalBench,
   waterTemperatureC,
   isFlameLit = false,
@@ -213,7 +428,8 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
   const isThermal = activeExperiment?.experimentId === 'OL3D-EXP-THERMAL-BOIL-0001';
   const isOptics = activeExperiment?.experimentId === 'OL3D-EXP-OPTICS-LENS-0001';
   const isDisplacement = activeExperiment?.experimentId === 'OL3D-EXP-DISPLACEMENT-0001';
-  const isDensity = !isOptics && !isDisplacement && !isThermal;
+  const lessonFooter = lessonFooterFor(lessonWorkflowId);
+  const isDensity = !lessonFooter && !isOptics && !isDisplacement && !isThermal;
 
   const currentPracticeSteps = useMemo(() => {
     if (activeExperiment?.steps && activeExperiment.steps.length > 0) {
@@ -486,6 +702,13 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
         },
       ];
     }
+    if (lessonFooter) {
+      return [{
+        id: 'lesson-formula', label: t('bot.lessonFormulaLabel'), symbol: lessonWorkflowId ?? '',
+        mathSymbol: t(lessonFooter.latexKey), value: t(lessonFooter.shortKey), unit: '',
+        leastCountNote: t(lessonFooter.noteKey), isReady: true, highlight: true,
+      }];
+    }
     return [
       {
         id: 'mass',
@@ -639,7 +862,9 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
           >
             <Table2 className="w-4 h-4 shrink-0 text-[#38BDF8]" />
             <span className="font-mono font-extrabold">
-              {isThermal
+              {lessonFooter
+                ? t(lessonFooter.shortKey)
+                : isThermal
                 ? (isDetailedMode ? t('bot.tab.thmDetailed') : 'T(°C) · ΔT · Q(J)')
                 : isOptics
                 ? (isDetailedMode ? t('bot.tab.optDetailed') : "d · d' · f (cm)")
@@ -681,7 +906,9 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
             <Calculator className="w-3.5 h-3.5 shrink-0 text-[#F59E0B]" />
             <span className="font-extrabold tracking-tight flex items-center gap-1">
               {isDetailedMode && <span>{t('bot.tab.formulaLabel')}</span>}
-              {isThermal ? (
+              {lessonFooter ? (
+                <MathFormula math={t(lessonFooter.latexKey)} />
+              ) : isThermal ? (
                 <MathFormula math="Q = m \cdot c \cdot \Delta T" />
               ) : isOptics ? (
                 <MathFormula math="\frac{1}{f} = \frac{1}{d} + \frac{1}{d'}" />
@@ -711,7 +938,9 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
           >
             <Eye className="w-4 h-4 shrink-0 text-[#FF647C]" />
             <span className="font-mono font-extrabold">
-              {isThermal
+              {lessonFooter
+                ? t('bot.lessonReadLabel')
+                : isThermal
                 ? (isDetailedMode ? t('bot.tab.readThmDetailed') : t('bot.tab.readThmShort'))
                 : isOptics
                 ? (isDetailedMode ? t('bot.tab.readOptDetailed') : t('bot.tab.readOptShort'))
@@ -801,7 +1030,7 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
               }`}
               title={t('bot.unitStdTitle')}
             >
-              {isThermal ? t('bot.unitsThm') : isOptics ? t('bot.unitsOpt') : t('bot.unitsArch')}
+              {lessonFooter ? 'SI' : isThermal ? t('bot.unitsThm') : isOptics ? t('bot.unitsOpt') : t('bot.unitsArch')}
             </div>
           )}
 
@@ -1389,6 +1618,15 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                     </div>
                   </div>
                 </>
+              ) : lessonFooter ? (
+                <>
+                  <div className={`px-6 py-3.5 rounded-[10px] border flex flex-col items-center justify-center shrink-0 ${isDarkMode ? 'bg-[#1A273D] border-[#00BCEB]/50' : 'bg-[#FAF3DD] border-[#E8B84B]'}`}>
+                    <div className="text-2xl font-extrabold font-mono tracking-wide">
+                      <MathFormula displayMode math={t(lessonFooter.latexKey)} />
+                    </div>
+                    <span className={`text-[12.5px] mt-1 font-semibold ${isDarkMode ? 'text-slate-300' : 'text-[#4B6280]'}`}>{t(lessonFooter.noteKey)}</span>
+                  </div>
+                </>
               ) : (
                 <>
                   <div
@@ -1508,6 +1746,12 @@ export const StudentBottomPanelsRow: React.FC<StudentBottomPanelsRowProps> = ({
                   <p className={isDarkMode ? 'text-slate-200 leading-relaxed' : 'text-[#4B6280] leading-relaxed'}>
                     • <strong>{t('bot.guide.optSharp')}</strong> {t('bot.guide.optSharpBody')}
                   </p>
+                </div>
+              ) : lessonFooter ? (
+                <div className="space-y-2 text-[14.5px] flex-1">
+                  <div className="font-extrabold text-[16px]">{t('bot.lessonReadTitle')}</div>
+                  <p>• {t('bot.lessonReadBody')}</p>
+                  <p>• {t(lessonFooter.noteKey)}</p>
                 </div>
               ) : (
                 <>

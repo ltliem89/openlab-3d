@@ -88,7 +88,7 @@ check('WF-19 s3 chua rut fail', !guard('WF-19', 3, [inst('OL3D-EQP-COIL-0001', {
 
 // --- Bố trí sẵn 10 bài ---
 const assets = new Map(MOCK_EQUIPMENT_ASSETS.map((a) => [a.assetId, a]));
-check('14 spec deu co benchLayout', Object.values(KHTN9_LESSON_SPECS).every((s) => s.benchLayout.length >= 2));
+check('26 spec deu co benchLayout (Hoa dot 5: ong nghiem + the keo tha)', Object.values(KHTN9_LESSON_SPECS).every((s) => s.benchLayout.length >= 1));
 check('mo khoa 2,3,13,14 WF-16..19 (dot 3B mo them 1,4,7,10)',
   [2, 3, 13, 14].map((n) => KHTN9_LESSON_INDEX.find((l) => l.lessonNo === n)?.workflowRef).join(',') === 'WF-16,WF-17,WF-18,WF-19'
   && [1, 4, 7, 10].map((n) => KHTN9_LESSON_INDEX.find((l) => l.lessonNo === n)?.workflowRef).join(',') === 'WF-20,WF-23,WF-21,WF-22');

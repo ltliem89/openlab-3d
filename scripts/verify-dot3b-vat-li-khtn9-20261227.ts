@@ -122,16 +122,17 @@ check('WF-23 s3 chua tha fail', !guard('WF-23', 3, [inst('OL3D-EQP-TRK-0001', {}
 const byNo = new Map(KHTN9_LESSON_INDEX.map((l) => [l.lessonNo, l]));
 check('mo khoa 1,4,7,10 WF-20,23,21,22',
   [1, 4, 7, 10].map((n) => byNo.get(n)?.workflowRef).join(',') === 'WF-20,WF-23,WF-21,WF-22');
-check('14 bai chay duoc 1..14',
-  KHTN9_LESSON_INDEX.filter((l) => l.workflowRef).map((l) => l.lessonNo).join(',') === '1,2,3,4,5,6,7,8,9,10,11,12,13,14');
-check('Bai 15/17 con khoa, note ghi thieu thiet bi cu the',
-  !byNo.get(15)?.workflowRef && byNo.get(15)!.noteVi!.includes('máy biến thế')
-  && !byNo.get(17)?.workflowRef && byNo.get(17)!.noteVi!.includes('tấm pin'));
-check('spec du 14 khop index + benchLayout',
-  Object.keys(KHTN9_LESSON_SPECS).length === 14
+check('50 bai chay duoc (mo 15/17/51, khoa Bai 6 P0-1 28/12)',
+  KHTN9_LESSON_INDEX.filter((l) => l.workflowRef).map((l) => l.lessonNo).join(',') === '1,2,3,4,5,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51');
+check('Bai 15/17 da mo, note ghi thiet bi chua qua cong; Bai 6 khoa',
+  byNo.get(15)?.workflowRef === 'WF-214' && byNo.get(15)!.noteVi!.includes('chưa qua cổng')
+  && byNo.get(17)?.workflowRef === 'WF-215' && byNo.get(17)!.noteVi!.includes('chưa qua cổng')
+  && !byNo.get(6)?.workflowRef && byNo.get(6)!.readiness === 'needs-equipment');
+check('spec du 50 khop index + benchLayout',
+  Object.keys(KHTN9_LESSON_SPECS).length === 50
   && KHTN9_LESSON_INDEX.filter((l) => l.workflowRef)
     .every((l) => KHTN9_LESSON_SPECS[l.lessonId]?.workflowRef === l.workflowRef
-      && KHTN9_LESSON_SPECS[l.lessonId].benchLayout.length >= 2));
+      && KHTN9_LESSON_SPECS[l.lessonId].benchLayout.length >= 1));
 const assets = new Map(MOCK_EQUIPMENT_ASSETS.map((a) => [a.assetId, a]));
 let layoutBad: string[] = [];
 const ALLOWED_OVERLAP = new Set(['inclined-track|photogate-sensor', 'inclined-track|solid-sphere',
@@ -161,7 +162,7 @@ for (const spec of Object.values(KHTN9_LESSON_SPECS)) {
     }
   }
 }
-check('benchLayout 14 bai trong bien ban, khong chong lan', layoutBad.length === 0, layoutBad.join('; '));
+check('benchLayout 50 bai trong bien ban, khong chong lan', layoutBad.length === 0, layoutBad.join('; '));
 
 // --- Hysteresis low nâng lại được nhờ thời gian vẽ ---
 // Low khóa 30 fps: khoảng khung 33 ms nhưng vẽ chỉ 4 ms → cửa sổ

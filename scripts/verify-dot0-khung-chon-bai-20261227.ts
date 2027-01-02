@@ -12,7 +12,7 @@ check('3 bai mau dot 0 giu workflowRef', [5,8,11].map(n => KHTN9_LESSON_INDEX.fi
 check('bai chay duoc pending-teacher-review', KHTN9_LESSON_INDEX.filter(l => l.workflowRef).every(l => l.status === 'pending-teacher-review'));
 check('neo CHUA KIEM CHUNG', KHTN9_LESSON_INDEX.every(l => l.anchorNoteVi.includes('CHƯA KIỂM CHỨNG')));
 check('lessonId duy nhat', new Set(KHTN9_LESSON_INDEX.map(l => l.lessonId)).size === 51);
-check('spec du 14 (dot 3B them Bai 1/4/7/10)', Object.keys(KHTN9_LESSON_SPECS).length === 14);
+check('spec du 42 (dot 7 them 8 Sinh mo hinh)', Object.keys(KHTN9_LESSON_SPECS).length === 48);
 check('spec workflowRef khop index', KHTN9_LESSON_INDEX.filter(l => l.workflowRef).every(l => KHTN9_LESSON_SPECS[l.lessonId]?.workflowRef === l.workflowRef));
 check('spec co thiet bi + guardRef', Object.values(KHTN9_LESSON_SPECS).every(s => s.equipmentArchetypes.length > 0 && JSON.stringify(s.steps).includes('guardRef')));
 check('rollback flag off', lessonPickerEnabled({ getItem: () => 'off' }) === false);

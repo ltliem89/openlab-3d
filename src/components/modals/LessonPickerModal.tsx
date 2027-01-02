@@ -1,6 +1,6 @@
 /**
  * Khung chọn bài (đợt 0 + đợt 1 KHTN 9, 27/12/2026): khối → chủ đề → bài,
- * đủ 51 bài; bài chưa có workflow thật bị khóa, không giả vờ chạy.
+ * KHTN 9 đủ 51 bài, KHTN 8 đủ 47 bài, KHTN 7 đủ 42 bài, KHTN 6 đủ 55 bài, Vật lí 10 đủ 34 bài; bài chưa có workflow thật bị khóa, không giả vờ chạy.
  * Modal nạp lười; chọn bài dynamic-import LessonSpec rồi App nạp sẵn
  * thiết bị của bài lên bàn theo benchLayout + phát start-workflow
  * (App không import engine/barrel experiments). Bàn đang có đồ thì
@@ -9,6 +9,10 @@
 import React, { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { KHTN9_LESSON_INDEX, KHTN9_TOPICS } from '../../lessons/lessonIndexKhtn9';
+import { KHTN8_LESSON_INDEX, KHTN8_TOPICS } from '../../lessons/lessonIndexKhtn8';
+import { KHTN7_LESSON_INDEX, KHTN7_TOPICS } from '../../lessons/lessonIndexKhtn7';
+import { KHTN6_LESSON_INDEX, KHTN6_TOPICS } from '../../lessons/lessonIndexKhtn6';
+import { VL10_LESSON_INDEX, VL10_TOPICS } from '../../lessons/lessonIndexVl10';
 import { lessonPickerEnabled, type LessonSpec } from '../../lessons/lessonTypes';
 
 export interface LessonPickerModalProps {
@@ -27,13 +31,15 @@ export const LessonPickerModal: React.FC<LessonPickerModalProps> = ({ isOpen, on
   const [onlyRunnable, setOnlyRunnable] = useState(true);
   const [query, setQuery] = useState('');
   const [pending, setPending] = useState<{ lessonId: string; titleVi: string } | null>(null);
+  const index = grade === 10 ? VL10_LESSON_INDEX : grade === 6 ? KHTN6_LESSON_INDEX : grade === 7 ? KHTN7_LESSON_INDEX : grade === 8 ? KHTN8_LESSON_INDEX : KHTN9_LESSON_INDEX;
+  const topics = grade === 10 ? VL10_TOPICS : grade === 6 ? KHTN6_TOPICS : grade === 7 ? KHTN7_TOPICS : grade === 8 ? KHTN8_TOPICS : KHTN9_TOPICS;
   const lessons = useMemo(
-    () => KHTN9_LESSON_INDEX.filter((l) =>
+    () => index.filter((l) =>
       l.grade === grade
       && (topicId === 'all' || l.topicId === topicId)
       && (!onlyRunnable || Boolean(l.workflowRef))
       && (query.trim() === '' || `bài ${l.lessonNo} ${l.titleVi}`.toLowerCase().includes(query.trim().toLowerCase()))),
-    [grade, topicId, onlyRunnable, query],
+    [grade, topicId, onlyRunnable, query, index],
   );
   if (!isOpen || !lessonPickerEnabled()) return null;
 
@@ -45,8 +51,15 @@ export const LessonPickerModal: React.FC<LessonPickerModalProps> = ({ isOpen, on
       setPending({ lessonId, titleVi });
       return;
     }
-    const { loadLessonSpec } = await import('../../lessons/lessonSpecsKhtn9');
-    const spec = await loadLessonSpec(lessonId);
+    const spec = grade === 10
+      ? await (await import('../../lessons/lessonSpecsVl10')).loadLessonSpecVl10(lessonId)
+      : grade === 6
+        ? await (await import('../../lessons/lessonSpecsKhtn6')).loadLessonSpecKhtn6(lessonId)
+      : grade === 7
+        ? await (await import('../../lessons/lessonSpecsKhtn7')).loadLessonSpecKhtn7(lessonId)
+      : grade === 8
+        ? await (await import('../../lessons/lessonSpecsKhtn8')).loadLessonSpecKhtn8(lessonId)
+        : await (await import('../../lessons/lessonSpecsKhtn9')).loadLessonSpec(lessonId);
     setPending(null);
     if (spec) onSelectLesson?.(spec);
     else onClose();
@@ -70,10 +83,10 @@ export const LessonPickerModal: React.FC<LessonPickerModalProps> = ({ isOpen, on
             className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer ${onlyRunnable ? 'bg-emerald-500' : 'bg-white/10'}`}>
             Bài làm được ngay
           </button>
-          <span className="text-sm text-white/70">KHTN {grade}</span>
+          {[6, 7, 8, 9, 10].map((g) => (<button key={g} type="button" onClick={() => { setGrade(g); setTopicId('all'); }} className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer ${grade === g ? 'bg-sky-500' : 'bg-white/10'}`}>{g === 10 ? 'Vật lí 10' : `KHTN ${g}`}</button>))}
           <button type="button" onClick={() => setTopicId('all')}
             className={`px-3 py-1.5 rounded-lg cursor-pointer ${topicId === 'all' ? 'bg-sky-500' : 'bg-white/10'}`}>Mọi chủ đề</button>
-          {KHTN9_TOPICS.map((t) => (
+          {topics.map((t) => (
             <button key={t.topicId} type="button" onClick={() => setTopicId(t.topicId)}
               className={`px-3 py-1.5 rounded-lg cursor-pointer ${topicId === t.topicId ? 'bg-sky-500' : 'bg-white/10'}`}>{t.titleVi}</button>
           ))}
