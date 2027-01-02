@@ -184,7 +184,7 @@ export const XapiPanel: React.FC<XapiPanelProps> = ({
   // chấm màu theo trạng thái (xanh = đã gửi hết, vàng = còn chờ, đỏ = có lỗi).
   if (!isOpen) {
     return (
-      <div className="fixed bottom-3 left-3 z-50">
+      <div className="fixed bottom-[164px] left-3 z-50">
         <button
           type="button"
           onClick={() => setIsOpen(updateAnnotationPrefs({ xapiOpen: true }).xapiOpen)}
@@ -210,7 +210,7 @@ export const XapiPanel: React.FC<XapiPanelProps> = ({
   }
 
   return (
-    <div className="fixed bottom-3 left-3 z-50 w-[300px] rounded-[12px] border border-cyan-500/40 bg-[#0B1930]/95 p-2 shadow-[0_0_20px_rgba(6,182,212,0.25)] text-slate-200">
+    <div className="fixed bottom-[164px] left-3 z-50 w-[300px] rounded-[12px] border border-cyan-500/40 bg-[#0B1930]/95 p-2 shadow-[0_0_20px_rgba(6,182,212,0.25)] text-slate-200">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[12px] font-bold text-cyan-200">
           {t('xapi.title')}

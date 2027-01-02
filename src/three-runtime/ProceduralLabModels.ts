@@ -6299,11 +6299,12 @@ export function buildProceduralEquipmentGroup(
 
       // Núm vi chỉnh kép đồng trục (Ốc sơ cấp to + Ốc vi cấp nhỏ) ở 2 bên thân
       [-0.026, 0.026].forEach((kx) => {
-        // Ốc sơ cấp (Coarse focus - to)
+        // Ốc sơ cấp (Coarse focus - to) — tên node một nguồn với profile/catalog.
         const coarseKnob = new THREE.Mesh(
           new THREE.CylinderGeometry(0.016, 0.016, 0.012, 24).rotateZ(Math.PI / 2),
           darkStageMat,
         );
+        coarseKnob.name = 'coarse_focus_knob';
         coarseKnob.position.set(kx, 0.072, -0.046);
         bodyGroup.add(coarseKnob);
 
@@ -6312,13 +6313,14 @@ export function buildProceduralEquipmentGroup(
           new THREE.CylinderGeometry(0.009, 0.009, 0.010, 20).rotateZ(Math.PI / 2),
           chromeMat,
         );
+        fineKnob.name = 'fine_focus_knob';
         fineKnob.position.set(kx > 0 ? kx + 0.008 : kx - 0.008, 0.072, -0.046);
         bodyGroup.add(fineKnob);
       });
 
       // 3. Bàn sa trượt phẳng (Mechanical Stage) di chuyển theo ốc lấy nét Z
       const stageGroup = new THREE.Group();
-      stageGroup.name = 'stageGroup';
+      stageGroup.name = 'stage';
 
       const stageMesh = new THREE.Mesh(
         new THREE.BoxGeometry(0.090, 0.008, 0.090),
@@ -6373,7 +6375,7 @@ export function buildProceduralEquipmentGroup(
 
       // 4. Mâm xoay vật kính (Revolving Nosepiece - `plunger`) 4 vật kính chuẩn quốc tế DIN
       const turretGroup = new THREE.Group();
-      turretGroup.name = 'plunger';
+      turretGroup.name = 'nosepiece';
       turretGroup.position.set(0, 0.155, 0.005);
 
       const turretDisc = new THREE.Mesh(
@@ -6484,10 +6486,19 @@ export function buildProceduralEquipmentGroup(
       rodMesh.position.y = 0.128;
       bodyGroup.add(rodMesh);
 
-      // 2. Helical Sugar-Phosphate Backbones & Complementary Base Pairs (A-T, G-C)
+      // 2. B-DNA đúng tỉ lệ công bố: 10 cặp base/vòng (36°/bậc),
+      // bước xoắn/đường kính = 3,4/2,0 = 1,7. Đường kính mô hình
+      // 0,064 m -> bước/vòng 0,1088 m, nâng/bậc 0,01088 m.
+      // Chuỗi base không luân phiên máy móc; A-T 2 liên kết hydrogen
+      // (bậc mảnh), G-C 3 liên kết (bậc dày hơn); hai mạch ngược
+      // chiều 5'->3' ghi tên node đầu mạch.
       const helixGroup = new THREE.Group();
       helixGroup.name = 'handle';
-      const rungCount = 12;
+      const sequence = 'ATGCGTACGTTAGCCATGGCA'; // mạch 5'->3', 21 bậc = 2 vòng + 1
+      const complement: Record<string, string> = { A: 'T', T: 'A', G: 'C', C: 'G' };
+      const baseColor: Record<string, number> = {
+        A: 0xef4444, T: 0x3b82f6, G: 0x22c55e, C: 0xeab308,
+      };
       const backboneMat1 = new THREE.MeshStandardMaterial({
         color: 0x0ea5e9,
         roughness: 0.25,
@@ -6496,24 +6507,25 @@ export function buildProceduralEquipmentGroup(
         color: 0x38bdf8,
         roughness: 0.25,
       });
-      const baseColors = [
-        [0xef4444, 0x3b82f6], // A - T
-        [0x22c55e, 0xeab308], // G - C
-      ];
-
-      for (let i = 0; i < rungCount; i++) {
-        const y = 0.028 + i * 0.018;
-        const theta = i * 0.58;
-        const r = 0.032;
+      const twistRad = Math.PI / 5; // 36°/bậc, 10 cặp/vòng
+      const riseM = 0.01088; // bước 0,1088 m/vòng, tỉ lệ 1,7 với đường kính 0,064 m
+      const r = 0.032;
+      let prev1: THREE.Vector3 | null = null;
+      let prev2: THREE.Vector3 | null = null;
+      for (let i = 0; i < sequence.length; i++) {
+        const y = 0.024 + i * riseM;
+        const theta = i * twistRad;
         const x1 = Math.cos(theta) * r;
         const z1 = Math.sin(theta) * r;
-        const x2 = -x1;
-        const z2 = -z1;
+        const base1 = sequence[i];
+        const base2 = complement[base1];
+        const hBonds = base1 === 'A' || base1 === 'T' ? 2 : 3;
 
         const node1 = new THREE.Mesh(
           new THREE.SphereGeometry(0.0065, 14, 14),
           backboneMat1,
         );
+        node1.name = i === 0 ? "backbone-5prime" : i === sequence.length - 1 ? "backbone-3prime" : `base-${base1}`;
         node1.position.set(x1, y, z1);
         helixGroup.add(node1);
 
@@ -6521,29 +6533,75 @@ export function buildProceduralEquipmentGroup(
           new THREE.SphereGeometry(0.0065, 14, 14),
           backboneMat2,
         );
-        node2.position.set(x2, y, z2);
+        // Mạch bổ sung ngược chiều: đầu dưới là 3', đầu trên là 5'.
+        node2.name = i === 0 ? "complement-3prime" : i === sequence.length - 1 ? "complement-5prime" : `base-${base2}`;
+        node2.position.set(-x1, y, -z1);
         helixGroup.add(node2);
 
-        const [c1, c2] = baseColors[i % 2];
-        const halfRungGeo = new THREE.CylinderGeometry(0.0028, 0.0028, r, 10);
-        halfRungGeo.rotateZ(Math.PI / 2);
+        // Khung đường-phosphate liên tục nối các nucleotide kề nhau.
+        const linkBackbone = (a: THREE.Vector3, b: THREE.Vector3, mat: THREE.Material) => {
+          const len = a.distanceTo(b);
+          const geo = new THREE.CylinderGeometry(0.0032, 0.0032, len, 8);
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.position.copy(a).add(b).multiplyScalar(0.5);
+          mesh.quaternion.setFromUnitVectors(
+            new THREE.Vector3(0, 1, 0),
+            b.clone().sub(a).normalize(),
+          );
+          helixGroup.add(mesh);
+        };
+        const p1 = new THREE.Vector3(x1, y, z1);
+        const p2 = new THREE.Vector3(-x1, y, -z1);
+        if (prev1) linkBackbone(prev1, p1, backboneMat1);
+        if (prev2) linkBackbone(prev2, p2, backboneMat2);
+        prev1 = p1; prev2 = p2;
 
+        // Bậc base: độ dày theo số liên kết hydrogen (A-T mảnh hơn G-C).
+        const rungRadius = hBonds === 2 ? 0.0021 : 0.0033;
+        const halfRungGeo = new THREE.CylinderGeometry(rungRadius, rungRadius, r, 10);
+        halfRungGeo.rotateZ(Math.PI / 2);
         const rungA = new THREE.Mesh(
           halfRungGeo,
-          new THREE.MeshStandardMaterial({ color: c1, roughness: 0.3 }),
+          new THREE.MeshStandardMaterial({ color: baseColor[base1], roughness: 0.3 }),
         );
+        rungA.name = `rung-${base1}-${hBonds}H`;
         rungA.position.set(x1 * 0.5, y, z1 * 0.5);
         rungA.rotation.y = -theta;
         helixGroup.add(rungA);
 
         const rungB = new THREE.Mesh(
           halfRungGeo,
-          new THREE.MeshStandardMaterial({ color: c2, roughness: 0.3 }),
+          new THREE.MeshStandardMaterial({ color: baseColor[base2], roughness: 0.3 }),
         );
-        rungB.position.set(x2 * 0.5, y, z2 * 0.5);
+        rungB.name = `rung-${base2}-${hBonds}H`;
+        rungB.position.set(-x1 * 0.5, y, -z1 * 0.5);
         rungB.rotation.y = -theta;
         helixGroup.add(rungB);
       }
+
+      // Nhãn trên mô hình (≤3): đầu 5′/3′ mạch chính + cặp base.
+      const dnaLabel = (text: string, name: string, x: number, y: number, z: number, scale: number) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 320; canvas.height = 72;
+        const ctx = canvas.getContext('2d')!;
+        ctx.fillStyle = 'rgba(15,23,42,0.88)';
+        ctx.beginPath(); ctx.roundRect(4, 8, 312, 56, 14); ctx.fill();
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 30px "Inter", sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(text, 160, 37);
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+        sprite.name = name;
+        sprite.scale.set(scale, scale * 72 / 320, 1);
+        sprite.position.set(x, y, z);
+        sprite.renderOrder = 20;
+        helixGroup.add(sprite);
+      };
+      dnaLabel("5′", 'label_5prime', r + 0.022, 0.024, 0, 0.030);
+      dnaLabel("3′", 'label_3prime', Math.cos(20 * twistRad) * r + 0.022, 0.024 + 20 * riseM, Math.sin(20 * twistRad) * r, 0.030);
+      dnaLabel('A–T (2H) · G–C (3H)', 'label_base_pairs', 0, 0.024 + 20 * riseM + 0.030, 0, 0.105);
 
       root.add(helixGroup);
       root.add(bodyGroup);
@@ -9305,7 +9363,7 @@ export function applyInstanceStateToObject3D(
 
   // 9. Optical Microscope objective turret rotation (4x, 10x, 40x, 100x) & Stage Z-focus
   if (arch === 'optical-microscope') {
-    const turret = instanceRoot.getObjectByName('plunger');
+    const turret = instanceRoot.getObjectByName('nosepiece');
     if (turret) {
       const mag = instance.instanceState.magnification ?? 10;
       // 4 Vị trí góc dừng khớp chính xác cho 4 vật kính DIN
@@ -9320,7 +9378,7 @@ export function applyInstanceStateToObject3D(
     }
 
     // Bàn sa trượt phẳng dịch chuyển theo ốc lấy nét Z
-    const stageGroup = instanceRoot.getObjectByName('stageGroup');
+    const stageGroup = instanceRoot.getObjectByName('stage');
     if (stageGroup) {
       const stateObj = instance.instanceState as Record<string, unknown>;
       const focusZ = (stateObj.focusZ as number) ?? 5.0;

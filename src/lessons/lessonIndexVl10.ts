@@ -1,0 +1,55 @@
+import type { LessonIndexEntry, LessonTopic } from './lessonTypes';
+
+/** Chỉ mục Vật lí 10 đợt 1 (27/12/2026): đủ 34 bài / 7 chương KNTT theo MA-TRAN-VL10-2026-12-27.
+ * Mở 34/34: 3 bài workflow thật (Bài 2 WF-20, Bài 6 WF-04, Bài 33 WF-03) +
+ * 31 bài thẻ khái niệm WF-183..213, neo thiết bị tương ứng từng bài bố trí sẵn, ghi rõ
+ * chạy thẻ — neo CHƯA ĐẠT cổng thiết bị 5 trục. Neo KNTT CHƯA KIỂM CHỨNG sách in. */
+export const VL10_TOPICS: LessonTopic[] = [
+  { topicId: 'vl10-mo-dau', grade: 10, titleVi: 'Chương I. Mở đầu' },
+  { topicId: 'vl10-dong-hoc', grade: 10, titleVi: 'Chương II. Động học' },
+  { topicId: 'vl10-dong-luc-hoc', grade: 10, titleVi: 'Chương III. Động lực học' },
+  { topicId: 'vl10-nang-luong', grade: 10, titleVi: 'Chương IV. Năng lượng, công, công suất' },
+  { topicId: 'vl10-dong-luong', grade: 10, titleVi: 'Chương V. Động lượng' },
+  { topicId: 'vl10-tron', grade: 10, titleVi: 'Chương VI. Chuyển động tròn' },
+  { topicId: 'vl10-bien-dang', grade: 10, titleVi: 'Chương VII. Biến dạng của vật rắn. Áp suất chất lỏng' },
+];
+
+const ANCHOR = 'Neo KNTT CHƯA KIỂM CHỨNG sách in';
+const CARD_NOTE = 'Chạy thẻ khái niệm — neo thiết bị tương ứng bài CHƯA ĐẠT cổng 5 trục';
+
+export const VL10_LESSON_INDEX: LessonIndexEntry[] = [
+  { program:'VATLI', grade:10, lessonId:'vl10-bai01-lam-quen-voi-vat-li', topicId:'vl10-mo-dau', lessonNo:1, titleVi:'Làm quen với Vật lí', kind:'lab', readiness:'theory-model', workflowRef:'WF-183', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai02-cac-quy-tac-an-toan-trong-phong-thuc-hanh-vat-li', topicId:'vl10-mo-dau', lessonNo:2, titleVi:'Các quy tắc an toàn trong phòng thực hành Vật lí', kind:'lab', readiness:'ready-now', workflowRef:'WF-20', status:'pending-teacher-review', anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai03-thuc-hanh-tinh-sai-so-trong-phep-do', topicId:'vl10-mo-dau', lessonNo:3, titleVi:'Thực hành tính sai số trong phép đo. Ghi kết quả đo', kind:'lab', readiness:'theory-model', workflowRef:'WF-184', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai04-do-dich-chuyen-va-quang-duong', topicId:'vl10-dong-hoc', lessonNo:4, titleVi:'Độ dịch chuyển và quãng đường đi được', kind:'lab', readiness:'theory-model', workflowRef:'WF-185', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai05-toc-do-va-van-toc', topicId:'vl10-dong-hoc', lessonNo:5, titleVi:'Tốc độ và vận tốc', kind:'lab', readiness:'theory-model', workflowRef:'WF-186', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai06-thuc-hanh-do-toc-do-cua-vat-chuyen-dong', topicId:'vl10-dong-hoc', lessonNo:6, titleVi:'Thực hành: Đo tốc độ của vật chuyển động', kind:'lab', readiness:'ready-now', workflowRef:'WF-04', status:'pending-teacher-review', anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai07-do-thi-do-dich-chuyen-thoi-gian', topicId:'vl10-dong-hoc', lessonNo:7, titleVi:'Đồ thị độ dịch chuyển – thời gian', kind:'lab', readiness:'theory-model', workflowRef:'WF-187', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai08-chuyen-dong-bien-doi-gia-toc', topicId:'vl10-dong-hoc', lessonNo:8, titleVi:'Chuyển động biến đổi. Gia tốc', kind:'lab', readiness:'theory-model', workflowRef:'WF-188', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai09-chuyen-dong-thang-bien-doi-deu', topicId:'vl10-dong-hoc', lessonNo:9, titleVi:'Chuyển động thẳng biến đổi đều', kind:'lab', readiness:'theory-model', workflowRef:'WF-189', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai10-su-roi-tu-do', topicId:'vl10-dong-hoc', lessonNo:10, titleVi:'Sự rơi tự do', kind:'lab', readiness:'theory-model', workflowRef:'WF-190', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai11-thuc-hanh-do-gia-toc-roi-tu-do', topicId:'vl10-dong-hoc', lessonNo:11, titleVi:'Thực hành: Đo gia tốc rơi tự do', kind:'lab', readiness:'theory-model', workflowRef:'WF-191', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai12-chuyen-dong-nem', topicId:'vl10-dong-hoc', lessonNo:12, titleVi:'Chuyển động ném', kind:'lab', readiness:'theory-model', workflowRef:'WF-192', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai13-tong-hop-va-phan-tich-luc', topicId:'vl10-dong-luc-hoc', lessonNo:13, titleVi:'Tổng hợp và phân tích lực. Cân bằng lực', kind:'lab', readiness:'theory-model', workflowRef:'WF-193', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai14-dinh-luat-1-newton', topicId:'vl10-dong-luc-hoc', lessonNo:14, titleVi:'Định luật 1 Newton', kind:'lab', readiness:'theory-model', workflowRef:'WF-194', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai15-dinh-luat-2-newton', topicId:'vl10-dong-luc-hoc', lessonNo:15, titleVi:'Định luật 2 Newton', kind:'lab', readiness:'theory-model', workflowRef:'WF-195', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai16-dinh-luat-3-newton', topicId:'vl10-dong-luc-hoc', lessonNo:16, titleVi:'Định luật 3 Newton', kind:'lab', readiness:'theory-model', workflowRef:'WF-196', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai17-trong-luc-va-luc-cang', topicId:'vl10-dong-luc-hoc', lessonNo:17, titleVi:'Trọng lực và lực căng', kind:'lab', readiness:'theory-model', workflowRef:'WF-197', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai18-luc-ma-sat', topicId:'vl10-dong-luc-hoc', lessonNo:18, titleVi:'Lực ma sát', kind:'lab', readiness:'theory-model', workflowRef:'WF-198', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai19-luc-can-va-luc-nang', topicId:'vl10-dong-luc-hoc', lessonNo:19, titleVi:'Lực cản và lực nâng', kind:'lab', readiness:'theory-model', workflowRef:'WF-199', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai20-giai-bai-toan-dong-luc-hoc', topicId:'vl10-dong-luc-hoc', lessonNo:20, titleVi:'Một số ví dụ về cách giải các bài toán thuộc phần động lực học', kind:'lab', readiness:'theory-model', workflowRef:'WF-200', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai21-moment-luc-can-bang-vat-ran', topicId:'vl10-dong-luc-hoc', lessonNo:21, titleVi:'Moment lực. Cân bằng của vật rắn', kind:'lab', readiness:'theory-model', workflowRef:'WF-201', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai22-thuc-hanh-tong-hop-luc', topicId:'vl10-dong-luc-hoc', lessonNo:22, titleVi:'Thực hành: Tổng hợp lực', kind:'lab', readiness:'theory-model', workflowRef:'WF-202', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai23-nang-luong-cong-co-hoc', topicId:'vl10-nang-luong', lessonNo:23, titleVi:'Năng lượng. Công cơ học', kind:'lab', readiness:'theory-model', workflowRef:'WF-203', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai24-cong-suat', topicId:'vl10-nang-luong', lessonNo:24, titleVi:'Công suất', kind:'lab', readiness:'theory-model', workflowRef:'WF-204', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai25-dong-nang-the-nang', topicId:'vl10-nang-luong', lessonNo:25, titleVi:'Động năng, thế năng', kind:'lab', readiness:'theory-model', workflowRef:'WF-205', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai26-co-nang-bao-toan-co-nang', topicId:'vl10-nang-luong', lessonNo:26, titleVi:'Cơ năng và định luật bảo toàn cơ năng', kind:'lab', readiness:'theory-model', workflowRef:'WF-206', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai27-hieu-suat', topicId:'vl10-nang-luong', lessonNo:27, titleVi:'Hiệu suất', kind:'lab', readiness:'theory-model', workflowRef:'WF-207', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai28-dong-luong', topicId:'vl10-dong-luong', lessonNo:28, titleVi:'Động lượng', kind:'lab', readiness:'theory-model', workflowRef:'WF-208', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai29-dinh-luat-bao-toan-dong-luong', topicId:'vl10-dong-luong', lessonNo:29, titleVi:'Định luật bảo toàn động lượng', kind:'lab', readiness:'theory-model', workflowRef:'WF-209', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai30-thuc-hanh-xac-dinh-dong-luong-va-cham', topicId:'vl10-dong-luong', lessonNo:30, titleVi:'Thực hành: Xác định động lượng của vật trước và sau va chạm', kind:'lab', readiness:'theory-model', workflowRef:'WF-210', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai31-dong-hoc-chuyen-dong-tron-deu', topicId:'vl10-tron', lessonNo:31, titleVi:'Động học của chuyển động tròn đều', kind:'lab', readiness:'theory-model', workflowRef:'WF-211', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai32-luc-huong-tam-gia-toc-huong-tam', topicId:'vl10-tron', lessonNo:32, titleVi:'Lực hướng tâm và gia tốc hướng tâm', kind:'lab', readiness:'theory-model', workflowRef:'WF-212', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai33-bien-dang-cua-vat-ran', topicId:'vl10-bien-dang', lessonNo:33, titleVi:'Biến dạng của vật rắn', kind:'lab', readiness:'ready-now', workflowRef:'WF-03', status:'pending-teacher-review', anchorNoteVi:ANCHOR },
+  { program:'VATLI', grade:10, lessonId:'vl10-bai34-khoi-luong-rieng-ap-suat-chat-long', topicId:'vl10-bien-dang', lessonNo:34, titleVi:'Khối lượng riêng. Áp suất chất lỏng', kind:'lab', readiness:'theory-model', workflowRef:'WF-213', status:'pending-teacher-review', noteVi:CARD_NOTE, anchorNoteVi:ANCHOR },
+];

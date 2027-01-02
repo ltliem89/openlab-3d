@@ -33,7 +33,14 @@ import {
 // Vòng 75 (B2): đăng ký builder photogate (chunk lazy) trước mọi lần
 // dựng prototype qua AssetLoader trong viewport.
 import { registerPhotogateBuilders } from './photogateModels';
+import { registerStirrerPhBuilders } from './stirrerPhModels';
+import {
+  registerAcRenewableTimelineBuilders,
+  stepCoreMotionFrame,
+} from './acRenewableTimelineModels';
 registerPhotogateBuilders();
+registerStirrerPhBuilders();
+registerAcRenewableTimelineBuilders();
 import { htmlEquipmentModuleRegistry } from './HtmlEquipmentModuleRegistry';
 import { updateHandPerfStats, updatePerfRenderStats } from './perfStats';
 import {
@@ -63,6 +70,7 @@ import {
   STAGING_Z_MIN_M,
 } from './benchMath';
 import { nearestFreeShelfSlot, shelfSlotKey } from './shelfSlots';
+import { CORE_DIRECT_EVENT, coreDirectReleaseSteps, dragStepsFromDelta, type CoreDirectAction } from '../domain/coreDirectControl';
 // Vòng 16 §5 (1): nhãn 2 điểm đo theo ngôn ngữ hiện tại (không stale).
 import { getDistancePointLabels } from './distanceLabels';
 import { benchFreeLanes, computeGauzeSnapTarget, resolveHandGauzeDrop } from './gauzeSnap';
@@ -393,8 +401,6 @@ export type QuickLabActionType =
   | 'refraction-angle-0'
   | 'refraction-angle-20'
   | 'refraction-angle-40'
-  | 'refraction-angle-42'
-  | 'refraction-angle-60'
   | 'induce-current-pos'
   | 'induce-current-neg'
   | 'induce-current-zero'
@@ -891,9 +897,8 @@ function computeLiveEquipmentReadout(
   if (arch === 'semicircular-slab') {
     const inc = inst.instanceState.incidentAngleDeg ?? 30;
     return {
-      readoutBadge: inc >= 41.8
-        ? translate(lang, 'vp.r.slabTir', { v: formatLocalizedNumber(inc, 0, lang) })
-        : translate(lang, 'vp.r.slabRefract', { v: formatLocalizedNumber(inc, 0, lang) }),
+      // P0-1: chiều không khí → thủy tinh luôn khúc xạ, kể cả i lớn.
+      readoutBadge: translate(lang, 'vp.r.slabRefract', { v: formatLocalizedNumber(inc, 0, lang) }),
       isDigitalScale: true,
       interactionHint: translate(lang, 'vp.r.slabHint'),
     };
@@ -1078,7 +1083,7 @@ function computeLiveEquipmentReadout(
     };
   }
   if (arch === 'optical-microscope') {
-    const mag = inst.instanceState.magnification ?? 40;
+    const mag = inst.instanceState.magnification ?? 4;
     return {
       readoutBadge: translate(lang, 'vp.r.objective', { mag: formatLocalizedNumber(mag, 0, lang) }),
       isDigitalScale: true,
@@ -6324,6 +6329,26 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       return more;
     }
 
+    // Bài 15/17: bước khung chuyển động liên tục cho đúng 3 archetype
+    // có chuyển động theo lõi; điều kiện giữ khung nằm ở
+    // stepCoreMotionFrame (đọc coreVisualState một nguồn sự thật).
+    function coreMotionStepFrame(): boolean {
+      let more = false;
+      for (const inst of instancesRef.current) {
+        const arch = assetsMapRef.current.get(inst.assetId)?.geometry.proceduralArchetype;
+        if (
+          arch !== 'wind-turbine' &&
+          arch !== 'hydro-turbine' &&
+          arch !== 'anti-parallel-led-pair'
+        ) {
+          continue;
+        }
+        const obj = instanceObjectsRef.current.get(inst.instanceId);
+        if (obj && stepCoreMotionFrame(obj, inst, arch)) more = true;
+      }
+      return more;
+    }
+
     function requestRender() {
       if (renderBusy) {
         renderDirty = true;
@@ -8786,6 +8811,12 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         // + break + LED); đang lăn/LED sáng thì giữ khung hình tiếp.
         if (photogateStepFrame(now)) needsMoreFrames = true;
 
+        // Bài 15/17 (P1 chuyển động liên tục, 27/12): rotor tuabin gió,
+        // bánh công tác thủy, LED luân phiên AC thấp bước mỗi khung và
+        // giữ khung chỉ khi lõi báo đang quay/luân phiên; không chuyển
+        // động thì không xin khung — render on-demand dừng hẳn (máy yếu).
+        if (coreMotionStepFrame()) needsMoreFrames = true;
+
         orbit.update();
         if (selectionBoxHelperRef.current && selectionBoxHelperRef.current.visible) {
           selectionBoxHelperRef.current.update();
@@ -9715,7 +9746,40 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       opticalInteractiveAction?: string;
       /** Vòng 61 (tap-3D): rocker laser nào được bấm (0/1/2) — chuột và tay dùng chung applyOpticalAction. */
       opticalLaserBeamIndex?: number;
+      /** Đợt A1: bộ phận điều khiển trực tiếp Bài 15/17 tại điểm chạm. */
+      coreDirectAction?: CoreDirectAction;
+      coreDirectEmittedSteps?: number;
+      /** Đợt A2: di chuyển tối đa trong cử chỉ — phân biệt tap thật
+       *  với kéo dở dang/kéo ngược chưa đủ bước khi thả tay. */
+      coreDirectMaxMovePx?: number;
     } | null = null;
+    // Đợt A2: hover sáng bộ phận điều khiển trực tiếp (đặc tả §3 đòi
+    // phản hồi hover thấy được, không chỉ đổi cursor). Lưu emissive
+    // gốc để khôi phục đúng khi rời bộ phận.
+    let hoveredCoreDirectMesh: {
+      mesh: THREE.Mesh; emissiveHex: number; emissiveIntensity: number;
+    } | null = null;
+    const setCoreDirectHover = (mesh: THREE.Mesh | null) => {
+      if (hoveredCoreDirectMesh?.mesh === mesh) return;
+      if (hoveredCoreDirectMesh) {
+        const m = hoveredCoreDirectMesh.mesh.material;
+        if (m instanceof THREE.MeshStandardMaterial) {
+          m.emissive.setHex(hoveredCoreDirectMesh.emissiveHex);
+          m.emissiveIntensity = hoveredCoreDirectMesh.emissiveIntensity;
+        }
+        hoveredCoreDirectMesh = null;
+      }
+      if (mesh && mesh.material instanceof THREE.MeshStandardMaterial) {
+        hoveredCoreDirectMesh = {
+          mesh,
+          emissiveHex: mesh.material.emissive.getHex(),
+          emissiveIntensity: mesh.material.emissiveIntensity,
+        };
+        mesh.material.emissive.setHex(0xf59e0b);
+        mesh.material.emissiveIntensity = 0.65;
+      }
+      requestRender();
+    };
     let emptyTapStart: {
       pointerId: number;
       startClientX: number;
@@ -10279,6 +10343,22 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
             if (clickedTerminal) break;
           }
 
+          // Đợt A1: chỉ điểm chạm GẦN NHẤT quyết định — vùng bấm trực
+          // tiếp trong suốt nằm trước bộ phận thật nên thắng; chạm thân
+          // vật (không action) vẫn kéo vật như cũ.
+          let clickedCoreDirectAction: CoreDirectAction | undefined;
+          {
+            // validHits đã loại nhãn in thân/bóng đổ (isRaycastIgnore)
+            // nên nhãn dán trước bộ phận không cướp điểm chạm.
+            let node: THREE.Object3D | null = validHits[0]?.object ?? null;
+            while (node && !clickedCoreDirectAction) {
+              if (node.userData?.coreDirectAction) {
+                clickedCoreDirectAction = node.userData.coreDirectAction as CoreDirectAction;
+              }
+              node = node.parent;
+            }
+          }
+
           // CHỈ CHẠY CHỐT CẮM VÀ NỐI DÂY ĐIỆN KHI CẢ NGUỒN ĐIỆN VÀ ĐÈN ĐỀU ĐANG CÓ TRÊN BÀN THÍ NGHIỆM
           const psuActiveInst = instancesRef.current.find(
             (i) =>
@@ -10549,7 +10629,11 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                 opticalLensSlotId: clickedLensSlotId,
                 opticalInteractiveAction: clickedOpticalAction,
                 opticalLaserBeamIndex: clickedLaserBeamIndex,
+                coreDirectAction: clickedCoreDirectAction,
+                coreDirectEmittedSteps: 0,
+                coreDirectMaxMovePx: 0,
               };
+              if (clickedCoreDirectAction) setCoreDirectHover(null);
               // Vòng 62 (§2.2 điểm gắn 1): kéo vật bằng chuột thật → +1
               // (chỉ đếm khi raycast đã xác nhận kéo được vật — D-6;
               // tay kéo vật đi đường handSession, không qua pointerdown này).
@@ -10852,6 +10936,33 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           e.clientX - pendingGrab.startClientX,
           e.clientY - pendingGrab.startClientY,
         );
+        // Đợt A1: kéo trên bộ phận điều khiển = chỉnh biến lõi theo
+        // bước, không kéo cả vật; panel áp bước vào state một nguồn.
+        if (pendingGrab.coreDirectAction) {
+          pendingGrab.coreDirectMaxMovePx = Math.max(
+            pendingGrab.coreDirectMaxMovePx ?? 0, moveDist,
+          );
+          const total = dragStepsFromDelta(
+            pendingGrab.coreDirectAction,
+            e.clientX - pendingGrab.startClientX,
+            e.clientY - pendingGrab.startClientY,
+          );
+          const emitted = pendingGrab.coreDirectEmittedSteps ?? 0;
+          // Hành động hai trạng thái (van/LED AC-DC/U truyền) chỉ phát
+          // một lần mỗi cử chỉ kéo, kéo dài không lật qua lại nhiều lần.
+          const isToggle = pendingGrab.coreDirectAction === 'htb-valve'
+            || pendingGrab.coreDirectAction === 'led-kind'
+            || pendingGrab.coreDirectAction === 'fuse-reset'
+            || pendingGrab.coreDirectAction === 'tln-tx-voltage';
+          if (isToggle ? (total !== 0 && emitted === 0) : total !== emitted) {
+            pendingGrab.coreDirectEmittedSteps = isToggle ? 1 : total;
+            window.dispatchEvent(new CustomEvent(CORE_DIRECT_EVENT, {
+              detail: { action: pendingGrab.coreDirectAction, steps: isToggle ? 1 : total - emitted },
+            }));
+            requestRender();
+          }
+          return;
+        }
         const dragThreshold =
           pendingGrab.opticalInteractiveAction || pendingGrab.opticalLensSlotId
             ? 9
@@ -11157,7 +11268,33 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
           ),
         );
 
-        renderer.domElement.style.cursor = isHoveringTareBtn || isHoveringPowerBtn
+        // Đợt A2: hover đúng proxy thì sáng bộ phận thật mang tên
+        // coreDirectHighlight trong cùng instance; rời ra khôi phục.
+        let coreDirectHoverMesh: THREE.Mesh | null = null;
+        {
+          let n: THREE.Object3D | null = validHits[0]?.object ?? null;
+          let highlightName: string | undefined;
+          while (n && !highlightName) {
+            if (n.userData?.coreDirectHighlight) {
+              highlightName = n.userData.coreDirectHighlight as string;
+            }
+            n = n.parent;
+          }
+          if (highlightName && hitInstId) {
+            const rootObj = instanceObjectsRef.current.get(hitInstId);
+            const found = rootObj?.getObjectByName(highlightName);
+            if (found instanceof THREE.Mesh) coreDirectHoverMesh = found;
+          }
+        }
+        setCoreDirectHover(coreDirectHoverMesh);
+        const isHoveringCoreDirect = Boolean(
+          validHits[0] && (() => {
+            let n: THREE.Object3D | null = validHits[0].object;
+            while (n) { if (n.userData?.coreDirectAction) return true; n = n.parent; }
+            return false;
+          })(),
+        );
+        renderer.domElement.style.cursor = isHoveringTareBtn || isHoveringPowerBtn || isHoveringCoreDirect
           ? 'pointer'
           : hitInst && !hitInst.locked
             ? 'grab'
@@ -11423,6 +11560,7 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
       }
 
       renderer.domElement.style.cursor = 'default';
+      setCoreDirectHover(null);
       setHoveredEquipment((prev) => (prev === null ? null : null));
       setHoveredTerminal(null);
     };
@@ -12014,6 +12152,12 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         const tappedOpticalAction = pendingGrab.opticalInteractiveAction;
         // Vòng 61 (tap-3D): chụp rocker laser trước khi pendingGrab = null.
         const tappedLaserBeamIndex = pendingGrab.opticalLaserBeamIndex;
+        const tappedCoreDirectAction = pendingGrab.coreDirectAction;
+        const tappedCoreDirectEmitted = pendingGrab.coreDirectEmittedSteps ?? 0;
+        const tappedCoreDirectMaxMove = Math.max(
+          pendingGrab.coreDirectMaxMovePx ?? 0,
+          Math.hypot(e.clientX - pendingGrab.startClientX, e.clientY - pendingGrab.startClientY),
+        );
         pendingGrab = null;
         orbit.enabled = true;
         const tappedInst = instancesRef.current.find(
@@ -12026,6 +12170,25 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
         ) {
           labSoundEngine.play('dock-hover-snap', 0.85);
           onQuickLabActionRef.current('delete-instance', tappedInstId);
+          updateProjectedOverlays();
+          requestRender();
+          return;
+        }
+
+        // Đợt A1+A2: bấm ngắn (tap thật, di chuyển ≤ ngưỡng) bộ phận
+        // điều khiển = một bước; kéo đã phát bước hoặc kéo dở dang/
+        // kéo ngược chưa đủ bước thì không cộng bước tap sai hướng.
+        // Panel chưa mở thì không ai nghe — không đổi lõi lén.
+        if (tappedInst && tappedCoreDirectAction
+          && coreDirectReleaseSteps(tappedCoreDirectEmitted, tappedCoreDirectMaxMove) === 1) {
+          window.dispatchEvent(new CustomEvent(CORE_DIRECT_EVENT, {
+            detail: { action: tappedCoreDirectAction, steps: 1 },
+          }));
+          updateProjectedOverlays();
+          requestRender();
+          return;
+        }
+        if (tappedInst && tappedCoreDirectAction) {
           updateProjectedOverlays();
           requestRender();
           return;
@@ -18452,32 +18615,6 @@ export const LabViewport3D: React.FC<LabViewport3DProps> = ({
                         title={t('vp.t.laser40')}
                       >
                         i = 40°
-                      </button>
-                      <button data-hand-clickable="hud-quick-refraction-angle-42"
-                        type="button"
-                        onClick={() =>
-                          onQuickLabAction(
-                            'refraction-angle-42',
-                            activeInstance.instanceId,
-                          )
-                        }
-                        className="px-2 py-1 rounded-[7px] bg-amber-600/75 hover:bg-amber-600 border border-white/25 text-white font-mono text-[11px] font-bold cursor-pointer transition-colors"
-                        title={t('vp.t.laserCrit')}
-                      >
-                        i = 41.8° (i_gh)
-                      </button>
-                      <button data-hand-clickable="hud-quick-refraction-angle-60"
-                        type="button"
-                        onClick={() =>
-                          onQuickLabAction(
-                            'refraction-angle-60',
-                            activeInstance.instanceId,
-                          )
-                        }
-                        className="px-2 py-1 rounded-[7px] bg-red-600/75 hover:bg-red-600 border border-white/25 text-white font-mono text-[11px] font-bold cursor-pointer transition-colors"
-                        title={t('vp.t.laserTIR')}
-                      >
-                        i = 60° (PXTP)
                       </button>
                     </>
                   )}

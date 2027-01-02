@@ -64,9 +64,9 @@ export const CANONICAL_ARCHETYPE_MAP: Record<string, ProceduralArchetype> = {
   // C-18/C-19 (Vòng 3): PHM-0001 dùng thân máy digital-multimeter — đúng archetype mà
   // manifest của module HTML PHM khai; nếu để suy luận theo từ khóa cũng về đây,
   // nhưng ghi rõ trong bảng để không phụ thuộc từ khóa.
-  'OL3D-EQP-PHM-0001': 'digital-multimeter',
+  'OL3D-EQP-PHM-0001': 'ph-meter',
   // C-18/C-19 (Vòng 4): 10 asset mới.
-  'OL3D-EQP-STR-0001': 'electronic-balance',
+  'OL3D-EQP-STR-0001': 'magnetic-stirrer',
   'OL3D-EQP-NAC-0001': 'chemical-sample',
   'OL3D-EQP-AMP-0001': 'digital-multimeter',
   'OL3D-EQP-VOL-0001': 'digital-multimeter',
@@ -416,9 +416,7 @@ export function resolveDefaultModuleControls(
       presets = [
         { label: '0° (Vuông góc)', statePatch: { incidentAngleDeg: 0 } },
         { label: '20° (Khúc xạ)', statePatch: { incidentAngleDeg: 20 } },
-        { label: '40° (Gần giới hạn)', statePatch: { incidentAngleDeg: 40 } },
-        { label: '41.8° (PXTP)', statePatch: { incidentAngleDeg: 41.8 } },
-        { label: '60° (PXTP)', statePatch: { incidentAngleDeg: 60 } },
+        { label: '40° (Khúc xạ)', statePatch: { incidentAngleDeg: 40 } },
       ];
       break;
 
